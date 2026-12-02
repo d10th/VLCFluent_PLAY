@@ -12,18 +12,15 @@ signing certificate is trusted. Administrator rights are needed only because
 the certificate goes into the machine-wide Trusted People store.
 
 
-Two kinds of installer
-----------------------
+Installers
+----------
 PLAY-Installer-arm64.zip / PLAY-Installer-x64.zip
-    Offline. Already contains the matching MSIX, so nothing is downloaded
-    during install. This is the one to use on a slow or unreliable connection.
+    Each contains the matching MSIX, so nothing is downloaded during install.
+    Extract it and run Install-PLAY.cmd.
 
-PLAY-Installer.zip
-    Online. Small (a few KB) and downloads the package for this PC during
-    install. Downloads resume automatically if the connection drops.
-
-Both run the same way: extract, then run Install-PLAY.cmd. If a package sits
-next to the script, the script installs it instead of downloading.
+If you run the scripts without a package next to them, they download the
+package for this PC instead. Downloads resume automatically if the connection
+drops.
 
 
 Why the browser download failed
