@@ -118,51 +118,74 @@ switch ($architecture) {
     default { throw "PLAY needs 64-bit Windows. Detected: $architecture" }
 }
 
-Write-Step 1 'Reading release information'
-$assets = @{}
-if ($Tag) {
-    $apiUrl = "https://api.github.com/repos/{0}/releases/tags/{1}" -f $Repo, $Tag
-}
-else {
-    $apiUrl = "https://api.github.com/repos/{0}/releases/latest" -f $Repo
+# Offline installers ship the package next to this script. Prefer it when present
+# so the whole thing works without a network connection.
+$localCertPath = Join-Path $PSScriptRoot 'PLAY-Test-Signing.cer'
+$localPackage = $null
+foreach ($pattern in @("VLCFluent_*_$arch.msix", '*.msixbundle')) {
+    $found = Get-ChildItem -Path (Join-Path $PSScriptRoot $pattern) -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found) {
+        $localPackage = $found
+        break
+    }
 }
 
-try {
-    $headers = @{ 'User-Agent' = 'PLAY-Installer'; 'Accept' = 'application/vnd.github+json' }
-    $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers
-    $Tag = $release.tag_name
-    $Version = ($Tag -replace '^v', '') -replace '-.*$', ''
-    foreach ($asset in $release.assets) {
-        $assets[$asset.name] = [pscustomobject]@{
-            Url  = $asset.browser_download_url
-            Size = [int64]$asset.size
-            Sha  = ($asset.digest -replace '^sha256:', '').ToUpperInvariant()
-        }
-    }
-    Write-Host ("  found {0} assets in {1}" -f $assets.Count, $Tag)
+Write-Step 1 'Reading release information'
+$assets = @{}
+if ($localPackage -and (Test-Path $localCertPath) -and -not $UseFeed) {
+    $Version = ($localPackage.BaseName -split '_')[1]
+    Write-Host ("  using the package next to this script ({0})" -f $localPackage.Name)
 }
-catch {
-    Write-Warning ("  Could not read the release from GitHub: {0}" -f $_.Exception.Message)
-    if (-not $Tag) {
-        throw 'Cannot find the latest release. Check the connection and try again, or pass -Tag.'
+else {
+    if ($Tag) {
+        $apiUrl = "https://api.github.com/repos/{0}/releases/tags/{1}" -f $Repo, $Tag
     }
-    Write-Warning '  Using the built-in file list for this version.'
-    $Version = ($Tag -replace '^v', '') -replace '-.*$', ''
-    $baseUrl = "https://github.com/$Repo/releases/download/$Tag"
-    $assets = @{
-        'PLAY-Test-Signing.cer'         = [pscustomobject]@{ Url = "$baseUrl/PLAY-Test-Signing.cer"; Size = 739; Sha = 'E2519C8076268BF3836FF61BC491046ABBD63A0209FC58CE16692F101AA0C094' }
-        'PLAY.appinstaller'             = [pscustomobject]@{ Url = "$baseUrl/PLAY.appinstaller"; Size = 643; Sha = '91A2A211FFFDAD614379E2E4DFA0AFF14055205E61CFA4209EF18D25D5A17B3F' }
-        'VLCFluent_1.0.0.1_arm64.msix'  = [pscustomobject]@{ Url = "$baseUrl/VLCFluent_1.0.0.1_arm64.msix"; Size = 189506240; Sha = '7AD3F01063E7BDB05FE508128C8189F1D8F0F3FFD6F6BB2989CC830E1EA9988D' }
-        'VLCFluent_1.0.0.1_x64.msix'    = [pscustomobject]@{ Url = "$baseUrl/VLCFluent_1.0.0.1_x64.msix"; Size = 182923540; Sha = '781FDEBD9E447BCE75BDDCD3B508B559BC9FD6D835C76207BF19FB9CA612C345' }
+    else {
+        $apiUrl = "https://api.github.com/repos/{0}/releases/latest" -f $Repo
+    }
+
+    try {
+        $headers = @{ 'User-Agent' = 'PLAY-Installer'; 'Accept' = 'application/vnd.github+json' }
+        $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers
+        $Tag = $release.tag_name
+        $Version = ($Tag -replace '^v', '') -replace '-.*$', ''
+        foreach ($asset in $release.assets) {
+            $assets[$asset.name] = [pscustomobject]@{
+                Url  = $asset.browser_download_url
+                Size = [int64]$asset.size
+                Sha  = ($asset.digest -replace '^sha256:', '').ToUpperInvariant()
+            }
+        }
+        Write-Host ("  found {0} assets in {1}" -f $assets.Count, $Tag)
+    }
+    catch {
+        Write-Warning ("  Could not read the release from GitHub: {0}" -f $_.Exception.Message)
+        if (-not $Tag) {
+            throw 'Cannot find the latest release. Check the connection and try again, or pass -Tag.'
+        }
+        Write-Warning '  Using the built-in file list for this version.'
+        $Version = ($Tag -replace '^v', '') -replace '-.*$', ''
+        $baseUrl = "https://github.com/$Repo/releases/download/$Tag"
+        $assets = @{
+            'PLAY-Test-Signing.cer'         = [pscustomobject]@{ Url = "$baseUrl/PLAY-Test-Signing.cer"; Size = 739; Sha = 'E2519C8076268BF3836FF61BC491046ABBD63A0209FC58CE16692F101AA0C094' }
+            'PLAY.appinstaller'             = [pscustomobject]@{ Url = "$baseUrl/PLAY.appinstaller"; Size = 643; Sha = '91A2A211FFFDAD614379E2E4DFA0AFF14055205E61CFA4209EF18D25D5A17B3F' }
+            'VLCFluent_1.0.0.1_arm64.msix'  = [pscustomobject]@{ Url = "$baseUrl/VLCFluent_1.0.0.1_arm64.msix"; Size = 189506240; Sha = '7AD3F01063E7BDB05FE508128C8189F1D8F0F3FFD6F6BB2989CC830E1EA9988D' }
+            'VLCFluent_1.0.0.1_x64.msix'    = [pscustomobject]@{ Url = "$baseUrl/VLCFluent_1.0.0.1_x64.msix"; Size = 182923540; Sha = '781FDEBD9E447BCE75BDDCD3B508B559BC9FD6D835C76207BF19FB9CA612C345' }
+        }
     }
 }
 
 Write-Step 2 'Trusting the PLAY test certificate'
-$certAsset = $assets['PLAY-Test-Signing.cer']
-if (-not $certAsset) { throw 'The release does not contain PLAY-Test-Signing.cer.' }
-
-$certPath = Join-Path $DownloadDir 'PLAY-Test-Signing.cer'
-Get-ReleaseFile -Url $certAsset.Url -Path $certPath -Size $certAsset.Size -Sha256 $certAsset.Sha
+if (Test-Path $localCertPath) {
+    $certPath = $localCertPath
+    Write-Host '  using the certificate next to this script'
+}
+else {
+    $certAsset = $assets['PLAY-Test-Signing.cer']
+    if (-not $certAsset) { throw 'The release does not contain PLAY-Test-Signing.cer.' }
+    $certPath = Join-Path $DownloadDir 'PLAY-Test-Signing.cer'
+    Get-ReleaseFile -Url $certAsset.Url -Path $certPath -Size $certAsset.Size -Sha256 $certAsset.Sha
+}
 
 $certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($certPath)
 if ($certificate.Thumbprint -ne $CertThumbprint) {
@@ -192,12 +215,16 @@ finally {
     $store.Close()
 }
 
-Write-Step 3 ("Downloading PLAY for {0}" -f $arch)
+Write-Step 3 ("Preparing PLAY for {0}" -f $arch)
 if ($UseFeed) {
     $feedAsset = $assets['PLAY.appinstaller']
     if (-not $feedAsset) { throw 'The release does not contain PLAY.appinstaller.' }
     $installerPath = Join-Path $DownloadDir 'PLAY.appinstaller'
     Get-ReleaseFile -Url $feedAsset.Url -Path $installerPath -Size $feedAsset.Size -Sha256 $feedAsset.Sha
+}
+elseif ($localPackage) {
+    $installerPath = $localPackage.FullName
+    Write-Host ("  using {0}" -f $localPackage.Name)
 }
 else {
     $msixName = "VLCFluent_${Version}_${arch}.msix"
@@ -239,6 +266,6 @@ else {
     Write-Host 'To update later, run this installer again, or use -UseFeed for automatic updates.'
 }
 
-if (-not $KeepDownload -and -not $UseFeed) {
+if (-not $KeepDownload -and -not $UseFeed -and -not $localPackage) {
     Remove-Item $installerPath -Force -ErrorAction SilentlyContinue
 }
