@@ -14,9 +14,9 @@ the certificate goes into the machine-wide Trusted People store.
 
 Installer
 ---------
-PLAY-Installer.zip contains both the x64 and ARM64 packages. Extract it and run
-Install-PLAY.cmd: the script detects this PC and installs the matching package,
-so nothing is downloaded during install.
+PLAY-Installer.zip contains the x64 and ARM64 bundle. Extract it and run
+Install-PLAY.cmd: Windows installs the package that matches this PC, so nothing
+is downloaded during install.
 
 If you run the scripts without a package next to them, they download the
 package for this PC instead. Downloads resume automatically if the connection
@@ -72,8 +72,9 @@ Install-PLAY.cmd        Entry point. Asks for admin, then runs the script.
 Install-PLAY.ps1        Certificate trust + verify + install.
 Uninstall-PLAY.ps1      Removes the app (and optionally the certificate).
 PLAY-Test-Signing.cer   Public test certificate (CN=AppPublisher).
-VLCFluent_..._<arch>.msix
-                        Present only in the offline ZIP. Installed directly.
+VLCFluent_..._x64_arm64.msixbundle
+                        Present only in the offline ZIP. Holds both
+                        architectures; Windows installs the matching one.
 
 The certificate is a self-signed development certificate valid until
 2027-12-02. It is only used for these test builds, not for a Store release.
