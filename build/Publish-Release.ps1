@@ -177,6 +177,13 @@ $appInstallerPath = Join-Path $OutputDirectory 'PLAY.appinstaller'
 & $publishAppInstaller -Version $Version -OutputPath $appInstallerPath -BaseUrl $BaseUrl `
     -PackageName $packageName -Publisher $publisher -Architectures $Architectures -Force
 
+$signingInfo = Get-Variable -Name signing -ValueOnly -ErrorAction SilentlyContinue
+if (-not (Test-Path $CertificatePath) -and $signingInfo) {
+    Write-Host "Exporting public certificate to $CertificatePath"
+    $certificate = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($signingInfo.Path, $signingInfo.Password)
+    [System.IO.File]::WriteAllBytes($CertificatePath, $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+}
+
 if (-not (Test-Path $CertificatePath)) {
     Write-Warning "Test certificate not found at $CertificatePath; it will not be uploaded."
 }
