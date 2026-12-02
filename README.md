@@ -30,9 +30,6 @@ already inside, so nothing is downloaded. The script requests administrator
 rights once, trusts the certificate, verifies the package, and installs PLAY.
 Developer Mode is not required.
 
-`PLAY-Installer.zip` is the small online alternative; it downloads the package
-for your device during install and resumes if the connection drops.
-
 To install manually, use `PLAY.appinstaller` rather than opening the `.msix`
 directly: it selects the right architecture and keeps the app updated
 automatically. Trust `PLAY-Test-Signing.cer` first - see

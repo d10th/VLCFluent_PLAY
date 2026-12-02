@@ -252,18 +252,12 @@ if (-not (Test-Path $CertificatePath)) {
 }
 
 $installerSource = Join-Path $projectRoot 'installer'
-$installerZip = $null
 $offlineZips = @()
 if (Test-Path $installerSource) {
     # Keep the certificate inside the installer folder in sync with the signing key.
     if (Test-Path $CertificatePath) {
         Copy-Item $CertificatePath (Join-Path $installerSource 'PLAY-Test-Signing.cer') -Force
     }
-
-    $installerZip = Join-Path $OutputDirectory 'PLAY-Installer.zip'
-    Remove-Item $installerZip -Force -ErrorAction SilentlyContinue
-    Compress-Archive -Path (Join-Path $installerSource '*') -DestinationPath $installerZip -CompressionLevel Optimal
-    Write-Host "Created $installerZip"
 
     # Offline installers: the same scripts plus the MSIX for one architecture, so
     # the install needs no network at all.
@@ -333,9 +327,6 @@ it, and run Install-PLAY.cmd. The package is already inside, so nothing is
 downloaded during install. The script trusts the certificate, verifies the
 package, and installs PLAY. Developer Mode is not required.
 
-PLAY-Installer.zip is the small online version: it downloads the right package
-during install and resumes if the connection drops.
-
 Or install manually via PLAY.appinstaller, not the raw .msix. Open the file
 once and Windows will keep the app updated automatically.
 
@@ -351,16 +342,16 @@ build, remove it first, then trust the new one.
 }
 
 # Packages first, feed last: the .appinstaller must only ever point at present assets.
-foreach ($package in $packages) {
-    Send-ReleaseAsset -Path $package -FileName (Split-Path $package -Leaf)
+# A bundle already contains every architecture, so loose packages are only needed
+# for single-architecture releases.
+if (-not $bundlePath) {
+    foreach ($package in $packages) {
+        Send-ReleaseAsset -Path $package -FileName (Split-Path $package -Leaf)
+    }
 }
 
 if ($bundlePath) {
     Send-ReleaseAsset -Path $bundlePath -FileName (Split-Path $bundlePath -Leaf)
-}
-
-if ($installerZip) {
-    Send-ReleaseAsset -Path $installerZip -FileName (Split-Path $installerZip -Leaf)
 }
 
 foreach ($offlineZip in $offlineZips) {

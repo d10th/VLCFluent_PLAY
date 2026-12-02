@@ -17,9 +17,7 @@ The package is inside the ZIP, so nothing is downloaded during install. The
 script trusts the certificate, verifies the package, and installs PLAY.
 Developer Mode is not required.
 
-If you prefer a smaller download, `PLAY-Installer.zip` downloads the package
-for your device during install and resumes if the connection drops. The manual
-steps below do the same thing by hand.
+The manual steps below do the same thing by hand.
 
 ## 1. Trust the test certificate (once)
 
