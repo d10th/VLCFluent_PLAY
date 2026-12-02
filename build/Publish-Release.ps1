@@ -157,7 +157,9 @@ foreach ($arch in $Architectures) {
     }
     else {
         Write-Host "Building $arch..."
-        & winapp package $projectFile -c Release --arch $arch --self-contained --no-sign --output $packagePath
+        & winapp package $projectFile -c Release --arch $arch --self-contained `
+            -p SelfContained=true -p WindowsAppSDKSelfContained=true `
+            --no-sign --output $packagePath
         if ($LASTEXITCODE -ne 0) {
             throw "winapp package failed for $arch (exit $LASTEXITCODE)."
         }
