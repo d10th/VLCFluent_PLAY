@@ -1,0 +1,78 @@
+# Installing PLAY (test builds)
+
+PLAY test builds are distributed as signed MSIX packages through GitHub Releases.
+Install with **`PLAY.appinstaller`** — not by opening the `.msix` directly. Installing
+through the App Installer file is what lets PLAY update itself later.
+
+> These are development-signed builds, not a Microsoft Store release.
+
+## 1. Trust the test certificate (once)
+
+PLAY is signed with a self-signed test certificate (`CN=AppPublisher`). Windows will
+refuse to install until that certificate is trusted on your machine. You only do this
+once per certificate.
+
+1. Download **`PLAY-Test-Signing.cer`** from the latest release.
+2. Double-click it and choose **Install Certificate**.
+3. Select **Local Machine** → **Next**.
+4. Choose **Place all certificates in the following store** → **Browse**.
+5. Select **Trusted People** → **OK** → **Next** → **Finish**.
+6. Approve the UAC prompt.
+
+If a previous build used a different certificate, remove the old `CN=AppPublisher`
+entry from **Trusted People** first, otherwise Windows may reject the new package.
+
+## 2. Install PLAY
+
+1. Download **`PLAY.appinstaller`** from the latest release.
+2. Double-click it. The App Installer window opens.
+3. Select **Install**.
+
+Windows picks the x64 or ARM64 package that matches your device automatically.
+
+> The one-click `ms-appinstaller:` browser link is disabled by default on Windows.
+> Downloading the `.appinstaller` file and opening it is the supported path.
+
+## 3. Updates
+
+Once installed through `PLAY.appinstaller`, PLAY checks for updates when it launches
+(at most once every 24 hours) and in the background. Updates install silently.
+
+To force a check, open **Settings → Apps → Installed apps → PLAY → Advanced options**
+and select **Repair** or **Reset** — or simply re-open the latest `PLAY.appinstaller`.
+
+## Troubleshooting
+
+| Error | Cause | Fix |
+| --- | --- | --- |
+| `0x800B0109` / "certificate chain not trusted" | Certificate not trusted | Repeat step 1; make sure it went to **Trusted People** on **Local Machine** |
+| `0x80073CF3` / publisher mismatch | Old certificate from a previous build | Remove the old `CN=AppPublisher` cert, trust the new one, reinstall |
+| App Installer opens but install fails immediately | Downloaded the `.msix` instead of the `.appinstaller` | Use `PLAY.appinstaller` |
+| "This app package is not supported by this device" | Wrong architecture | Use the `.appinstaller`, which selects the matching package |
+| Update never arrives | App was installed from the `.msix`, not the `.appinstaller` | Uninstall, then reinstall from `PLAY.appinstaller` |
+
+## Uninstall
+
+**Settings → Apps → Installed apps → PLAY → Uninstall**.
+
+## For maintainers
+
+Releases are produced with:
+
+```powershell
+.\build\Publish-Release.ps1 -Version 1.0.1.0
+```
+
+The script builds and signs one MSIX per architecture with the WinApp CLI, generates
+`PLAY.appinstaller`, then uploads packages, feed and certificate to GitHub. The
+`.appinstaller` is uploaded last so the feed never points at missing files.
+
+Requirements:
+
+- `winapp` CLI (`winget install Microsoft.winappcli`)
+- `gh` CLI authenticated for the repository
+- The signing certificate at `%USERPROFILE%\.play-signing\PLAY-Test-Signing.pfx`
+  (override with `PLAY_SIGNING_PFX` / `PLAY_SIGNING_PFX_PASSWORD`)
+
+For production, replace the self-signed certificate with a CA-issued one and keep the
+manifest `Publisher` identical to the certificate subject.

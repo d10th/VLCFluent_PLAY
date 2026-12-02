@@ -19,8 +19,22 @@ folder for version, source, and third-party license information.
 
 ## Test build
 
-The GitHub Releases page contains the self-contained x64/ARM64 MSIX bundle,
-public test certificate, and installation instructions. This is a
-development-signed build, not a Microsoft Store release. Installers must
-explicitly trust the public certificate before installing the bundle; never
-distribute the private signing key.
+The GitHub Releases page contains a signed x64/ARM64 MSIX package for each
+architecture, an App Installer file (`PLAY.appinstaller`), and the public test
+certificate. This is a development-signed build, not a Microsoft Store release.
+
+Install with `PLAY.appinstaller` rather than opening the `.msix` directly: it
+selects the right architecture and keeps the app updated automatically. Trust
+`PLAY-Test-Signing.cer` first — see [docs/INSTALL.md](docs/INSTALL.md) for the
+step-by-step instructions and troubleshooting.
+
+Never distribute the private signing key.
+
+## Releasing
+
+```powershell
+.\build\Publish-Release.ps1 -Version 1.0.1.0
+```
+
+Bump `Version` (and `Identity/@Version` in `Package.appxmanifest`) for every
+release; Windows only installs an update when the version increases.
