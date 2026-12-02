@@ -1,0 +1,76 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version, e.g. 1.0.1.0 (must be higher than the installed version)'
+        required: true
+        type: string
+      tag:
+        description: 'Release tag (defaults to v<version>)'
+        required: false
+        type: string
+      draft:
+        description: 'Keep the release as a draft'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install WinApp CLI
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'winappcli.zip'
+          Invoke-WebRequest -Uri 'https://github.com/microsoft/WinAppCli/releases/download/v0.8.0/winappcli-x64.zip' -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'winappcli') -Force
+          $exe = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'winappcli') -Recurse -Filter winapp.exe | Select-Object -First 1
+          if (-not $exe) { throw 'winapp.exe not found in the downloaded archive.' }
+          $exe.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & $exe.FullName --version
+
+      - name: Write signing certificate
+        shell: pwsh
+        env:
+          PLAY_SIGNING_PFX_BASE64: ${{ secrets.PLAY_SIGNING_PFX_BASE64 }}
+        run: |
+          if (-not $env:PLAY_SIGNING_PFX_BASE64) {
+            throw 'Missing repository secret PLAY_SIGNING_PFX_BASE64.'
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PLAY_SIGNING_PFX_BASE64))
+          "PLAY_SIGNING_PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build, sign and publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAY_SIGNING_PFX_PASSWORD: ${{ secrets.PLAY_SIGNING_PFX_PASSWORD }}
+        run: |
+          $releaseParams = @{
+            Version     = '${{ inputs.version }}'
+            PfxPath     = $env:PLAY_SIGNING_PFX
+            PfxPassword = $env:PLAY_SIGNING_PFX_PASSWORD
+            Repo        = '${{ github.repository }}'
+          }
+          if ('${{ inputs.tag }}') { $releaseParams.Tag = '${{ inputs.tag }}' }
+          if ('${{ inputs.draft }}' -eq 'true') { $releaseParams.Draft = $true }
+          ./build/Publish-Release.ps1 @releaseParams
