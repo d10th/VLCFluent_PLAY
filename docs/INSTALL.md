@@ -8,14 +8,14 @@ through the App Installer file is what lets PLAY update itself later.
 
 ## Quick install
 
-1. Download **`PLAY-Installer-arm64.zip`** or **`PLAY-Installer-x64.zip`** from
-   the latest release (pick the one matching your PC).
+1. Download **`PLAY-Installer.zip`** from the latest release.
 2. Extract it and run **`Install-PLAY.cmd`**.
 3. Approve the administrator prompt.
 
-The package is inside the ZIP, so nothing is downloaded during install. The
-script trusts the certificate, verifies the package, and installs PLAY.
-Developer Mode is not required.
+The ZIP contains the x64 and ARM64 packages, so nothing is downloaded during
+install. The script detects your PC, picks the matching package, trusts the
+certificate, verifies the package, and installs PLAY. Developer Mode is not
+required.
 
 The manual steps below do the same thing by hand.
 

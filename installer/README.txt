@@ -12,11 +12,11 @@ signing certificate is trusted. Administrator rights are needed only because
 the certificate goes into the machine-wide Trusted People store.
 
 
-Installers
-----------
-PLAY-Installer-arm64.zip / PLAY-Installer-x64.zip
-    Each contains the matching MSIX, so nothing is downloaded during install.
-    Extract it and run Install-PLAY.cmd.
+Installer
+---------
+PLAY-Installer.zip contains both the x64 and ARM64 packages. Extract it and run
+Install-PLAY.cmd: the script detects this PC and installs the matching package,
+so nothing is downloaded during install.
 
 If you run the scripts without a package next to them, they download the
 package for this PC instead. Downloads resume automatically if the connection

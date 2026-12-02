@@ -24,11 +24,11 @@ packages, an App Installer file (`PLAY.appinstaller`), the public test
 certificate, and `PLAY-Installer.zip`. This is a development-signed build, not a
 Microsoft Store release.
 
-The simplest install is an offline ZIP — `PLAY-Installer-arm64.zip` or
-`PLAY-Installer-x64.zip`. Extract it and run `Install-PLAY.cmd`: the package is
-already inside, so nothing is downloaded. The script requests administrator
-rights once, trusts the certificate, verifies the package, and installs PLAY.
-Developer Mode is not required.
+The simplest install is the offline `PLAY-Installer.zip`. Extract it and run
+`Install-PLAY.cmd`: it contains both the x64 and ARM64 packages, picks the one
+that matches your PC, so nothing is downloaded. The script requests
+administrator rights once, trusts the certificate, verifies the package, and
+installs PLAY. Developer Mode is not required.
 
 To install manually, use `PLAY.appinstaller` rather than opening the `.msix`
 directly: it selects the right architecture and keeps the app updated
