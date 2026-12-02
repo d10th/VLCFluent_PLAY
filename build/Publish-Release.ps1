@@ -176,8 +176,50 @@ foreach ($arch in $Architectures) {
 
 $publishAppInstaller = Join-Path $PSScriptRoot 'New-AppInstaller.ps1'
 $appInstallerPath = Join-Path $OutputDirectory 'PLAY.appinstaller'
-& $publishAppInstaller -Version $Version -OutputPath $appInstallerPath -BaseUrl $BaseUrl `
-    -PackageName $packageName -Publisher $publisher -Architectures $Architectures -Force
+
+$bundlePath = $null
+if ($Architectures.Count -gt 1) {
+    $makeappx = Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Recurse -Filter makeappx.exe -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match '\\x64\\' } |
+        Sort-Object FullName -Descending |
+        Select-Object -First 1
+    if (-not $makeappx) {
+        throw 'makeappx.exe not found. Install the Windows SDK.'
+    }
+
+    $bundleName = "VLCFluent_${Version}_$($Architectures -join '_').msixbundle"
+    $bundlePath = Join-Path $OutputDirectory $bundleName
+    $bundleInput = Join-Path ([System.IO.Path]::GetTempPath()) ("play-bundle-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $bundleInput | Out-Null
+    foreach ($package in $packages) {
+        Copy-Item $package $bundleInput -Force
+    }
+
+    Write-Host "Creating $bundleName..."
+    & $makeappx.FullName bundle /d $bundleInput /p $bundlePath /o
+    $makeappxExit = $LASTEXITCODE
+    Remove-Item $bundleInput -Recurse -Force
+    if ($makeappxExit -ne 0) {
+        throw "makeappx bundle failed (exit $makeappxExit)."
+    }
+
+    if (-not $SkipSign) {
+        Write-Host "Signing $bundlePath..."
+        & winapp sign $bundlePath $signing.Path --password $signing.Password --timestamp $TimestampUrl
+        if ($LASTEXITCODE -ne 0) {
+            throw 'winapp sign failed for the bundle.'
+        }
+    }
+}
+
+if ($bundlePath) {
+    & $publishAppInstaller -Version $Version -OutputPath $appInstallerPath -BaseUrl $BaseUrl `
+        -PackageName $packageName -Publisher $publisher -BundleFile (Split-Path $bundlePath -Leaf) -Force
+}
+else {
+    & $publishAppInstaller -Version $Version -OutputPath $appInstallerPath -BaseUrl $BaseUrl `
+        -PackageName $packageName -Publisher $publisher -Architectures $Architectures -Force
+}
 
 $signingInfo = Get-Variable -Name signing -ValueOnly -ErrorAction SilentlyContinue
 if (-not (Test-Path $CertificatePath) -and $signingInfo) {
@@ -237,6 +279,10 @@ build, remove it first, then trust the new one.
 # Packages first, feed last: the .appinstaller must only ever point at present assets.
 foreach ($package in $packages) {
     Send-ReleaseAsset -Path $package -FileName (Split-Path $package -Leaf)
+}
+
+if ($bundlePath) {
+    Send-ReleaseAsset -Path $bundlePath -FileName (Split-Path $bundlePath -Leaf)
 }
 
 Send-ReleaseAsset -Path $appInstallerPath -FileName 'PLAY.appinstaller'
