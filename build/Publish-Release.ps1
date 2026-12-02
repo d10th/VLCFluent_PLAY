@@ -196,11 +196,30 @@ if ($Architectures.Count -gt 1) {
     }
 
     Write-Host "Creating $bundleName..."
-    & $makeappx.FullName bundle /d $bundleInput /p $bundlePath /o
+    # /bv keeps the bundle identity version equal to the package version. Without it
+    # makeappx stamps a date-based version, which no longer matches the <MainBundle>
+    # Version in PLAY.appinstaller and makes App Installer reject the feed.
+    & $makeappx.FullName bundle /d $bundleInput /p $bundlePath /bv $Version /o
     $makeappxExit = $LASTEXITCODE
     Remove-Item $bundleInput -Recurse -Force
     if ($makeappxExit -ne 0) {
         throw "makeappx bundle failed (exit $makeappxExit)."
+    }
+
+    $bundleVersion = & {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($bundlePath)
+        try {
+            $entry = $zip.GetEntry('AppxMetadata/AppxBundleManifest.xml')
+            if (-not $entry) { throw 'AppxBundleManifest.xml is missing from the bundle.' }
+            $reader = New-Object System.IO.StreamReader($entry.Open())
+            try { $manifest = [xml]$reader.ReadToEnd() } finally { $reader.Dispose() }
+            return $manifest.Bundle.Identity.Version
+        }
+        finally { $zip.Dispose() }
+    }
+    if ($bundleVersion -ne $Version) {
+        throw "Bundle version $bundleVersion does not match requested version $Version."
     }
 
     if (-not $SkipSign) {
