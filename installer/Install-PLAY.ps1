@@ -161,18 +161,9 @@ else {
         Write-Host ("  found {0} assets in {1}" -f $assets.Count, $Tag)
     }
     catch {
-        Write-Warning ("  Could not read the release from GitHub: {0}" -f $_.Exception.Message)
-        if (-not $Tag) {
-            throw 'Cannot find the latest release. Check the connection and try again, or pass -Tag.'
-        }
-        Write-Warning '  Using the built-in file list for this version.'
-        $Version = ($Tag -replace '^v', '') -replace '-.*$', ''
-        $baseUrl = "https://github.com/$Repo/releases/download/$Tag"
-        $assets = @{
-            'PLAY-Test-Signing.cer'         = [pscustomobject]@{ Url = "$baseUrl/PLAY-Test-Signing.cer"; Size = 739; Sha = 'E2519C8076268BF3836FF61BC491046ABBD63A0209FC58CE16692F101AA0C094' }
-            'PLAY.appinstaller'             = [pscustomobject]@{ Url = "$baseUrl/PLAY.appinstaller"; Size = 643; Sha = '91A2A211FFFDAD614379E2E4DFA0AFF14055205E61CFA4209EF18D25D5A17B3F' }
-            'VLCFluent_1.0.0.1_x64_arm64.msixbundle' = [pscustomobject]@{ Url = "$baseUrl/VLCFluent_1.0.0.1_x64_arm64.msixbundle"; Size = 372437585; Sha = 'C25A2503DD1B539578646E1CAE5A4B8E93C8E26C093CA23792B18DDD4BA1BB80' }
-        }
+        # Package hashes change with every build, so there is no safe built-in
+        # list to fall back on. Fail clearly instead of installing unverified bits.
+        throw ("Cannot read release information from GitHub: {0}`nCheck the connection and try again." -f $_.Exception.Message)
     }
 }
 
