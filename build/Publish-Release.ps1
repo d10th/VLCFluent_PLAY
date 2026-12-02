@@ -253,6 +253,7 @@ if (-not (Test-Path $CertificatePath)) {
 
 $installerSource = Join-Path $projectRoot 'installer'
 $installerZip = $null
+$offlineZips = @()
 if (Test-Path $installerSource) {
     # Keep the certificate inside the installer folder in sync with the signing key.
     if (Test-Path $CertificatePath) {
@@ -263,6 +264,38 @@ if (Test-Path $installerSource) {
     Remove-Item $installerZip -Force -ErrorAction SilentlyContinue
     Compress-Archive -Path (Join-Path $installerSource '*') -DestinationPath $installerZip -CompressionLevel Optimal
     Write-Host "Created $installerZip"
+
+    # Offline installers: the same scripts plus the MSIX for one architecture, so
+    # the install needs no network at all.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    foreach ($archName in $Architectures) {
+        $msixName = "VLCFluent_${Version}_${archName}.msix"
+        $msix = $packages | Where-Object { (Split-Path $_ -Leaf) -eq $msixName } | Select-Object -First 1
+        if (-not $msix) {
+            Write-Warning "No package for $archName; skipping the offline installer."
+            continue
+        }
+
+        $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("play-offline-{0}-{1}" -f $archName, [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Force -Path $stage | Out-Null
+        try {
+            Get-ChildItem -Path $installerSource -File | Copy-Item -Destination $stage -Force
+            Copy-Item $msix -Destination $stage -Force
+
+            $offlineZip = Join-Path $OutputDirectory "PLAY-Installer-$archName.zip"
+            Remove-Item $offlineZip -Force -ErrorAction SilentlyContinue
+            [System.IO.Compression.ZipFile]::CreateFromDirectory(
+                $stage,
+                $offlineZip,
+                [System.IO.Compression.CompressionLevel]::NoCompression,
+                $false)
+            $offlineZips += $offlineZip
+            Write-Host "Created $offlineZip"
+        }
+        finally {
+            Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 if ($NoUpload) {
@@ -295,9 +328,13 @@ if ($LASTEXITCODE -ne 0) {
     $notes = @"
 PLAY $Version - test build.
 
-Easiest: download PLAY-Installer.zip, extract it, and run Install-PLAY.cmd.
-It trusts the certificate, downloads the right package, verifies it, and
-installs PLAY.
+Easiest: download PLAY-Installer-arm64.zip (or PLAY-Installer-x64.zip), extract
+it, and run Install-PLAY.cmd. The package is already inside, so nothing is
+downloaded during install. The script trusts the certificate, verifies the
+package, and installs PLAY. Developer Mode is not required.
+
+PLAY-Installer.zip is the small online version: it downloads the right package
+during install and resumes if the connection drops.
 
 Or install manually via PLAY.appinstaller, not the raw .msix. Open the file
 once and Windows will keep the app updated automatically.
@@ -324,6 +361,10 @@ if ($bundlePath) {
 
 if ($installerZip) {
     Send-ReleaseAsset -Path $installerZip -FileName (Split-Path $installerZip -Leaf)
+}
+
+foreach ($offlineZip in $offlineZips) {
+    Send-ReleaseAsset -Path $offlineZip -FileName (Split-Path $offlineZip -Leaf)
 }
 
 Send-ReleaseAsset -Path $appInstallerPath -FileName 'PLAY.appinstaller'
