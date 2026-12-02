@@ -84,6 +84,18 @@ if (-not $Version) {
     $Version = (Select-Xml -Path $manifestPath -XPath '/*[local-name()="Package"]/*[local-name()="Identity"]').Node.Version
 }
 
+$manifestVersion = (Select-Xml -Path $manifestPath -XPath '/*[local-name()="Package"]/*[local-name()="Identity"]').Node.Version
+if ($Version -ne $manifestVersion) {
+    Write-Host "Updating Package.appxmanifest version $manifestVersion -> $Version"
+    $manifestText = Get-Content $manifestPath -Raw
+    $updatedText = [regex]::Replace($manifestText, '(<Identity\b[^>]*\bVersion=")[^"]*(")', "`${1}$Version`${2}")
+    if ($updatedText -eq $manifestText) {
+        throw "Could not update the Identity version in $manifestPath."
+    }
+    Set-Content -Path $manifestPath -Value $updatedText -NoNewline -Encoding UTF8
+    Write-Host 'Remember to commit the updated Package.appxmanifest.'
+}
+
 if (-not $Tag) {
     $Tag = "v$Version"
 }

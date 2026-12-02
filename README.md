@@ -32,9 +32,23 @@ Never distribute the private signing key.
 
 ## Releasing
 
+Releases are built and published by the **Release** GitHub Actions workflow,
+which uploads from the runner instead of the local machine (much more reliable
+on slow connections). It needs the `PLAY_SIGNING_PFX_BASE64` and
+`PLAY_SIGNING_PFX_PASSWORD` repository secrets.
+
+```powershell
+gh workflow run release.yml -f version=1.0.1.0
+```
+
+For a local build and publish:
+
 ```powershell
 .\build\Publish-Release.ps1 -Version 1.0.1.0
 ```
 
-Bump `Version` (and `Identity/@Version` in `Package.appxmanifest`) for every
-release; Windows only installs an update when the version increases.
+Both paths build a self-contained MSIX per architecture, sign them, generate
+`PLAY.appinstaller`, and publish the release with the feed uploaded last. The
+version must increase for every release, otherwise Windows will not install the
+update; the script updates `Identity/@Version` in `Package.appxmanifest` to
+match.
