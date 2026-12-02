@@ -57,7 +57,17 @@ and select **Repair** or **Reset** — or simply re-open the latest `PLAY.appins
 
 ## For maintainers
 
-Releases are produced with:
+Releases are published by the **Release** GitHub Actions workflow. It builds and
+uploads from the runner, which is far more reliable than a home connection:
+
+```powershell
+gh workflow run release.yml -f version=1.0.1.0
+```
+
+It requires the repository secrets `PLAY_SIGNING_PFX_BASE64` and
+`PLAY_SIGNING_PFX_PASSWORD`.
+
+The same flow can run locally:
 
 ```powershell
 .\build\Publish-Release.ps1 -Version 1.0.1.0
@@ -65,7 +75,9 @@ Releases are produced with:
 
 The script builds and signs one MSIX per architecture with the WinApp CLI, generates
 `PLAY.appinstaller`, then uploads packages, feed and certificate to GitHub. The
-`.appinstaller` is uploaded last so the feed never points at missing files.
+`.appinstaller` is uploaded last so the feed never points at missing files. It also
+updates `Identity/@Version` in `Package.appxmanifest` when the requested version
+differs.
 
 Requirements:
 
