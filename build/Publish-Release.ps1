@@ -251,6 +251,20 @@ if (-not (Test-Path $CertificatePath)) {
     Write-Warning "Test certificate not found at $CertificatePath; it will not be uploaded."
 }
 
+$installerSource = Join-Path $projectRoot 'installer'
+$installerZip = $null
+if (Test-Path $installerSource) {
+    # Keep the certificate inside the installer folder in sync with the signing key.
+    if (Test-Path $CertificatePath) {
+        Copy-Item $CertificatePath (Join-Path $installerSource 'PLAY-Test-Signing.cer') -Force
+    }
+
+    $installerZip = Join-Path $OutputDirectory 'PLAY-Installer.zip'
+    Remove-Item $installerZip -Force -ErrorAction SilentlyContinue
+    Compress-Archive -Path (Join-Path $installerSource '*') -DestinationPath $installerZip -CompressionLevel Optimal
+    Write-Host "Created $installerZip"
+}
+
 if ($NoUpload) {
     Write-Host 'Skipping upload (-NoUpload).'
     return
@@ -281,11 +295,15 @@ if ($LASTEXITCODE -ne 0) {
     $notes = @"
 PLAY $Version - test build.
 
-Install via PLAY.appinstaller, not the raw .msix. Open the file once and Windows
-will keep the app updated automatically.
+Easiest: download PLAY-Installer.zip, extract it, and run Install-PLAY.cmd.
+It trusts the certificate, downloads the right package, verifies it, and
+installs PLAY.
 
-Before installing, trust PLAY-Test-Signing.cer (Local Machine > Trusted People).
-This is a development-signed build, not a Store release.
+Or install manually via PLAY.appinstaller, not the raw .msix. Open the file
+once and Windows will keep the app updated automatically.
+
+Before installing manually, trust PLAY-Test-Signing.cer (Local Machine >
+Trusted People). This is a development-signed build, not a Store release.
 
 If you have an older self-signed certificate (CN=AppPublisher) from a previous
 build, remove it first, then trust the new one.
@@ -302,6 +320,10 @@ foreach ($package in $packages) {
 
 if ($bundlePath) {
     Send-ReleaseAsset -Path $bundlePath -FileName (Split-Path $bundlePath -Leaf)
+}
+
+if ($installerZip) {
+    Send-ReleaseAsset -Path $installerZip -FileName (Split-Path $installerZip -Leaf)
 }
 
 Send-ReleaseAsset -Path $appInstallerPath -FileName 'PLAY.appinstaller'
