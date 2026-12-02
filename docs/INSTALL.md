@@ -6,6 +6,17 @@ through the App Installer file is what lets PLAY update itself later.
 
 > These are development-signed builds, not a Microsoft Store release.
 
+## Quick install
+
+1. Download **`PLAY-Installer.zip`** from the latest release.
+2. Extract it and run **`Install-PLAY.cmd`**.
+3. Approve the administrator prompt.
+
+The script trusts the certificate, downloads the package for your device,
+verifies its SHA-256, and installs PLAY. Developer Mode is not required, and
+downloads resume if the connection drops. The manual steps below do the same
+thing by hand.
+
 ## 1. Trust the test certificate (once)
 
 PLAY is signed with a self-signed test certificate (`CN=AppPublisher`). Windows will

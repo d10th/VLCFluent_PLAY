@@ -20,13 +20,20 @@ folder for version, source, and third-party license information.
 ## Test build
 
 The GitHub Releases page contains a signed `.msixbundle` with x64 and ARM64
-packages, an App Installer file (`PLAY.appinstaller`), and the public test
-certificate. This is a development-signed build, not a Microsoft Store release.
+packages, an App Installer file (`PLAY.appinstaller`), the public test
+certificate, and `PLAY-Installer.zip`. This is a development-signed build, not a
+Microsoft Store release.
 
-Install with `PLAY.appinstaller` rather than opening the `.msix` directly: it
-selects the right architecture and keeps the app updated automatically. Trust
-`PLAY-Test-Signing.cer` first — see [docs/INSTALL.md](docs/INSTALL.md) for the
-step-by-step instructions and troubleshooting.
+The simplest install is `PLAY-Installer.zip`: extract it and run
+`Install-PLAY.cmd`. It requests administrator rights once, trusts the
+certificate, downloads the package for your device, verifies it, and installs
+PLAY. Developer Mode is not required.
+
+To install manually, use `PLAY.appinstaller` rather than opening the `.msix`
+directly: it selects the right architecture and keeps the app updated
+automatically. Trust `PLAY-Test-Signing.cer` first - see
+[docs/INSTALL.md](docs/INSTALL.md) for the step-by-step instructions and
+troubleshooting.
 
 Never distribute the private signing key.
 
