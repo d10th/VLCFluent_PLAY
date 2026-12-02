@@ -12,9 +12,9 @@ through the App Installer file is what lets PLAY update itself later.
 2. Extract it and run **`Install-PLAY.cmd`**.
 3. Approve the administrator prompt.
 
-The ZIP contains the x64 and ARM64 packages, so nothing is downloaded during
-install. The script detects your PC, picks the matching package, trusts the
-certificate, verifies the package, and installs PLAY. Developer Mode is not
+The ZIP contains the x64 and ARM64 bundle, so nothing is downloaded during
+install. Windows installs the package that matches your PC. The script trusts
+the certificate, verifies the bundle, and installs PLAY. Developer Mode is not
 required.
 
 The manual steps below do the same thing by hand.

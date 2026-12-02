@@ -133,7 +133,9 @@ foreach ($pattern in @("VLCFluent_*_$arch.msix", '*.msixbundle')) {
 Write-Step 1 'Reading release information'
 $assets = @{}
 if ($localPackage -and (Test-Path $localCertPath) -and -not $UseFeed) {
-    $Version = ($localPackage.BaseName -split '_')[1]
+    if ($localPackage.BaseName -match '^VLCFluent_(?<v>\d+\.\d+\.\d+\.\d+)_') {
+        $Version = $Matches['v']
+    }
     Write-Host ("  using the package next to this script ({0})" -f $localPackage.Name)
 }
 else {
@@ -169,8 +171,7 @@ else {
         $assets = @{
             'PLAY-Test-Signing.cer'         = [pscustomobject]@{ Url = "$baseUrl/PLAY-Test-Signing.cer"; Size = 739; Sha = 'E2519C8076268BF3836FF61BC491046ABBD63A0209FC58CE16692F101AA0C094' }
             'PLAY.appinstaller'             = [pscustomobject]@{ Url = "$baseUrl/PLAY.appinstaller"; Size = 643; Sha = '91A2A211FFFDAD614379E2E4DFA0AFF14055205E61CFA4209EF18D25D5A17B3F' }
-            'VLCFluent_1.0.0.1_arm64.msix'  = [pscustomobject]@{ Url = "$baseUrl/VLCFluent_1.0.0.1_arm64.msix"; Size = 189506240; Sha = '7AD3F01063E7BDB05FE508128C8189F1D8F0F3FFD6F6BB2989CC830E1EA9988D' }
-            'VLCFluent_1.0.0.1_x64.msix'    = [pscustomobject]@{ Url = "$baseUrl/VLCFluent_1.0.0.1_x64.msix"; Size = 182923540; Sha = '781FDEBD9E447BCE75BDDCD3B508B559BC9FD6D835C76207BF19FB9CA612C345' }
+            'VLCFluent_1.0.0.1_x64_arm64.msixbundle' = [pscustomobject]@{ Url = "$baseUrl/VLCFluent_1.0.0.1_x64_arm64.msixbundle"; Size = 372437585; Sha = 'C25A2503DD1B539578646E1CAE5A4B8E93C8E26C093CA23792B18DDD4BA1BB80' }
         }
     }
 }
@@ -227,11 +228,19 @@ elseif ($localPackage) {
     Write-Host ("  using {0}" -f $localPackage.Name)
 }
 else {
-    $msixName = "VLCFluent_${Version}_${arch}.msix"
-    $msixAsset = $assets[$msixName]
-    if (-not $msixAsset) { throw ("The release does not contain {0}." -f $msixName) }
-    $installerPath = Join-Path $DownloadDir $msixName
-    Get-ReleaseFile -Url $msixAsset.Url -Path $installerPath -Size $msixAsset.Size -Sha256 $msixAsset.Sha
+    # Releases normally ship a bundle that holds every architecture. Fall back to
+    # the single-architecture package when a release has one instead.
+    $packageFile = "VLCFluent_${Version}_${arch}.msix"
+    $packageAsset = $assets[$packageFile]
+    if (-not $packageAsset) {
+        $packageFile = $assets.Keys | Where-Object { $_ -like '*.msixbundle' } | Select-Object -First 1
+        if ($packageFile) { $packageAsset = $assets[$packageFile] }
+    }
+    if (-not $packageAsset) {
+        throw ("The release does not contain a package for {0}." -f $arch)
+    }
+    $installerPath = Join-Path $DownloadDir $packageFile
+    Get-ReleaseFile -Url $packageAsset.Url -Path $installerPath -Size $packageAsset.Size -Sha256 $packageAsset.Sha
 }
 
 Write-Step 4 'Installing PLAY'
@@ -245,7 +254,7 @@ try {
 }
 catch {
     $installed = Get-AppxPackage -Name $PackageName -ErrorAction SilentlyContinue
-    if ($installed -and $installed.Version.ToString() -eq $Version) {
+    if ($installed -and $Version -and $installed.Version.ToString() -eq $Version) {
         Write-Host '  PLAY is already installed at this version'
     }
     else {

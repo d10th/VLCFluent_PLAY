@@ -259,15 +259,20 @@ if (Test-Path $installerSource) {
         Copy-Item $CertificatePath (Join-Path $installerSource 'PLAY-Test-Signing.cer') -Force
     }
 
-    # One offline installer that carries every architecture. Install-PLAY.ps1
-    # detects the PC and installs the matching package, so there is nothing to
-    # download at install time.
+    # One offline installer that carries every architecture. A bundle already
+    # holds the x64 and ARM64 packages and Windows picks the matching one, so the
+    # installer ships the bundle instead of the separate MSIX files.
     $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("play-installer-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
     try {
         Get-ChildItem -Path $installerSource -File | Copy-Item -Destination $stage -Force
-        foreach ($package in $packages) {
-            Copy-Item $package -Destination $stage -Force
+        if ($bundlePath) {
+            Copy-Item $bundlePath -Destination $stage -Force
+        }
+        else {
+            foreach ($package in $packages) {
+                Copy-Item $package -Destination $stage -Force
+            }
         }
 
         $installerZip = Join-Path $OutputDirectory 'PLAY-Installer.zip'
@@ -316,10 +321,9 @@ if ($LASTEXITCODE -ne 0) {
 PLAY $Version - test build.
 
 Easiest: download PLAY-Installer.zip, extract it, and run Install-PLAY.cmd.
-It contains the x64 and ARM64 packages; the script installs the one that
-matches this PC, so nothing is downloaded during install. It trusts the
-certificate, verifies the package, and installs PLAY. Developer Mode is not
-required.
+It contains the x64 and ARM64 bundle; Windows installs the package that matches
+this PC, so nothing is downloaded during install. It trusts the certificate,
+verifies the bundle, and installs PLAY. Developer Mode is not required.
 
 Or install manually via PLAY.appinstaller, not the raw .msix. Open the file
 once and Windows will keep the app updated automatically.
