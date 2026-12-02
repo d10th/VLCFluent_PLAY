@@ -1,0 +1,331 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+
+namespace VLCFluent;
+
+/// <summary>
+/// Applies a system backdrop to independent surfaces that live outside the
+/// window's XAML tree, such as dialogs, menus, and ComboBox popups. Transient
+/// surfaces use Acrylic; the floating transport keeps standard Mica. In-window
+/// cards deliberately use the Fluent card layer over the window's Mica Alt.
+/// </summary>
+public enum PlayBackdropKind
+{
+    None,
+    Mica,
+    Acrylic
+}
+
+public static class PlayGlass
+{
+    public static readonly DependencyProperty BackdropProperty =
+        DependencyProperty.RegisterAttached(
+            "Backdrop",
+            typeof(PlayBackdropKind),
+            typeof(PlayGlass),
+            new PropertyMetadata(PlayBackdropKind.None, OnBackdropChanged));
+
+    private static readonly DependencyProperty AppliedProperty =
+        DependencyProperty.RegisterAttached(
+            "Applied",
+            typeof(bool),
+            typeof(PlayGlass),
+            new PropertyMetadata(false));
+
+    public static readonly DependencyProperty AcrylicDropDownProperty =
+        DependencyProperty.RegisterAttached(
+            "AcrylicDropDown",
+            typeof(bool),
+            typeof(PlayGlass),
+            new PropertyMetadata(false, OnAcrylicDropDownChanged));
+
+    public static void SetBackdrop(DependencyObject element, PlayBackdropKind value) =>
+        element.SetValue(BackdropProperty, value);
+
+    public static PlayBackdropKind GetBackdrop(DependencyObject element) =>
+        (PlayBackdropKind)element.GetValue(BackdropProperty);
+
+    public static void SetAcrylicDropDown(DependencyObject element, bool value) =>
+        element.SetValue(AcrylicDropDownProperty, value);
+
+    public static bool GetAcrylicDropDown(DependencyObject element) =>
+        (bool)element.GetValue(AcrylicDropDownProperty);
+
+    private static void OnAcrylicDropDownChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not ComboBox combo)
+        {
+            return;
+        }
+
+        combo.DropDownOpened -= OnComboBoxDropDownOpened;
+        if (e.NewValue is true)
+        {
+            combo.DropDownOpened += OnComboBoxDropDownOpened;
+        }
+    }
+
+    private static void OnComboBoxDropDownOpened(object? sender, object e)
+    {
+        if (sender is not ComboBox combo)
+        {
+            return;
+        }
+
+        // The popup template is realized after DropDownOpened, so wait for the
+        // next layout pass before locating its root. The Popup is part of
+        // the ComboBox template; enumerating XamlRoot popups alone misses it in
+        // some WinUI 3 windowing configurations.
+        combo.DispatcherQueue.TryEnqueue(() =>
+        {
+            FrameworkElement? popupRoot = FindDescendant<Popup>(combo)?.Child as FrameworkElement;
+            if (popupRoot is null && combo.XamlRoot is XamlRoot root)
+            {
+                popupRoot = VisualTreeHelper.GetOpenPopupsForXamlRoot(root)
+                    .Select(popup => popup.Child)
+                    .OfType<FrameworkElement>()
+                    .FirstOrDefault();
+            }
+
+            if (popupRoot is null)
+            {
+                return;
+            }
+
+            if (GetBackdrop(popupRoot) == PlayBackdropKind.None)
+            {
+                SetBackdrop(popupRoot, PlayBackdropKind.Acrylic);
+            }
+
+            // WinUI aligns a drop-down so the selected item is first. Earlier
+            // choices (Light, System) looked missing, so reset the offset after
+            // the popup has laid out and applied that alignment. A few passes
+            // are needed because the template realizes the item list in stages.
+            var scroller = FindDescendant<ScrollViewer>(popupRoot);
+            if (scroller is not null)
+            {
+                var passes = 8;
+                void ScrollToTop(object? scrollSender, object scrollArgs)
+                {
+                    scroller.ChangeView(null, 0, null, true);
+                    if (--passes <= 0)
+                    {
+                        scroller.LayoutUpdated -= ScrollToTop;
+                    }
+                }
+
+                scroller.LayoutUpdated += ScrollToTop;
+                combo.DispatcherQueue.TryEnqueue(() => scroller.ChangeView(null, 0, null, true));
+            }
+        });
+    }
+
+    private static void OnBackdropChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not FrameworkElement element)
+        {
+            return;
+        }
+
+        element.Loaded -= OnElementLoaded;
+        element.Loaded += OnElementLoaded;
+
+        if (element.IsLoaded)
+        {
+            Apply(element);
+        }
+    }
+
+    private static void OnElementLoaded(object sender, RoutedEventArgs e)
+    {
+        var element = (FrameworkElement)sender;
+        element.Loaded -= OnElementLoaded;
+        Apply(element);
+    }
+
+    private static void Apply(FrameworkElement element)
+    {
+        if ((bool)element.GetValue(AppliedProperty) || GetBackdrop(element) == PlayBackdropKind.None)
+        {
+            return;
+        }
+
+        var kind = GetBackdrop(element);
+
+        // A backdrop inside another backdrop falls back to an opaque fill.
+        // Nested chrome should inherit the outer surface instead of stacking a
+        // second SystemBackdropElement on top of it.
+        if (HasBackdropAncestor(element))
+        {
+            element.SetValue(AppliedProperty, true);
+            return;
+        }
+
+        switch (element)
+        {
+            case Border border:
+                if (ContainsBackdrop(border.Child))
+                {
+                    element.SetValue(AppliedProperty, true);
+                    return;
+                }
+
+                // Move the original child into a host Grid and arrange the
+                // backdrop directly. SystemBackdropElement reports no desired
+                // size, so the card keeps its original measurement while the
+                // material fills the full rounded surface.
+                var content = border.Child;
+                border.Child = null;
+
+                var host = new Grid();
+                var borderBackdrop = CreateBackdrop(border.CornerRadius, kind);
+                var padding = border.Padding;
+                borderBackdrop.Margin = new Thickness(-padding.Left, -padding.Top, -padding.Right, -padding.Bottom);
+                host.Children.Add(borderBackdrop);
+                if (content is not null)
+                {
+                    host.Children.Add(content);
+                }
+
+                border.Child = host;
+                border.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                break;
+
+            case Control control:
+                // Toolkit SettingsCard (and similar controls) expose their rounded
+                // backing surface as PART_RootGrid. Attach the material there
+                // without replacing the templated visual tree.
+                var root = FindNamedElement(control, "PART_RootGrid") ??
+                           FindNamedElement(control, "RootGrid");
+                if (root is Grid rootGrid && !ContainsBackdrop(rootGrid))
+                {
+                    SetBackdrop(rootGrid, kind);
+                    Apply(rootGrid);
+                }
+                break;
+
+            case Grid grid:
+                AddPanelBackdrop(grid, grid, kind);
+                break;
+
+            // ComboBox popup roots realize as Canvas, not Grid. Treat any other
+            // panel as a backdrop host so those independent surfaces get the
+            // material instead of being silently marked as applied.
+            case Panel panel:
+                AddPanelBackdrop(panel, null, kind);
+                break;
+        }
+
+        element.SetValue(AppliedProperty, true);
+    }
+
+    private static void AddPanelBackdrop(Panel panel, Grid? grid, PlayBackdropKind kind)
+    {
+        if (ContainsBackdrop(panel))
+        {
+            panel.SetValue(AppliedProperty, true);
+            return;
+        }
+
+        var backdrop = CreateBackdrop(new CornerRadius(0), kind);
+        if (grid is not null)
+        {
+            Grid.SetRowSpan(backdrop, int.MaxValue);
+            Grid.SetColumnSpan(backdrop, int.MaxValue);
+        }
+
+        panel.Children.Insert(0, backdrop);
+        panel.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+    }
+
+    private static SystemBackdropElement CreateBackdrop(CornerRadius cornerRadius, PlayBackdropKind kind) => new()
+    {
+        CornerRadius = cornerRadius,
+        IsHitTestVisible = false,
+        SystemBackdrop = kind == PlayBackdropKind.Acrylic
+            ? new DesktopAcrylicBackdrop()
+            : new MicaBackdrop(),
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        VerticalAlignment = VerticalAlignment.Stretch
+    };
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match)
+        {
+            return match;
+        }
+
+        var childCount = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < childCount; i++)
+        {
+            var found = FindDescendant<T>(VisualTreeHelper.GetChild(root, i));
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private static FrameworkElement? FindNamedElement(DependencyObject root, string name)
+    {
+        if (root is FrameworkElement element && string.Equals(element.Name, name, StringComparison.Ordinal))
+        {
+            return element;
+        }
+
+        var childCount = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < childCount; i++)
+        {
+            var found = FindNamedElement(VisualTreeHelper.GetChild(root, i), name);
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool HasBackdropAncestor(DependencyObject element)
+    {
+        var parent = VisualTreeHelper.GetParent(element);
+        while (parent is not null)
+        {
+            if (parent is FrameworkElement ancestor &&
+                (bool)ancestor.GetValue(AppliedProperty) &&
+                GetBackdrop(ancestor) != PlayBackdropKind.None)
+            {
+                return true;
+            }
+
+            parent = VisualTreeHelper.GetParent(parent);
+        }
+
+        return false;
+    }
+
+    private static bool ContainsBackdrop(UIElement? element)
+    {
+        if (element is SystemBackdropElement)
+        {
+            return true;
+        }
+
+        if (element is Panel panel)
+        {
+            return panel.Children.Any(ContainsBackdrop);
+        }
+
+        if (element is Border border)
+        {
+            return ContainsBackdrop(border.Child);
+        }
+
+        return false;
+    }
+}

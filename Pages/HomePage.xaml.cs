@@ -1,0 +1,5506 @@
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Dispatching;
+using Windows.Storage;
+using Windows.Storage.AccessCache;
+using Windows.Storage.Pickers;
+using System.Collections.ObjectModel;
+using WinRT.Interop;
+using LibVLCSharp.Shared;
+using LibVLCSharp.Platforms.Windows;
+using LibVLCSharp.Shared.Structures;
+using Windows.Storage.FileProperties;
+using Windows.Storage.Streams;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Graphics.Imaging;
+using Windows.Media.Editing;
+using WinMediaPlayer = Windows.Media.Playback.MediaPlayer;
+using MediaPlaybackItem = Windows.Media.Playback.MediaPlaybackItem;
+using MediaPlaybackState = Windows.Media.Playback.MediaPlaybackState;
+using TimedMetadataTrackPresentationMode = Windows.Media.Playback.TimedMetadataTrackPresentationMode;
+using MediaSource = Windows.Media.Core.MediaSource;
+using TimedTextSource = Windows.Media.Core.TimedTextSource;
+using TimedMetadataKind = Windows.Media.Core.TimedMetadataKind;
+using TimedMetadataTrack = Windows.Media.Core.TimedMetadataTrack;
+
+// To learn more about WinUI, the WinUI project structure,
+// and more about our project templates, see: http://aka.ms/winui-project-info.
+
+namespace VLCFluent.Pages;
+
+public sealed partial class HomePage : Page
+{
+    private readonly ObservableCollection<MediaItem> _mediaItems = new();
+    private readonly ObservableCollection<MediaItem> _libraryItems = new();
+    private readonly ObservableCollection<LibraryFolderItem> _folderItems = new();
+    private readonly ObservableCollection<PlaybackBookmark> _bookmarks = new();
+    private readonly HashSet<string> _thumbnailsRequested = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Random _random = new();
+    private DispatcherQueueTimer? _playbackTimer;
+    private LibVLC? _libVLC;
+    private MediaPlayer? _mediaPlayer;
+    private Media? _currentMedia;
+    private VideoView? _previewPlayer;
+    private WinMediaPlayer? _windowsMediaPlayer;
+    private MediaPlayerElement? _windowsPlayerElement;
+    private MediaPlaybackItem? _windowsPlaybackItem;
+    private MediaSource? _windowsMediaSource;
+    private readonly List<IRandomAccessStream> _windowsSubtitleStreams = new();
+    private PlaybackEngineKind _activeEngine = PlaybackEngineKind.LibVLC;
+    private bool _windowsEngineFailedForCurrentSource;
+    private int? _selectedWindowsCaptionIndex;
+    private bool _windowsCaptionChoiceMade;
+    private string? _preferredWindowsCaptionName;
+    private bool _isPositioningLivePreview;
+
+    private TimeSpan? _resumePosition;
+    private readonly List<StorageFile> _subtitleFiles = new();
+    private StorageFile? _pendingFile;
+    private Uri? _pendingNetworkUri;
+    private Uri? _currentNetworkUri;
+    private string? _pendingNetworkTitle;
+    private int _currentMediaIndex = -1;
+    private bool _isSeeking;
+    private bool _isUpdatingTimeline;
+    private bool _isMuted;
+    private bool _isSyncingVolume;
+    private bool _shuffleEnabled;
+    private int _repeatMode;
+    private StorageFile? _currentFile;
+    private DispatcherQueueTimer? _sleepTimer;
+    private string _activeSection = "Home";
+    private string _activeCategory = "Folders";
+    private MediaLibraryData _libraryData = new();
+    private StorageFile? _smartResumeFile;
+    private StorageFile? _libraryPreviewFile;
+    private string? _selectedMetadataGroup;
+    private string? _selectedMetadataGroupType;
+    private string? _selectedFolderPath;
+    private bool _libraryRestored;
+    private bool _isAudioPlayback;
+    private bool _isPictureInPicture;
+    private bool _isImmersivePlayer;
+    private bool _isPlaybackChromeVisible = true;
+    private Window? _pictureInPictureWindow;
+    private Grid? _pictureInPictureHost;
+    private bool _isDraggingCompact;
+    private Windows.Foundation.Point _compactDragStart;
+    private Windows.Graphics.PointInt32 _compactWindowStart;
+    private DispatcherQueueTimer? _overlayTimer;
+    private DispatcherQueueTimer? _seekThumbnailTimer;
+    private int _seekPreviewRequest;
+    private double _seekPreviewSeconds;
+    private StorageFile? _seekPreviewFile;
+    private MediaClip? _seekPreviewClip;
+    private MediaComposition? _seekPreviewComposition;
+    private bool _isPointerOverTransport;
+    private bool _autoHideEnabled = true;
+    private string _autoHideMode = "Always";
+    private string[]? _swapChainOptions;
+    private long _lastPositionSaveAt;
+    private readonly SemaphoreSlim _positionSaveGate = new(1, 1);
+    private int _actionDialogBusy;
+    private Equalizer? _equalizer;
+    private DispatcherQueueTimer? _singleClickTimer;
+    private readonly List<Rectangle> _waveformBars = new();
+    private readonly Brush _waveformIdleBrush = new SolidColorBrush(ParseColor("#404040"));
+    private Brush? _waveformPlayedBrush;
+    private double _lastWaveformWidth = -1;
+    private static readonly int[] WaveformPattern =
+    {
+        6, 10, 14, 9, 18, 22, 16, 11, 8, 14, 20, 26, 17, 12,
+        9, 15, 22, 28, 20, 13, 10, 16, 24, 30, 21, 14, 11, 18,
+        25, 20, 14, 9, 13, 19, 27, 18, 12, 8, 15, 23, 29, 19,
+        13, 10, 17, 24, 16, 11
+    };
+
+    public HomePage()
+    {
+        InitializeComponent();
+        BuildWaveform();
+        RefreshBrandBrushes();
+        ApplyInitialSettings();
+        WaveformTrack.SizeChanged += WaveformTrack_SizeChanged;
+        EnsureOverlayTimer();
+        MediaGrid.ItemsSource = _libraryItems;
+        FolderGrid.ItemsSource = _folderItems;
+        UpdateLibraryTabs();
+        UpdateTransportAvailability();
+        UpdatePlayButton();
+        UpdateMuteButtons();
+        Loaded += HomePage_Loaded;
+        Unloaded += HomePage_Unloaded;
+        ContentGrid.PointerMoved += ContentGrid_PointerMoved;
+        ContentGrid.SizeChanged += ContentGrid_SizeChanged;
+        LibraryPreviewHost.SizeChanged += LibraryPreviewHost_SizeChanged;
+        PlaybackView.PointerMoved += ContentGrid_PointerMoved;
+        // Slider marks pointer events handled on its internal track; listen with
+        // handledEventsToo so scrubbing still produces the preview card.
+        TimelineSlider.AddHandler(Microsoft.UI.Xaml.UIElement.PointerMovedEvent,
+            new PointerEventHandler(TimelineSlider_PointerMoved), handledEventsToo: true);
+        TimelineSlider.AddHandler(Microsoft.UI.Xaml.UIElement.PointerExitedEvent,
+            new PointerEventHandler(TimelineSlider_PointerExited), handledEventsToo: true);
+        TransportBar.PointerEntered += TransportBar_PointerEntered;
+        TransportBar.PointerExited += TransportBar_PointerExited;
+    }
+
+    private void BuildWaveform()
+    {
+        WaveformBars.Children.Clear();
+        _waveformBars.Clear();
+
+        const double barWidth = 3;
+        const double spacing = 2;
+        var usableWidth = Math.Max(0, WaveformTrack.ActualWidth - 8);
+        if (usableWidth < 24)
+        {
+            _lastWaveformWidth = -1;
+            return;
+        }
+
+        _lastWaveformWidth = WaveformTrack.ActualWidth;
+        var count = Math.Max(24, (int)Math.Floor((usableWidth + spacing) / (barWidth + spacing)));
+        for (var index = 0; index < count; index++)
+        {
+            var bar = new Rectangle
+            {
+                Width = barWidth,
+                Height = WaveformPattern[index % WaveformPattern.Length],
+                RadiusX = 1,
+                RadiusY = 1,
+                Fill = _waveformIdleBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false
+            };
+            WaveformBars.Children.Add(bar);
+            _waveformBars.Add(bar);
+        }
+    }
+
+    private void WaveformTrack_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (Math.Abs(e.NewSize.Width - _lastWaveformWidth) > 8)
+        {
+            BuildWaveform();
+        }
+        UpdateWaveform(GetPlaybackRatio());
+    }
+
+    private double GetPlaybackRatio()
+    {
+        return TimelineSlider.Maximum > 0
+            ? Math.Clamp(TimelineSlider.Value / TimelineSlider.Maximum, 0, 1)
+            : 0;
+    }
+
+    private void UpdateWaveform(double ratio)
+    {
+        ratio = Math.Clamp(ratio, 0, 1);
+        _waveformPlayedBrush ??= GetBrandAccentBrush();
+        var playedBars = (int)Math.Round(ratio * _waveformBars.Count);
+        for (var index = 0; index < _waveformBars.Count; index++)
+        {
+            _waveformBars[index].Fill = index < playedBars ? _waveformPlayedBrush : _waveformIdleBrush;
+        }
+    }
+
+    private void MediaGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (MediaGrid.SelectedItem is not MediaItem { File: not null } item)
+        {
+            DetailsPane.Visibility = Visibility.Collapsed;
+            LibraryContentGrid.ColumnDefinitions[1].Width = new GridLength(0);
+            return;
+        }
+
+        SelectedTitle.Text = item.Title;
+        SelectedLocation.Text = item.File?.Path ?? string.Empty;
+        DetailsPane.Visibility = Visibility.Visible;
+        LibraryContentGrid.ColumnDefinitions[1].Width = new GridLength(320);
+    }
+
+    private static Windows.UI.Color ParseColor(string hex)
+    {
+        var value = Convert.ToUInt32(hex.TrimStart('#'), 16);
+        return Windows.UI.Color.FromArgb(
+            255,
+            (byte)((value >> 16) & 0xFF),
+            (byte)((value >> 8) & 0xFF),
+            (byte)(value & 0xFF));
+    }
+
+    private static Brush GetBrandAccentBrush() =>
+        Application.Current.Resources.TryGetValue("BrandAccentBrush", out var value) && value is Brush brush
+            ? brush
+            : new SolidColorBrush(ParseColor(App.DefaultAccent));
+
+    private static Brush GetContainerBrush() =>
+        new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+
+    public void RefreshBrandBrushes()
+    {
+        _waveformPlayedBrush = GetBrandAccentBrush();
+        UpdateWaveform(GetPlaybackRatio());
+        if (MediaGrid.SelectedItem is MediaItem item)
+        {
+            item.Accent = _waveformPlayedBrush;
+            item.TitleBrush = _waveformPlayedBrush;
+        }
+    }
+
+    private void ApplyMuteState()
+    {
+        if (IsLibVlcEngineActive)
+        {
+            if (_mediaPlayer is not null)
+            {
+                _mediaPlayer.Mute = _isMuted;
+            }
+        }
+        else if (IsWindowsEngineActive && _windowsMediaPlayer is not null)
+        {
+            _windowsMediaPlayer.IsMuted = _isMuted;
+        }
+    }
+
+    private void ApplyPlaybackRate(double rate)
+    {
+        if (IsLibVlcEngineActive)
+        {
+            _mediaPlayer?.SetRate((float)rate);
+        }
+        else if (IsWindowsEngineActive && _windowsMediaPlayer is not null)
+        {
+            try
+            {
+                _windowsMediaPlayer.PlaybackSession.PlaybackRate = rate;
+            }
+            catch (Exception)
+            {
+                // Some sources do not expose a writable playback rate.
+            }
+        }
+    }
+
+    private void ApplySubtitleDelayToEngine()
+    {
+        var microseconds = SettingsService.GetSubtitleDelayMicroseconds();
+        if (IsLibVlcEngineActive)
+        {
+            _mediaPlayer?.SetSpuDelay(microseconds);
+        }
+    }
+
+    private void ApplyVolumeToEngine(double percent)
+    {
+        if (IsLibVlcEngineActive && _mediaPlayer is not null)
+        {
+            _mediaPlayer.Volume = (int)Math.Round(percent);
+        }
+        else if (IsWindowsEngineActive && _windowsMediaPlayer is not null)
+        {
+            _windowsMediaPlayer.Volume = percent / 100.0;
+        }
+    }
+
+    private static string SubtitleRendererPreference =>
+        SettingsService.Get(SettingsService.SubtitlesRenderer, "Windows");
+
+    private static string PlaybackEnginePreference =>
+        SettingsService.Get(SettingsService.PlaybackEngine, "libVLC");
+
+    private bool HasPlaybackSource => _activeEngine switch
+    {
+        PlaybackEngineKind.Windows => _windowsMediaPlayer is not null && _windowsPlaybackItem is not null,        _ => _mediaPlayer is not null && _currentMedia is not null
+    };
+
+    private bool IsPlaybackPlaying => _activeEngine switch
+    {
+        PlaybackEngineKind.Windows => _windowsMediaPlayer?.PlaybackSession.PlaybackState == MediaPlaybackState.Playing,        _ => _mediaPlayer?.IsPlaying == true
+    };
+
+    public bool IsPlayingFile => HasPlaybackSource && IsPlaybackPlaying && _currentFile is not null;
+
+    private long CurrentPositionMs => _activeEngine switch
+    {
+        PlaybackEngineKind.Windows => (long)Math.Max(0, (_windowsMediaPlayer?.Position ?? TimeSpan.Zero).TotalMilliseconds),        _ => Math.Max(0, _mediaPlayer?.Time ?? 0)
+    };
+
+    private long CurrentDurationMs => _activeEngine switch
+    {
+        PlaybackEngineKind.Windows => (long)Math.Max(0, (_windowsMediaPlayer?.NaturalDuration ?? TimeSpan.Zero).TotalMilliseconds),        _ => Math.Max(0, _mediaPlayer?.Length ?? 0)
+    };
+
+    private double CurrentPlaybackRate => _activeEngine switch
+    {
+        PlaybackEngineKind.Windows => _windowsMediaPlayer?.PlaybackSession.PlaybackRate ?? 1,        _ => _mediaPlayer?.Rate ?? 1
+    };
+
+    private async void MediaGrid_ItemClick(object sender, ItemClickEventArgs args)
+    {
+        if (args.ClickedItem is MediaItem { MetadataGroupType: not null } group)
+        {
+            _selectedMetadataGroup = group.MetadataGroupKey;
+            _selectedMetadataGroupType = group.MetadataGroupType;
+            PageTitle.Text = group.MetadataGroupKey;
+            MetadataGroupBackButton.Visibility = Visibility.Visible;
+            UpdateLibraryTabs();
+            RefreshMediaView();
+        }
+        else if (args.ClickedItem is MediaItem item)
+        {
+            await PlayMediaItemAsync(item);
+        }
+    }
+
+    public sealed class MediaItem : System.ComponentModel.INotifyPropertyChanged
+    {
+        private ImageSource? _thumbnail;
+        private string _durationText = string.Empty;
+
+        public string Title { get; init; } = string.Empty;
+        public StorageFile? File { get; init; }
+        public string FileType { get; init; } = string.Empty;
+        public string Artist { get; init; } = string.Empty;
+        public string Album { get; init; } = string.Empty;
+        public string Genre { get; init; } = string.Empty;
+        public string? MetadataGroupType { get; init; }
+        public string? MetadataGroupKey { get; init; }
+        public string TypeLabel => FileType.TrimStart('.').ToUpperInvariant();
+        public DateTimeOffset? LastPlayed { get; set; }
+        public bool HasBeenPlayed { get; set; }
+        public Brush Accent { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        public Brush Foreground { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.White);
+        public Brush TitleBrush { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.Gray);
+
+        public ImageSource? Thumbnail
+        {
+            get => _thumbnail;
+            private set
+            {
+                if (ReferenceEquals(_thumbnail, value))
+                {
+                    return;
+                }
+
+                _thumbnail = value;
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Thumbnail)));
+            }
+        }
+
+        public void SetThumbnail(ImageSource thumbnail) => Thumbnail = thumbnail;
+
+        public string DurationText
+        {
+            get => _durationText;
+            private set
+            {
+                if (_durationText == value)
+                {
+                    return;
+                }
+
+                _durationText = value;
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(DurationText)));
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(MetaText)));
+            }
+        }
+
+        public string MetaText => string.IsNullOrEmpty(_durationText)
+            ? TypeLabel
+            : $"{_durationText}  ·  {TypeLabel}";
+
+        public void SetDurationText(string durationText) => DurationText = durationText;
+
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    public sealed class LibraryFolderItem
+    {
+        public string Path { get; init; } = string.Empty;
+        public string Title { get; init; } = string.Empty;
+        public string MetaText { get; init; } = string.Empty;
+        public ImageSource? Thumbnail { get; init; }
+    }
+
+    private sealed record PlaybackBookmark(string FilePath, string MediaTitle, long Position, string DisplayName);
+    private sealed record ChapterEntry(int Index, string Name);
+
+    private enum PlaybackEngineKind
+    {
+        LibVLC,
+        Windows
+    }
+
+    private bool IsWindowsEngineActive => _activeEngine == PlaybackEngineKind.Windows;
+    private bool IsLibVlcEngineActive => _activeEngine == PlaybackEngineKind.LibVLC;
+
+    private void PlayButton_Click(object sender, RoutedEventArgs args)
+    {
+        if (!HasPlaybackSource)
+        {
+            return;
+        }
+
+        if (IsPlaybackPlaying)
+        {
+            PauseCurrentPlayback();
+        }
+        else
+        {
+            ResumeCurrentPlayback();
+        }
+
+        UpdatePlayButton();
+    }
+
+    private void PreviousButton_Click(object sender, RoutedEventArgs e)
+    {
+        var previousIndex = _currentMediaIndex - 1;
+        if (previousIndex < 0 && _repeatMode == 1)
+        {
+            previousIndex = _mediaItems.Count - 1;
+        }
+        PlayMediaAtIndex(previousIndex);
+    }
+
+    private void NextButton_Click(object sender, RoutedEventArgs e)
+    {
+        PlayNextMedia();
+    }
+
+    private void PlayNextMedia()
+    {
+        var playable = _mediaItems.Select((item, index) => (item, index))
+            .Where(entry => entry.item.File is not null)
+            .Select(entry => entry.index)
+            .ToList();
+        if (playable.Count == 0)
+        {
+            return;
+        }
+
+        int index;
+        if (_shuffleEnabled && playable.Count > 1)
+        {
+            var choices = playable.Where(candidate => candidate != _currentMediaIndex).ToArray();
+            index = choices[_random.Next(choices.Length)];
+        }
+        else
+        {
+            index = _currentMediaIndex + 1;
+            if (index >= _mediaItems.Count)
+            {
+                if (_repeatMode != 1)
+                {
+                    return;
+                }
+                index = playable[0];
+            }
+        }
+        PlayMediaAtIndex(index);
+    }
+
+    private void StopButton_Click(object sender, RoutedEventArgs e)
+    {
+        StopCurrentPlayback();
+        UpdatePlaybackTimeline();
+        UpdatePlayButton();
+    }
+
+    private void MuteButton_Click(object sender, RoutedEventArgs e)
+    {
+        _isMuted = !_isMuted;
+        ApplyMuteState();
+        UpdateMuteButtons();
+    }
+
+    private void UpdateMuteButtons()
+    {
+        var glyph = _isMuted ? "\uE74F" : "\uE767";
+        var name = _isMuted ? "Unmute" : "Mute";
+        MuteButton.Content = glyph;
+        CompactMuteButton.Content = glyph;
+        AutomationProperties.SetName(MuteButton, name);
+        AutomationProperties.SetName(CompactMuteButton, name);
+    }
+
+    private async void QueueButton_Click(object sender, RoutedEventArgs e)
+    {
+        var tabs = new TabView { IsAddTabButtonVisible = false, CanReorderTabs = false, MinHeight = 340, MaxHeight = 440 };
+        var queue = new ListView
+        {
+            ItemsSource = _mediaItems.Where(item => item.File is not null).ToList(),
+            DisplayMemberPath = nameof(MediaItem.Title),
+            IsItemClickEnabled = true
+        };
+        queue.ItemClick += (_, args) =>
+        {
+            if (args.ClickedItem is MediaItem { File: not null } item)
+            {
+                PlayMediaFile(item.File);
+            }
+        };
+        tabs.TabItems.Add(new TabViewItem { Header = "Queue", Content = queue });
+
+        var bookmarks = new ListView { ItemsSource = _bookmarks, DisplayMemberPath = nameof(PlaybackBookmark.DisplayName), IsItemClickEnabled = true };
+        bookmarks.ItemClick += (_, args) =>
+        {
+            if (args.ClickedItem is PlaybackBookmark mark && _currentFile?.Path == mark.FilePath && HasPlaybackSource)
+            {
+                SetPositionMs(mark.Position);
+            }
+        };
+        var bookmarkPanel = new StackPanel { Spacing = 8 };
+        var addBookmark = new Button { Content = "Add bookmark", HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = _currentFile is not null };
+        addBookmark.Click += (_, _) =>
+        {
+            if (_currentFile is not null && HasPlaybackSource)
+            {
+                var position = CurrentPositionMs;
+                var display = $"{NowPlayingTitle.Text}  ·  {FormatTime(TimeSpan.FromMilliseconds(position))}";
+                _bookmarks.Add(new PlaybackBookmark(_currentFile.Path, NowPlayingTitle.Text, position, display));
+            }
+        };
+        bookmarkPanel.Children.Add(addBookmark);
+        bookmarkPanel.Children.Add(bookmarks);
+        tabs.TabItems.Add(new TabViewItem { Header = "Bookmarks", Content = bookmarkPanel });
+
+        var chapters = GetChapterEntries();
+        var chapterList = new ListView { ItemsSource = chapters, DisplayMemberPath = nameof(ChapterEntry.Name), IsItemClickEnabled = true };
+        chapterList.ItemClick += (_, args) =>
+        {
+            if (args.ClickedItem is ChapterEntry chapter && IsLibVlcEngineActive && _mediaPlayer is not null)
+            {
+                _mediaPlayer.Chapter = chapter.Index;
+            }
+        };
+        tabs.TabItems.Add(new TabViewItem
+        {
+            Header = "Chapters",
+            Content = chapters.Count > 0 ? chapterList : new TextBlock
+            {
+                Text = "No chapters are available for this media.",
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            }
+        });
+
+        var dialog = new ContentDialog
+        {
+            Title = "Queue, bookmarks & chapters",
+            Content = tabs,
+            CloseButtonText = "Close",
+            XamlRoot = XamlRoot
+        };
+        await dialog.ShowAsync();
+    }
+
+    private List<ChapterEntry> GetChapterEntries()
+    {
+        if (!IsLibVlcEngineActive || _mediaPlayer is null || _mediaPlayer.ChapterCount <= 0)
+        {
+            return new List<ChapterEntry>();
+        }
+        var descriptions = _mediaPlayer.ChapterDescription(Math.Max(0, _mediaPlayer.Title));
+        return descriptions?.Select((chapter, index) => new ChapterEntry(
+            index,
+            string.IsNullOrWhiteSpace(chapter.Name) ? $"Chapter {index + 1}" : chapter.Name)).ToList() ?? new List<ChapterEntry>();
+    }
+
+    private static MenuFlyoutItem CreateMenuItem(string text, object? tag, RoutedEventHandler handler)
+    {
+        var item = new MenuFlyoutItem { Text = text, Tag = tag };
+        item.Click += handler;
+        return item;
+    }
+
+    private static MenuFlyoutItem CreateMenuItem(string text, RoutedEventHandler handler) => CreateMenuItem(text, null, handler);
+
+    private void SubtitlesButton_Click(object sender, RoutedEventArgs e)
+    {
+        var flyout = new MenuFlyout
+        {
+            MenuFlyoutPresenterStyle = (Style)Application.Current.Resources["PlayMenuFlyoutPresenterStyle"]
+        };
+        var renderer = new MenuFlyoutSubItem { Text = "Caption style" };
+        renderer.Items.Add(CreateMenuItem("Windows", "Windows", Renderer_Click));
+        renderer.Items.Add(CreateMenuItem("libVLC", "LibVLC", Renderer_Click));
+        flyout.Items.Add(renderer);
+        flyout.Items.Add(new MenuFlyoutSeparator());
+
+        var tracks = new MenuFlyoutSubItem { Text = "Subtitle track" };
+        if (IsLibVlcEngineActive)
+        {
+            tracks.Items.Add(CreateMenuItem("None", -1, SubtitleTrack_Click));
+            if (_mediaPlayer?.SpuDescription is { } descriptions)
+            {
+                foreach (var track in descriptions)
+                {
+                    tracks.Items.Add(CreateMenuItem(track.Name, track.Id, SubtitleTrack_Click));
+                }
+            }
+        }
+        else if (IsWindowsEngineActive && _windowsPlaybackItem is not null)
+        {
+            var captionTracks = new List<(int Index, TimedMetadataTrack Track)>();
+            for (var index = 0; index < _windowsPlaybackItem.TimedMetadataTracks.Count; index++)
+            {
+                var track = _windowsPlaybackItem.TimedMetadataTracks[index];
+                if (IsCaptionTrack(track))
+                {
+                    captionTracks.Add((index, track));
+                }
+            }
+
+            if (captionTracks.Count == 0)
+            {
+                tracks.Items.Add(new MenuFlyoutItem
+                {
+                    Text = "No subtitle tracks found",
+                    IsEnabled = false
+                });
+            }
+            else
+            {
+                var none = new ToggleMenuFlyoutItem
+                {
+                    Text = "None",
+                    Tag = -1,
+                    IsChecked = _selectedWindowsCaptionIndex is null
+                };
+                none.Click += WindowsCaptionTrack_Click;
+                tracks.Items.Add(none);
+
+                foreach (var (index, track) in captionTracks)
+                {
+                    var name = !string.IsNullOrWhiteSpace(track.Label) ? track.Label
+                        : !string.IsNullOrWhiteSpace(track.Name) ? track.Name
+                        : $"Subtitle {index + 1}";
+                    var item = new ToggleMenuFlyoutItem
+                    {
+                        Text = name,
+                        Tag = index,
+                        IsChecked = _selectedWindowsCaptionIndex == index
+                    };
+                    item.Click += WindowsCaptionTrack_Click;
+                    tracks.Items.Add(item);
+                }
+            }
+        }
+        else
+        {
+            tracks.Items.Add(new MenuFlyoutItem
+            {
+                Text = "No subtitle tracks available",
+                IsEnabled = false
+            });
+        }
+        flyout.Items.Add(tracks);
+        flyout.Items.Add(CreateMenuItem("Open subtitle file…", OpenSubtitleFile_Click));
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        flyout.Items.Add(CreateMenuItem("Subtitle delay −0.5 s", -500000L, SubtitleDelay_Click));
+        flyout.Items.Add(CreateMenuItem("Subtitle delay +0.5 s", 500000L, SubtitleDelay_Click));
+        flyout.Items.Add(new MenuFlyoutItem
+        {
+            Text = $"Caption style: {(SubtitleRendererPreference.Equals("Windows", StringComparison.OrdinalIgnoreCase) ? "Windows" : "PLAY")} · Engine: {PlaybackEnginePreference}",
+            IsEnabled = false
+        });
+        flyout.ShowAt(SubtitlesButton);
+    }
+
+    private static bool IsCaptionTrack(TimedMetadataTrack track) => track.TimedMetadataKind is
+        TimedMetadataKind.Caption or TimedMetadataKind.Subtitle or TimedMetadataKind.ImageSubtitle or TimedMetadataKind.Description;
+
+    private void SubtitleTrack_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: int id })
+        {
+            _mediaPlayer?.SetSpu(id);
+        }
+    }
+
+    private void WindowsCaptionTrack_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsWindowsEngineActive || _windowsPlaybackItem is null
+            || sender is not MenuFlyoutItem { Tag: int index })
+        {
+            return;
+        }
+
+        _windowsCaptionChoiceMade = true;
+        _selectedWindowsCaptionIndex = index >= 0 ? index : null;
+        ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
+    }
+
+    private void SubtitleDelay_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: long delta })
+        {
+            return;
+        }
+
+        if (IsLibVlcEngineActive && _mediaPlayer is not null)
+        {
+            _mediaPlayer.SetSpuDelay(_mediaPlayer.SpuDelay + delta);
+        }
+        {
+        }
+    }
+
+    private async void OpenSubtitleFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (!HasPlaybackSource)
+        {
+            return;
+        }
+        var picker = new FileOpenPicker { ViewMode = PickerViewMode.List, SuggestedStartLocation = PickerLocationId.VideosLibrary };
+        foreach (var extension in new[] { ".srt", ".ass", ".ssa", ".vtt", ".sub" })
+        {
+            picker.FileTypeFilter.Add(extension);
+        }
+        InitializeWithWindow.Initialize(picker, App.MainWindowHandle);
+        var file = await picker.PickSingleFileAsync();
+        if (file is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var attached = false;
+            if (IsLibVlcEngineActive && _mediaPlayer is not null)
+            {
+                var subtitleUri = new Uri(file.Path).AbsoluteUri;
+                attached = _mediaPlayer.AddSlave(MediaSlaveType.Subtitle, subtitleUri, true);
+            }
+            else if (IsWindowsEngineActive)
+            {
+                attached = await AttachWindowsSubtitleFileAsync(file);
+            }
+            else
+            {
+                await ShowActionDialogAsync(
+                    "Subtitles unavailable",
+                    "The current playback engine does not support attaching this subtitle track.");
+                return;
+            }
+
+            if (!attached)
+            {
+                await ShowActionDialogAsync("Subtitle could not be loaded", "PLAY could not attach this subtitle file to the current media.");
+                return;
+            }
+
+            if (!_subtitleFiles.Any(existing => string.Equals(existing.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
+            {
+                _subtitleFiles.Add(file);
+            }
+
+            if (IsLibVlcEngineActive)
+            {
+                await SelectAttachedSubtitleAsync();
+            }
+        }
+        catch (Exception exception)
+        {
+            await ShowActionDialogAsync("Subtitle could not be loaded", exception.Message);
+        }
+    }
+
+    private async Task<bool> AttachWindowsSubtitleFileAsync(StorageFile file)
+    {
+        if (_windowsMediaSource is null)
+        {
+            return false;
+        }
+
+        var stream = await file.OpenReadAsync();
+        _windowsSubtitleStreams.Add(stream);
+        var source = TimedTextSource.CreateFromStream(stream);
+        source.Resolved += (_, args) =>
+        {
+            if (args.Error is null && args.Tracks.Count > 0)
+            {
+                args.Tracks[0].Label = file.Name;
+            }
+        };
+        _windowsMediaSource.ExternalTimedTextSources.Add(source);
+        _preferredWindowsCaptionName = file.Name;
+        _windowsCaptionChoiceMade = false;
+        if (_windowsPlaybackItem is not null)
+        {
+            ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
+        }
+
+        return true;
+    }
+
+    private async Task SelectAttachedSubtitleAsync()
+    {
+        for (var attempt = 0; attempt < 8 && _mediaPlayer is not null; attempt++)
+        {
+            await Task.Delay(250);
+            var track = _mediaPlayer.SpuDescription?.LastOrDefault();
+            if (track.HasValue && _mediaPlayer.SetSpu(track.Value.Id))
+            {
+                return;
+            }
+        }
+    }
+
+    private async void Renderer_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: string renderer })
+        {
+            await ApplySubtitleRendererAsync(renderer);
+        }
+    }
+
+    public async Task ApplySubtitleRendererAsync(string renderer)
+    {
+        SettingsService.Set(SettingsService.SubtitlesRenderer, renderer);
+        if (IsLibVlcEngineActive)
+        {
+            await RecreateLibVlcAsync();
+        }
+        {
+        }
+    }
+
+    public async Task ApplyPlaybackEngineAsync(string engine)
+    {
+        var normalized = engine.Equals("Windows", StringComparison.OrdinalIgnoreCase)
+            ? "Windows"
+            : engine.Equals("MPV", StringComparison.OrdinalIgnoreCase)
+                ? "MPV"
+                : engine.Equals("FFmpeg", StringComparison.OrdinalIgnoreCase)
+                    ? "FFmpeg"
+                    : engine.Equals("Automatic", StringComparison.OrdinalIgnoreCase)
+                        ? "Automatic"
+                        : "libVLC";
+        SettingsService.Set(SettingsService.PlaybackEngine, normalized);
+        ResetPlaybackEngineFallbacks();
+        await RestartCurrentSourceAsync();
+    }
+
+    private void PlayerOptionsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var flyout = new MenuFlyout
+        {
+            MenuFlyoutPresenterStyle = (Style)Application.Current.Resources["PlayMenuFlyoutPresenterStyle"]
+        };
+        var playback = new MenuFlyoutSubItem { Text = "Playback" };
+        var speed = new MenuFlyoutSubItem { Text = "Speed" };
+        foreach (var rate in new[] { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f })
+        {
+            speed.Items.Add(CreateMenuItem($"{rate:0.##}×", rate, PlaybackRate_Click));
+        }
+        playback.Items.Add(speed);
+        var repeat = new MenuFlyoutSubItem { Text = "Repeat" };
+        repeat.Items.Add(CreateMenuItem("Off", 0, RepeatMode_Click));
+        repeat.Items.Add(CreateMenuItem("Repeat all", 1, RepeatMode_Click));
+        repeat.Items.Add(CreateMenuItem("Repeat one", 2, RepeatMode_Click));
+        playback.Items.Add(repeat);
+        playback.Items.Add(CreateMenuItem(_shuffleEnabled ? "Shuffle: On" : "Shuffle: Off", Shuffle_Click));
+        var sleep = new MenuFlyoutSubItem { Text = "Sleep timer" };
+        sleep.Items.Add(CreateMenuItem("Off", 0, SleepTimer_Click));
+        foreach (var minutes in new[] { 5, 10, 15, 30, 60 })
+        {
+            sleep.Items.Add(CreateMenuItem($"{minutes} minutes", minutes, SleepTimer_Click));
+        }
+        playback.Items.Add(sleep);
+        if (SettingsService.IsOn(SettingsService.GeneralCollectStatistics, true))
+        {
+            playback.Items.Add(CreateMenuItem("Playback statistics", PlaybackStatistics_Click));
+        }
+        flyout.Items.Add(playback);
+
+        var audio = new MenuFlyoutSubItem { Text = "Audio" };
+        var audioTracks = new MenuFlyoutSubItem { Text = "Audio track" };
+        if (IsLibVlcEngineActive)
+        {
+            AppendTrackChoices(audioTracks, _mediaPlayer?.AudioTrackDescription, AudioTrack_Click);
+        }
+        else
+        {
+            AppendTrackChoices(audioTracks, null, AudioTrack_Click);
+        }
+        audio.Items.Add(CreateMenuItem("Audio delay −0.5 s", -500000L, AudioDelay_Click));
+        audio.Items.Add(CreateMenuItem("Audio delay +0.5 s", 500000L, AudioDelay_Click));
+        audio.Items.Add(audioTracks);
+        flyout.Items.Add(audio);
+
+        var video = new MenuFlyoutSubItem { Text = "Video" };
+        var videoTracks = new MenuFlyoutSubItem { Text = "Video track" };
+        if (IsLibVlcEngineActive)
+        {
+            AppendTrackChoices(videoTracks, _mediaPlayer?.VideoTrackDescription, VideoTrack_Click);
+        }
+        else
+        {
+            AppendTrackChoices(videoTracks, null, VideoTrack_Click);
+        }
+        video.Items.Add(videoTracks);
+        var aspect = new MenuFlyoutSubItem { Text = "Aspect ratio" };
+        foreach (var ratio in new[] { ("Default", ""), ("16:9", "16:9"), ("4:3", "4:3"), ("1:1", "1:1"), ("2.35:1", "2.35:1") })
+        {
+            aspect.Items.Add(CreateMenuItem(ratio.Item1, ratio.Item2, AspectRatio_Click));
+        }
+        video.Items.Add(aspect);
+        var crop = new MenuFlyoutSubItem { Text = "Crop" };
+        foreach (var geometry in new[] { ("None", ""), ("16:9", "16:9"), ("4:3", "4:3"), ("1:1", "1:1"), ("2.35:1", "2.35:1") })
+        {
+            crop.Items.Add(CreateMenuItem(geometry.Item1, geometry.Item2, Crop_Click));
+        }
+        video.Items.Add(crop);
+        var zoom = new MenuFlyoutSubItem { Text = "Zoom" };
+        foreach (var scale in new[] { ("Fit", 0f), ("50%", 0.5f), ("100%", 1f), ("200%", 2f) })
+        {
+            zoom.Items.Add(CreateMenuItem(scale.Item1, scale.Item2, Zoom_Click));
+        }
+        video.Items.Add(zoom);
+        var deinterlace = new MenuFlyoutSubItem { Text = "Deinterlacing" };
+        foreach (var mode in new[] { ("Off", "off"), ("Auto", "auto"), ("Blend", "blend"), ("Yadif", "yadif") })
+        {
+            deinterlace.Items.Add(CreateMenuItem(mode.Item1, mode.Item2, Deinterlace_Click));
+        }
+        video.Items.Add(deinterlace);
+        video.Items.Add(CreateMenuItem("Take snapshot", TakeSnapshot_Click));
+        flyout.Items.Add(video);
+
+        var subtitles = new MenuFlyoutSubItem { Text = "Subtitles" };
+        subtitles.Items.Add(CreateMenuItem("Choose subtitle track…", ChooseSubtitleTrack_Click));
+        subtitles.Items.Add(CreateMenuItem("Open subtitle file…", OpenSubtitleFile_Click));
+        subtitles.Items.Add(CreateMenuItem("Subtitle delay −0.5 s", -500000L, SubtitleDelay_Click));
+        subtitles.Items.Add(CreateMenuItem("Subtitle delay +0.5 s", 500000L, SubtitleDelay_Click));
+        flyout.Items.Add(subtitles);
+
+        flyout.ShowAt(PlayerOptionsButton);
+    }
+
+    private static void AppendTrackChoices(MenuFlyoutSubItem menu, IEnumerable<TrackDescription>? tracks, RoutedEventHandler handler)
+    {
+        var availableTracks = tracks?.ToList() ?? new List<TrackDescription>();
+        if (availableTracks.Count == 0)
+        {
+            menu.Items.Add(new MenuFlyoutItem { Text = "No tracks available", IsEnabled = false });
+            return;
+        }
+        foreach (var track in availableTracks)
+        {
+            menu.Items.Add(CreateMenuItem(track.Name, track.Id, handler));
+        }
+    }
+
+    private void ChooseSubtitleTrack_Click(object sender, RoutedEventArgs e) => SubtitlesButton_Click(SubtitlesButton, e);
+
+    private void PlaybackRate_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: float rate })
+        {
+            return;
+        }
+
+        ApplyPlaybackRate(rate);
+    }
+
+    private void RepeatMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: int mode })
+        {
+            _repeatMode = mode;
+            UpdateNavigationButtons();
+        }
+    }
+
+    private void Shuffle_Click(object sender, RoutedEventArgs e)
+    {
+        _shuffleEnabled = !_shuffleEnabled;
+        UpdateNavigationButtons();
+    }
+
+    private void SleepTimer_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: int minutes })
+        {
+            return;
+        }
+        _sleepTimer?.Stop();
+        if (minutes <= 0)
+        {
+            return;
+        }
+        _sleepTimer ??= DispatcherQueue.GetForCurrentThread().CreateTimer();
+        _sleepTimer.Interval = TimeSpan.FromMinutes(minutes);
+        _sleepTimer.Tick -= SleepTimer_Tick;
+        _sleepTimer.Tick += SleepTimer_Tick;
+        _sleepTimer.Start();
+    }
+
+    private void SleepTimer_Tick(DispatcherQueueTimer sender, object args)
+    {
+        sender.Stop();
+        PauseCurrentPlayback();
+        UpdatePlayButton();
+    }
+
+    private async void PlaybackStatistics_Click(object sender, RoutedEventArgs e)
+    {
+        var duration = TimeSpan.FromMilliseconds(CurrentDurationMs);
+        var position = TimeSpan.FromMilliseconds(CurrentPositionMs);
+        var rate = CurrentPlaybackRate;
+        var content = $"Position: {FormatTime(position)}\nDuration: {FormatTime(duration)}\nSpeed: {rate:0.##}×\nEngine: {_activeEngine}\nSource: {NowPlayingTitle.Text}";
+        var dialog = new ContentDialog { Title = "Playback statistics", Content = content, CloseButtonText = "Close", XamlRoot = XamlRoot };
+        await dialog.ShowAsync();
+    }
+
+    private void AudioTrack_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: int id })
+        {
+            _mediaPlayer?.SetAudioTrack(id);
+        }
+    }
+
+    private void VideoTrack_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: int id })
+        {
+            _mediaPlayer?.SetVideoTrack(id);
+        }
+    }
+
+    private void AudioDelay_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: long delta } && _mediaPlayer is not null)
+        {
+            _mediaPlayer.SetAudioDelay(_mediaPlayer.AudioDelay + delta);
+        }
+    }
+
+    private void AspectRatio_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: string ratio } && _mediaPlayer is not null)
+        {
+            _mediaPlayer.AspectRatio = string.IsNullOrEmpty(ratio) ? null : ratio;
+        }
+    }
+
+    private void Crop_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: string geometry } && _mediaPlayer is not null)
+        {
+            _mediaPlayer.CropGeometry = geometry;
+            SettingsService.Set(SettingsService.VideoCrop, string.IsNullOrEmpty(geometry) ? "None" : geometry);
+        }
+    }
+
+    private void Zoom_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: float scale } && _mediaPlayer is not null)
+        {
+            _mediaPlayer.Scale = scale;
+        }
+    }
+
+    private void Deinterlace_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: string mode })
+        {
+            _mediaPlayer?.SetDeinterlace(mode);
+        }
+    }
+
+    private void AttachMediaPlayerEvents()
+    {
+        if (_mediaPlayer is null)
+        {
+            return;
+        }
+
+        _mediaPlayer.EncounteredError -= MediaPlayer_EncounteredError;
+        _mediaPlayer.EndReached -= MediaPlayer_EndReached;
+        _mediaPlayer.EncounteredError += MediaPlayer_EncounteredError;
+        _mediaPlayer.EndReached += MediaPlayer_EndReached;
+    }
+
+    private void ApplyInitialSettings()
+    {
+        _autoHideMode = SettingsService.Get(SettingsService.InterfaceAutoHide, "Always");
+        RefreshAutoHideState();
+        ApplyPlaybackStateFromSettings();
+        ApplyVolumeSettings();
+        WaveformTrack.Visibility = SettingsService.Get(SettingsService.Visualizer, "Waveform")
+            .Equals("Disabled", StringComparison.OrdinalIgnoreCase)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+    }
+
+    private void ApplyPlayerBarLayout()
+    {
+        string[] defaultLayout =
+        {
+            "previous", "play", "stop", "next",
+            "mute", "queue", "subtitles", "options", "fullscreen", "miniplayer"
+        };
+        var layout = SettingsService.GetList(SettingsService.InterfacePlayerBarLayout);
+        if (layout.Count == 0)
+        {
+            layout = defaultLayout.ToList();
+        }
+
+        var controls = new Dictionary<string, (FrameworkElement Element, StackPanel Panel)>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["previous"] = (PreviousButton, TransportPrimaryPanel),
+            ["play"] = (PlayButton, TransportPrimaryPanel),
+            ["stop"] = (StopButton, TransportPrimaryPanel),
+            ["next"] = (NextButton, TransportPrimaryPanel),
+            ["mute"] = (MuteButton, TransportSecondaryPanel),
+            ["queue"] = (QueueButton, TransportSecondaryPanel),
+            ["subtitles"] = (SubtitlesButton, TransportSecondaryPanel),
+            ["options"] = (PlayerOptionsButton, TransportSecondaryPanel),
+            ["fullscreen"] = (FullScreenButton, TransportSecondaryPanel),
+            ["miniplayer"] = (MiniPlayerButton, TransportSecondaryPanel)
+        };
+
+        foreach (var panel in new[] { TransportPrimaryPanel, TransportSecondaryPanel })
+        {
+            foreach (var button in panel.Children.OfType<Button>().ToList())
+            {
+                panel.Children.Remove(button);
+            }
+        }
+        if (VolumeSlider.Parent is StackPanel volumeParent)
+        {
+            volumeParent.Children.Remove(VolumeSlider);
+        }
+
+        var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in layout)
+        {
+            if (!added.Add(id) || !controls.TryGetValue(id, out var control))
+            {
+                continue;
+            }
+            control.Element.Visibility = Visibility.Visible;
+            control.Panel.Children.Add(control.Element);
+        }
+
+        foreach (var pair in controls)
+        {
+            if (!added.Contains(pair.Key))
+            {
+                pair.Value.Element.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        var muteIndex = TransportSecondaryPanel.Children.IndexOf(MuteButton);
+        TransportSecondaryPanel.Children.Insert(muteIndex >= 0 ? muteIndex + 1 : 0, VolumeSlider);
+        VolumeSlider.Visibility = added.Contains("mute") ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ApplyPlaybackStateFromSettings()
+    {
+        _repeatMode = SettingsService.GetRepeatMode();
+        _shuffleEnabled = SettingsService.IsOn(SettingsService.PlaybackShuffle);
+        ApplyPlaybackRate(SettingsService.GetRate(SettingsService.PlaybackDefaultRate));
+        ApplySubtitleDelayToEngine();
+        UpdateNavigationButtons();
+    }
+
+    private void ApplyVolumeSettings()
+    {
+        var maximum = SettingsService.GetPercent(SettingsService.AudioMaxVolume, 100);
+        VolumeSlider.Maximum = maximum;
+        CompactVolumeSlider.Maximum = maximum;
+
+        var startup = SettingsService.Get(SettingsService.AudioStartupVolume, "Remember last volume");
+        var value = startup.Equals("Remember last volume", StringComparison.OrdinalIgnoreCase)
+            ? SettingsService.GetNumber(SettingsService.AudioLastVolume, VolumeSlider.Value)
+            : SettingsService.GetPercent(startup, 100);
+        value = Math.Clamp(value, 0, maximum);
+
+        _isSyncingVolume = true;
+        VolumeSlider.Value = value;
+        CompactVolumeSlider.Value = value;
+        _isSyncingVolume = false;
+
+        ApplyVolumeToEngine(value);
+    }
+
+    public async Task ApplySettingsAsync(string key, string value)
+    {
+        switch (key)
+        {
+            case SettingsService.InterfaceAutoHide:
+                _autoHideMode = value;
+                RefreshAutoHideState();
+                ShowPlaybackControls();
+                break;
+            case SettingsService.InterfaceHideAfter:
+                if (_overlayTimer is not null)
+                {
+                    _overlayTimer.Interval = TimeSpan.FromSeconds(SettingsService.GetAutoHideSeconds());
+                }
+                ShowPlaybackControls();
+                break;
+            case SettingsService.InterfaceShowFullscreenControls:
+                ShowPlaybackControls();
+                break;
+            case SettingsService.InterfacePlayerBarLayout:
+                ApplyPlayerBarLayout();
+                break;
+            case SettingsService.PlaybackRepeat:
+                _repeatMode = SettingsService.GetRepeatMode();
+                UpdateNavigationButtons();
+                break;
+            case SettingsService.PlaybackShuffle:
+                _shuffleEnabled = SettingsService.IsOn(key);
+                UpdateNavigationButtons();
+                break;
+            case SettingsService.PlaybackDefaultRate:
+                ApplyPlaybackRate(SettingsService.GetRate(key));
+                break;
+            case SettingsService.PlaybackSeekThumbnail:
+                if (!SettingsService.IsOn(key, true))
+                {
+                    SeekThumbnail.Visibility = Visibility.Collapsed;
+                }
+                break;
+            case SettingsService.PrivacySaveRecents:
+                RefreshMediaView();
+                break;
+            case SettingsService.Visualizer:
+                UpdateTransportVisualMode();
+                break;
+            case SettingsService.AudioMaxVolume:
+            case SettingsService.AudioStartupVolume:
+            case SettingsService.AudioLastVolume:
+                ApplyVolumeSettings();
+                break;
+            case SettingsService.AudioVolumeStep:
+                break;
+            case SettingsService.SubtitlesDelay:
+                ApplySubtitleDelayToEngine();
+                break;
+            case SettingsService.SubtitlesEnabled:
+                if (IsWindowsEngineActive && _windowsPlaybackItem is not null)
+                {
+                    ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
+                }
+                {
+                        }
+                break;
+            case SettingsService.VideoAspectRatio:
+            case SettingsService.VideoCrop:
+            case SettingsService.VideoDeinterlace:
+            case SettingsService.VideoZoom:
+                ApplyVideoPictureSettings();
+                break;
+            case SettingsService.LibraryFolderRecursion:
+            case SettingsService.LibraryShowHidden:
+            case SettingsService.PlaybackContinue:
+            case SettingsService.PlaybackAutoplay:
+            case SettingsService.PlaybackStopAfterEach:
+            case SettingsService.PlaybackWhenFinished:
+            case SettingsService.PrivacyRememberPosition:
+            case SettingsService.PrivacyNeverRemember:
+            case SettingsService.InterfaceCompactMode:
+            case SettingsService.InterfacePlayInMainWindow:
+            case SettingsService.VideoStartFullscreen:
+            case SettingsService.ControlsVeryShortSkip:
+            case SettingsService.ControlsShortSkip:
+            case SettingsService.ControlsMediumSkip:
+            case SettingsService.ControlsLongSkip:
+            case SettingsService.ControlsVideoSingleClick:
+            case SettingsService.ControlsVideoDoubleClick:
+            case SettingsService.ControlsWheel:
+            case SettingsService.ControlsHorizontalWheel:
+            case SettingsService.ControlsReverseScroll:
+                break;
+        }
+
+        if (IsLibVlcEngineOption(key))
+        {
+            await RecreateLibVlcAsync();
+        }
+    }
+
+    private void RefreshAutoHideState()
+    {
+        _autoHideEnabled = _autoHideMode switch
+        {
+            "Never" => false,
+            "In fullscreen only" => _isFullScreen,
+            _ => true
+        };
+    }
+
+    public void TogglePlaybackFromShortcut()
+    {
+        if (!HasPlaybackSource)
+        {
+            return;
+        }
+
+        if (IsPlaybackPlaying)
+        {
+            PauseCurrentPlayback();
+        }
+        else
+        {
+            ResumeCurrentPlayback();
+        }
+        UpdatePlayButton();
+        ShowPlaybackControls();
+    }
+
+    public void StopPlaybackFromShortcut()
+    {
+        StopCurrentPlayback();
+        UpdatePlaybackTimeline();
+        UpdatePlayButton();
+    }
+
+    public void NextTrackFromShortcut()
+    {
+        if (HasPlaybackSource)
+        {
+            PlayNextMedia();
+        }
+    }
+
+    public void PreviousTrackFromShortcut()
+    {
+        if (HasPlaybackSource)
+        {
+            PreviousButton_Click(this, new RoutedEventArgs());
+        }
+    }
+
+    public void ToggleFullscreenFromShortcut()
+    {
+        if (HasPlaybackSource)
+        {
+            SetFullScreenPlayback(!_isFullScreen);
+        }
+    }
+
+    public void ToggleControlsFromShortcut()
+    {
+        if (!HasPlaybackSource || _isPictureInPicture)
+        {
+            return;
+        }
+
+        if (_isPlaybackChromeVisible)
+        {
+            TransportBar.Visibility = Visibility.Collapsed;
+            SetPlaybackChromeVisible(false);
+            _overlayTimer?.Stop();
+        }
+        else
+        {
+            ShowPlaybackControls();
+        }
+    }
+
+    public void SkipByMilliseconds(long deltaMilliseconds)
+    {
+        if (!HasPlaybackSource || CurrentDurationMs <= 0)
+        {
+            return;
+        }
+
+        SetPositionMs(Math.Clamp(CurrentPositionMs + deltaMilliseconds, 0, CurrentDurationMs));
+        ShowPlaybackControls();
+    }
+
+    public void ChangeVolumeByStep(double direction)
+    {
+        var step = SettingsService.GetNumber(SettingsService.AudioVolumeStep, 1);
+        VolumeSlider.Value = Math.Clamp(VolumeSlider.Value + direction * step, 0, VolumeSlider.Maximum);
+        ShowPlaybackControls();
+    }
+
+    public void TakeSnapshotFromShortcut() => TakeSnapshot_Click(this, new RoutedEventArgs());
+
+    private static bool IsLibVlcEngineOption(string key) => key is
+        SettingsService.GeneralExtraOptions or SettingsService.VideoEnable or SettingsService.AudioEnable
+        or SettingsService.SubtitlesEnabled or SettingsService.PlaybackSeekPrecise
+        or SettingsService.NetworkHttpProxy or SettingsService.NetworkHttpProxyAddress
+        or SettingsService.NetworkVerifyCertificates or SettingsService.NetworkBuffering
+        or SettingsService.PlaybackTimeShiftFolder or SettingsService.PlaybackTimeShiftGranularity
+        or SettingsService.PerformanceHardwareDecoding or SettingsService.PerformanceDecodingThreads
+        or SettingsService.SubtitlesFont or SettingsService.SubtitlesFontSize or SettingsService.SubtitlesBold
+        or SettingsService.SubtitlesTextColor or SettingsService.SubtitlesTextOpacity
+        or SettingsService.SubtitlesOutlineColor or SettingsService.SubtitlesBackground
+        or SettingsService.SubtitlesBackgroundColor or SettingsService.SubtitlesBackgroundOpacity
+        or SettingsService.SubtitlesVerticalPosition;
+
+    private async Task RecreateLibVlcAsync()
+    {
+        if (!IsLibVlcEngineActive || _mediaPlayer is null || _libVLC is null)
+        {
+            return;
+        }
+
+        var file = _currentFile;
+        var uri = _currentNetworkUri;
+        var title = NowPlayingTitle.Text;
+        var position = TimeSpan.FromMilliseconds(CurrentPositionMs);
+        var wasPlaying = IsPlaybackPlaying;
+
+        _mediaPlayer.Stop();
+        _mediaPlayer.EncounteredError -= MediaPlayer_EncounteredError;
+        _mediaPlayer.EndReached -= MediaPlayer_EndReached;
+        if (_previewPlayer is not null)
+        {
+            _previewPlayer.MediaPlayer = null;
+        }
+        (_mediaPlayer as IDisposable)?.Dispose();
+        _mediaPlayer = null;
+        _currentMedia = null;
+        (_libVLC as IDisposable)?.Dispose();
+        _libVLC = null;
+
+        try
+        {
+            Core.Initialize(AppContext.BaseDirectory);
+            _libVLC = new LibVLC(enableDebugLogs: false,
+                (_swapChainOptions ?? Array.Empty<string>())
+                    .Concat(SettingsService.GetLibVlcOptions())
+                    .ToArray());
+            _mediaPlayer = new MediaPlayer(_libVLC);
+            if (_previewPlayer is not null)
+            {
+                _previewPlayer.MediaPlayer = _mediaPlayer;
+            }
+            AttachMediaPlayerEvents();
+            ApplyVideoPictureSettings();
+            ApplyEqualizer();
+            ApplyPlaybackStateFromSettings();
+            UpdateTransportAvailability();
+
+            if (file is not null)
+            {
+                PlayMediaFile(file, position);
+            }
+            else if (uri is not null)
+            {
+                _resumePosition = position;
+                PlayNetworkUri(uri, title);
+            }
+
+            if (!wasPlaying && HasPlaybackSource)
+            {
+                PauseCurrentPlayback();
+                UpdatePlayButton();
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"The libVLC engine could not be recreated: {exception.Message}");
+            await ShowActionDialogAsync("Engine restart failed", "The new playback options will apply the next time PLAY opens media.");
+        }
+
+        await Task.CompletedTask;
+    }
+
+    public void ApplyVideoPictureSettings()
+    {
+        var player = _mediaPlayer;
+        if (player is null)
+        {
+            return;
+        }
+
+        try
+        {
+            player.SetAdjustInt(VideoAdjustOption.Enable, 1);
+            var hue = SettingsService.GetNumber(SettingsService.VideoHue, 0);
+            player.SetAdjustFloat(VideoAdjustOption.Hue, (float)(hue >= 360 ? 180 : hue));
+            player.SetAdjustFloat(VideoAdjustOption.Brightness,
+                (float)(SettingsService.GetNumber(SettingsService.VideoBrightness, 100) / 100.0));
+            player.SetAdjustFloat(VideoAdjustOption.Contrast,
+                (float)(SettingsService.GetNumber(SettingsService.VideoContrast, 100) / 100.0));
+            player.SetAdjustFloat(VideoAdjustOption.Saturation,
+                (float)(SettingsService.GetNumber(SettingsService.VideoSaturation, 100) / 100.0));
+            player.SetAdjustFloat(VideoAdjustOption.Gamma,
+                (float)(SettingsService.GetNumber(SettingsService.VideoGamma, 100) / 100.0));
+
+            var aspect = SettingsService.Get(SettingsService.VideoAspectRatio, "Automatic");
+            player.AspectRatio = aspect.Equals("Automatic", StringComparison.OrdinalIgnoreCase) ? null : aspect;
+            var crop = SettingsService.Get(SettingsService.VideoCrop, "None");
+            player.CropGeometry = crop.Equals("None", StringComparison.OrdinalIgnoreCase)
+                ? string.Empty
+                : crop;
+            var deinterlace = SettingsService.Get(SettingsService.VideoDeinterlace, "Automatic");
+            player.SetDeinterlace(deinterlace.Equals("Automatic", StringComparison.OrdinalIgnoreCase)
+                ? "auto"
+                : deinterlace.Equals("Off", StringComparison.OrdinalIgnoreCase) ? null : deinterlace.ToLowerInvariant());
+            player.Scale = SettingsService.Get(SettingsService.VideoZoom, "Fit")
+                .Equals("Fit", StringComparison.OrdinalIgnoreCase) ? 0f : 1f;
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Picture settings could not be applied: {exception.Message}");
+        }
+    }
+
+    public void ApplyEqualizer()
+    {
+        (_equalizer as IDisposable)?.Dispose();
+        _equalizer = null;
+        if (_mediaPlayer is null)
+        {
+            return;
+        }
+
+        if (!SettingsService.IsOn(SettingsService.AudioEqualizer))
+        {
+            _mediaPlayer.UnsetEqualizer();
+            return;
+        }
+
+        try
+        {
+            var equalizer = new Equalizer();
+            var bands = SettingsService.GetList(SettingsService.AudioEqualizerBands).ToArray();
+            if (bands.Length == 0)
+            {
+                bands = SettingsService.GetEqualizerPresetBands(
+                    SettingsService.Get(SettingsService.AudioEqualizerPreset, "None"))
+                    .Select(value => value.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    .ToArray();
+            }
+            for (var index = 0; index < Math.Min(bands.Length, (int)equalizer.BandCount); index++)
+            {
+                if (double.TryParse(bands[index], System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var amplitude))
+                {
+                    equalizer.SetAmp((float)amplitude, (uint)index);
+                }
+            }
+            _equalizer = equalizer;
+            _mediaPlayer.SetEqualizer(equalizer);
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Equalizer could not be applied: {exception.Message}");
+        }
+    }
+
+    private TimeSpan? GetSavedResumePosition(StorageFile file)
+    {
+        if (!SettingsService.IsOn(SettingsService.PrivacyRememberPosition, true)
+            || SettingsService.Get(SettingsService.PlaybackContinue, "Always")
+                .Equals("Never", StringComparison.OrdinalIgnoreCase)
+            || SettingsService.MatchesNeverRemember(file.Path))
+        {
+            return null;
+        }
+
+        var record = _libraryData.Media.FirstOrDefault(entry =>
+            string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+        return record is not null && record.PositionMs > 0
+            ? TimeSpan.FromMilliseconds(record.PositionMs)
+            : null;
+    }
+
+    private async Task AskResumeAsync(StorageFile file, TimeSpan position)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "Resume playback?",
+            Content = $"Continue {file.Name} from {FormatTime(position)}?",
+            PrimaryButtonText = "Resume",
+            SecondaryButtonText = "Start over",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+        var result = await dialog.ShowAsync();
+        if (_currentFile is null || !string.Equals(_currentFile.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (result == ContentDialogResult.Primary)
+        {
+            SetPositionMs((long)position.TotalMilliseconds);
+        }
+        else if (result == ContentDialogResult.Secondary)
+        {
+            SetPositionMs(0);
+        }
+    }
+
+    private void FinalizeMediaStart(StorageFile file)
+    {
+        if (!SettingsService.IsOn(SettingsService.PlaybackAutoplay, true))
+        {
+            PauseCurrentPlayback();
+            UpdatePlayButton();
+        }
+
+        if (!HasPlaybackSource || !IsVideoFile(file.FileType))
+        {
+            return;
+        }
+
+        var compact = SettingsService.IsOn(SettingsService.InterfaceCompactMode)
+            || !SettingsService.IsOn(SettingsService.InterfacePlayInMainWindow, true);
+        if (compact)
+        {
+            OpenPictureInPicture();
+        }
+        else if (SettingsService.IsOn(SettingsService.VideoStartFullscreen))
+        {
+            SetFullScreenPlayback(true);
+        }
+    }
+
+    private void HandlePlaybackFinished()
+    {
+        MarkCurrentSmartResume(false);
+        if (SettingsService.IsOn(SettingsService.PlaybackStopAfterEach))
+        {
+            StopCurrentPlayback();
+            UpdatePlaybackTimeline();
+            UpdatePlayButton();
+            return;
+        }
+
+        var finishedAction = SettingsService.Get(SettingsService.PlaybackWhenFinished, "Stop");
+        if (finishedAction.Equals("Quit", StringComparison.OrdinalIgnoreCase))
+        {
+            App.MainWindow?.Close();
+            return;
+        }
+
+        if (_repeatMode == 2)
+        {
+            _ = RestartCurrentSourceAsync(preservePosition: false);
+            return;
+        }
+
+        if (finishedAction.Equals("Loop", StringComparison.OrdinalIgnoreCase) || _repeatMode == 1)
+        {
+            _repeatMode = 1;
+            UpdateNavigationButtons();
+        }
+        PlayNextMedia();
+    }
+
+    private async Task PersistLibraryAsync()
+    {
+        await _positionSaveGate.WaitAsync();
+        try
+        {
+            await MediaLibraryStore.SaveAsync(_libraryData);
+        }
+        finally
+        {
+            _positionSaveGate.Release();
+        }
+    }
+
+    private async Task SavePlaybackHistoryAsync(bool? smartResume = null, bool refreshView = false)
+    {
+        var file = _currentFile;
+        if (file is null || SettingsService.MatchesNeverRemember(file.Path))
+        {
+            return;
+        }
+
+        var rememberPosition = SettingsService.IsOn(SettingsService.PrivacyRememberPosition, true);
+        var wasAlreadyPlayed = _libraryData.Media.FirstOrDefault(entry =>
+            string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase))?.HasBeenPlayed == true;
+        await _positionSaveGate.WaitAsync();
+        try
+        {
+            var data = await MediaLibraryStore.LoadAsync();
+            var record = data.Media.FirstOrDefault(entry =>
+                string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase)) ?? new LibraryMediaRecord();
+            data.Media.RemoveAll(entry =>
+                string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+
+            record.Path = file.Path;
+            record.FileType = file.FileType;
+            record.Title = NowPlayingTitle.Text;
+            record.HasBeenPlayed = true;
+            record.LastPlayed = SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
+                ? DateTimeOffset.Now
+                : null;
+            if (rememberPosition)
+            {
+                record.PositionMs = CurrentPositionMs;
+                if (CurrentDurationMs > 0)
+                {
+                    record.DurationMs = CurrentDurationMs;
+                }
+                if (smartResume.HasValue)
+                {
+                    record.SmartResume = smartResume.Value;
+                }
+            }
+
+            data.Media.Add(record);
+            await MediaLibraryStore.SaveAsync(data);
+
+            var libraryRecord = _libraryData.Media.FirstOrDefault(entry =>
+                string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+            if (libraryRecord is null)
+            {
+                _libraryData.Media.Add(record);
+            }
+            else
+            {
+                libraryRecord.Title = record.Title;
+                libraryRecord.LastPlayed = record.LastPlayed;
+                libraryRecord.HasBeenPlayed = record.HasBeenPlayed;
+                if (rememberPosition)
+                {
+                    libraryRecord.PositionMs = record.PositionMs;
+                    libraryRecord.DurationMs = record.DurationMs;
+                    libraryRecord.SmartResume = record.SmartResume;
+                }
+            }
+
+            var item = _libraryItems.FirstOrDefault(media =>
+                string.Equals(media.File?.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+            if (item is not null)
+            {
+                item.LastPlayed = record.LastPlayed;
+                item.HasBeenPlayed = true;
+            }
+            var queuedItem = _mediaItems.FirstOrDefault(media =>
+                string.Equals(media.File?.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+            if (queuedItem is not null)
+            {
+                queuedItem.LastPlayed = record.LastPlayed;
+                queuedItem.HasBeenPlayed = true;
+            }
+
+            if (refreshView || !wasAlreadyPlayed)
+            {
+                if (_activeCategory is "Recently watched" or "Recent" or "Unwatched")
+                {
+                    RefreshMediaView();
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Playback position could not be saved: {exception.Message}");
+        }
+        finally
+        {
+            _positionSaveGate.Release();
+        }
+    }
+
+    public async Task ClearHistoryAsync()
+    {
+        await MediaLibraryStore.ClearHistoryAsync();
+        _libraryData = await MediaLibraryStore.LoadAsync();
+        foreach (var record in _libraryData.Media)
+        {
+            record.SmartResume = false;
+        }
+        foreach (var item in _libraryItems.Concat(_mediaItems).Distinct())
+        {
+            item.LastPlayed = null;
+        }
+        _smartResumeFile = null;
+        _resumePosition = null;
+        RefreshMediaView();
+    }
+
+    private void PlaybackView_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (!HasPlaybackSource || IsControlSource(e.OriginalSource))
+        {
+            return;
+        }
+
+        _singleClickTimer ??= DispatcherQueue.CreateTimer();
+        _singleClickTimer.Interval = TimeSpan.FromMilliseconds(250);
+        _singleClickTimer.IsRepeating = false;
+        _singleClickTimer.Tick -= SingleClickTimer_Tick;
+        _singleClickTimer.Tick += SingleClickTimer_Tick;
+        _singleClickTimer.Stop();
+        _singleClickTimer.Start();
+    }
+
+    private void SingleClickTimer_Tick(DispatcherQueueTimer sender, object args)
+        => ApplyVideoClickAction(SettingsService.ControlsVideoSingleClick, "Play / Pause");
+
+    private void PlaybackView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        if (!HasPlaybackSource || IsControlSource(e.OriginalSource))
+        {
+            return;
+        }
+
+        _singleClickTimer?.Stop();
+        ApplyVideoClickAction(SettingsService.ControlsVideoDoubleClick, "Toggle fullscreen");
+        e.Handled = true;
+    }
+
+    private static bool IsControlSource(object source) => source is Button or Slider or ComboBox or TextBox
+        or ToggleSwitch or MenuFlyoutItem or HyperlinkButton;
+
+    private void ApplyVideoClickAction(string key, string fallback)
+    {
+        switch (SettingsService.Get(key, fallback))
+        {
+            case "Toggle fullscreen":
+                if (_isFullScreen)
+                {
+                    SetFullScreenPlayback(false);
+                    ShowFullPlayer();
+                }
+                else
+                {
+                    SetFullScreenPlayback(true);
+                }
+                break;
+            case "Play / Pause":
+                if (IsPlaybackPlaying)
+                {
+                    PauseCurrentPlayback();
+                }
+                else
+                {
+                    ResumeCurrentPlayback();
+                }
+                UpdatePlayButton();
+                break;
+        }
+    }
+
+    private void PlaybackView_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        if (!HasPlaybackSource)
+        {
+            return;
+        }
+
+        var properties = e.GetCurrentPoint(PlaybackView).Properties;
+        var delta = properties.MouseWheelDelta;
+        if (delta == 0)
+        {
+            return;
+        }
+
+        var reverse = SettingsService.IsOn(SettingsService.ControlsReverseScroll);
+        var direction = (delta > 0) ^ reverse ? 1 : -1;
+        var key = properties.IsHorizontalMouseWheel
+            ? SettingsService.ControlsHorizontalWheel
+            : SettingsService.ControlsWheel;
+        var fallback = properties.IsHorizontalMouseWheel ? "Seek" : "Volume";
+        var action = SettingsService.Get(key, fallback);
+
+        if (action.Equals("Volume", StringComparison.OrdinalIgnoreCase))
+        {
+            var step = SettingsService.GetNumber(SettingsService.AudioVolumeStep, 1);
+            VolumeSlider.Value = Math.Clamp(VolumeSlider.Value + direction * step, 0, VolumeSlider.Maximum);
+        }
+        else if (action.Equals("Seek", StringComparison.OrdinalIgnoreCase))
+        {
+            var skip = SettingsService.GetSkipMilliseconds(SettingsService.ControlsShortSkip, 10_000);
+            SetPositionMs(Math.Clamp(CurrentPositionMs + direction * skip, 0, CurrentDurationMs));
+        }
+
+        ShowPlaybackControls();
+        e.Handled = true;
+    }
+
+    private async void TakeSnapshot_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsWindowsEngineActive || !IsLibVlcEngineActive || !HasPlaybackSource)
+        {
+            await ShowActionDialogAsync("Snapshot unavailable", "Snapshots are available while libVLC, MPV, or FFmpeg is playing video.");
+            return;
+        }
+
+        var folder = SettingsService.Get(SettingsService.VideoSnapshotFolder);
+        if (string.IsNullOrWhiteSpace(folder) || !System.IO.Directory.Exists(folder))
+        {
+            folder = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "PLAY");
+            System.IO.Directory.CreateDirectory(folder);
+        }
+
+        var prefix = SettingsService.Get(SettingsService.VideoSnapshotPrefix, "play-");
+        var isJpeg = SettingsService.Get(SettingsService.VideoSnapshotFormat, "PNG")
+            .Equals("JPEG", StringComparison.OrdinalIgnoreCase);
+        var extension = isJpeg ? ".jpg" : ".png";
+        var path = System.IO.Path.Combine(
+            folder, $"{prefix}{DateTime.Now:yyyyMMdd-HHmmss}{extension}");
+
+        var saved = false;
+        if (IsLibVlcEngineActive && _mediaPlayer is not null)
+        {
+            saved = _mediaPlayer.TakeSnapshot(0, path, 0, 0);
+        }
+
+        await ShowActionDialogAsync(
+            saved ? "Snapshot saved" : "Snapshot failed",
+            saved ? path : "PLAY could not capture the current video frame.");
+    }
+
+
+    private Task<ImageSource?> CaptureWindowsPlayerFrameAsync()
+    {
+        // MediaPlayerElement video surfaces are not capturable via RenderTargetBitmap.
+        // Fall back to a MediaComposition thumbnail at the current playback position.
+        return Task.FromResult<ImageSource?>(null);
+    }
+
+
+    private void PlayMediaAtIndex(int index)
+    {
+        if (index >= 0 && index < _mediaItems.Count && _mediaItems[index].File is StorageFile file)
+        {
+            PlayMediaFile(file);
+        }
+    }
+
+    private void ApplyHomePlayerChrome()
+    {
+        var showLibraryHeader = !_isImmersivePlayer && !_isFullScreen;
+        HeaderBar.Visibility = showLibraryHeader ? Visibility.Visible : Visibility.Collapsed;
+        ContentGrid.RowDefinitions[0].Height = showLibraryHeader ? GridLength.Auto : new GridLength(0);
+        UpdatePlaybackHeaderVisibility();
+        UpdateTransportVisualMode();
+    }
+
+    private void UpdatePlaybackHeaderVisibility()
+    {
+        var windowedImmersive = _isImmersivePlayer && !_isFullScreen && !_isPictureInPicture;
+        PlaybackHeaderBar.Visibility = windowedImmersive ? Visibility.Visible : Visibility.Collapsed;
+        PlaybackHeaderBar.Opacity = _isPlaybackChromeVisible ? 1 : 0;
+        PlaybackHeaderBar.IsHitTestVisible = windowedImmersive && _isPlaybackChromeVisible;
+    }
+
+    private void SetPlaybackChromeVisible(bool visible)
+    {
+        _isPlaybackChromeVisible = visible;
+        UpdatePlaybackHeaderVisibility();
+    }
+
+    private void ShowActiveVideoSurface()
+    {
+        if (!HasPlaybackSource || _isAudioPlayback)
+        {
+            return;
+        }
+
+        SetPreviewPlayerVisibility(_activeEngine == PlaybackEngineKind.LibVLC
+            ? Visibility.Visible
+            : Visibility.Collapsed);
+        SetWindowsPlayerVisibility(_activeEngine == PlaybackEngineKind.Windows
+            ? Visibility.Visible
+            : Visibility.Collapsed);
+    }
+
+    private void SetPreviewPlayerVisibility(Visibility visibility)
+    {
+        if (_previewPlayer is not null)
+        {
+            _previewPlayer.Visibility = visibility;
+        }
+    }
+
+    private void SetWindowsPlayerVisibility(Visibility visibility)
+    {
+        if (_windowsPlayerElement is not null)
+        {
+            _windowsPlayerElement.Visibility = visibility;
+        }
+    }
+
+    private void UpdateTransportVisualMode()
+    {
+        // Over the picture the transport and title strip are transparent; forcing
+        // the dark theme keeps their glyphs and labels legible on light Windows.
+        var overPicture = _isImmersivePlayer || _isFullScreen;
+        var styleKey = overPicture ? "PlayTransparentTransportStyle" : "PlayTransportAcrylicStyle";
+        if (Application.Current.Resources.TryGetValue(styleKey, out var resource) && resource is Style style)
+        {
+            // Clear local value so style Background/BorderBrush take effect.
+            TransportBar.ClearValue(Border.BackgroundProperty);
+            TransportBar.ClearValue(Border.BorderBrushProperty);
+            TransportBar.ClearValue(Border.BorderThicknessProperty);
+            TransportBar.Style = style;
+        }
+
+
+
+        var darkChrome = overPicture && !_isAudioPlayback;
+        TransportBar.RequestedTheme = darkChrome ? ElementTheme.Dark : ElementTheme.Default;
+        PlaybackHeaderBar.RequestedTheme = _isImmersivePlayer && !_isAudioPlayback
+            ? ElementTheme.Dark
+            : ElementTheme.Default;
+
+        // The waveform belongs to music only. Video keeps the same slider and
+        // accent playhead, backed by a thin seek line instead of audio bars.
+        var showWaveform = _isAudioPlayback
+            && !SettingsService.Get(SettingsService.Visualizer, "Waveform")
+                .Equals("Disabled", StringComparison.OrdinalIgnoreCase);
+        WaveformBackdrop.Visibility = showWaveform ? Visibility.Visible : Visibility.Collapsed;
+        WaveformBars.Visibility = showWaveform ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SetImmersivePlayer(bool immersive)
+    {
+        _isImmersivePlayer = immersive && !_isPictureInPicture;
+        _isPlaybackChromeVisible = true;
+        ApplyHomePlayerChrome();
+        App.MainWindow?.SetImmersivePlayback(_isImmersivePlayer,
+            _isImmersivePlayer ? PlaybackHeaderBar : null);
+    }
+
+    private void FullScreenButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (HasPlaybackSource)
+        {
+            SetFullScreenPlayback(!_isFullScreen);
+        }
+    }
+
+    private bool _isFullScreen;
+
+    private void SetFullScreenPlayback(bool isFullScreen)
+    {
+        if (_isPictureInPicture)
+        {
+            return;
+        }
+
+        if (isFullScreen && PlaybackView.Parent != ContentGrid)
+        {
+            AttachPlaybackViewToContentGrid();
+        }
+
+        _isFullScreen = isFullScreen;
+        RefreshAutoHideState();
+        ApplyHomePlayerChrome();
+        TransportRow.Height = new GridLength(0);
+        SetFloatingTransport();
+        if (isFullScreen)
+        {
+            MiniControls.Visibility = Visibility.Collapsed;
+        }
+
+        ShowPlaybackControls();
+        PlaybackView.Margin = new Thickness(0);
+        App.MainWindow?.SetPlaybackFullScreen(isFullScreen);
+        if (_isImmersivePlayer)
+        {
+            App.MainWindow?.SetImmersivePlayback(true, PlaybackHeaderBar);
+        }
+
+        FullScreenButton.Content = isFullScreen ? "\uE73F" : "\uE740";
+        AutomationProperties.SetName(FullScreenButton, isFullScreen ? "Exit full screen" : "Full screen");
+    }
+
+    private void EnsureOverlayTimer()
+    {
+        if (_overlayTimer is not null)
+        {
+            return;
+        }
+
+        _overlayTimer = DispatcherQueue.CreateTimer();
+        _overlayTimer.Interval = TimeSpan.FromSeconds(SettingsService.GetAutoHideSeconds());
+        _overlayTimer.IsRepeating = false;
+        _overlayTimer.Tick += (_, _) =>
+        {
+            if (_isPictureInPicture)
+            {
+                return;
+            }
+
+            if (!_autoHideEnabled || !IsPlaybackPlaying || _isSeeking || _isPointerOverTransport)
+            {
+                return;
+            }
+
+            TransportBar.Visibility = Visibility.Collapsed;
+            SetPlaybackChromeVisible(false);
+        };
+    }
+
+    private void SetFloatingTransport()
+    {
+        // The transport floats over the picture on every screen; only the inset
+        // changes between the windowed player and fullscreen.
+        Grid.SetRow(TransportBar, 1);
+        Grid.SetRowSpan(TransportBar, 1);
+        TransportBar.VerticalAlignment = VerticalAlignment.Bottom;
+        TransportBar.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var inset = _isFullScreen ? 24d : 16d;
+        TransportBar.Margin = new Thickness(inset, 0, inset, inset);
+        UpdateTransportVisualMode();
+    }
+
+    private void ShowPlaybackControls()
+    {
+        if (_isPictureInPicture
+            || LibraryView.Visibility == Visibility.Visible
+            || PlaybackView.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        SetPlaybackChromeVisible(true);
+        if (_isFullScreen && !SettingsService.IsOn(SettingsService.InterfaceShowFullscreenControls, true))
+        {
+            TransportBar.Visibility = Visibility.Collapsed;
+            _overlayTimer?.Stop();
+            return;
+        }
+
+        TransportBar.Visibility = Visibility.Visible;
+        _overlayTimer?.Stop();
+        if (_autoHideEnabled && IsPlaybackPlaying && !_isSeeking && !_isPointerOverTransport)
+        {
+            _overlayTimer?.Start();
+        }
+    }
+
+    private void ContentGrid_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (LibraryView.Visibility == Visibility.Visible || PlaybackView.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        ShowPlaybackControls();
+    }
+
+    private void TransportBar_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        _isPointerOverTransport = true;
+        _overlayTimer?.Stop();
+        SetPlaybackChromeVisible(true);
+        TransportBar.Visibility = Visibility.Visible;
+    }
+
+    private void TransportBar_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        _isPointerOverTransport = false;
+        if (IsPlaybackPlaying && !_isSeeking)
+        {
+            _overlayTimer?.Stop();
+            _overlayTimer?.Start();
+        }
+    }
+
+    private void DetachPlaybackView()
+    {
+        if (PlaybackView.Parent is Border border)
+        {
+            border.Child = null;
+        }
+        else if (PlaybackView.Parent is Panel panel)
+        {
+            panel.Children.Remove(PlaybackView);
+        }
+    }
+
+    private void StretchPlaybackView(Thickness margin)
+    {
+        PlaybackView.Margin = margin;
+        PlaybackView.HorizontalAlignment = HorizontalAlignment.Stretch;
+        PlaybackView.VerticalAlignment = VerticalAlignment.Stretch;
+        PlaybackView.Width = double.NaN;
+        PlaybackView.Height = double.NaN;
+        PlaybackView.IsHitTestVisible = true;
+        PlaybackView.Clip = null;
+        Canvas.SetZIndex(PlaybackView, 0);
+        PlaybackView.Visibility = Visibility.Visible;
+    }
+
+    private void AttachPlaybackViewToContentGrid()
+    {
+        if (PlaybackView.Parent != ContentGrid)
+        {
+            DetachPlaybackView();
+            Grid.SetRow(PlaybackView, 1);
+            Grid.SetRowSpan(PlaybackView, 1);
+            ContentGrid.Children.Add(PlaybackView);
+        }
+
+        StretchPlaybackView(new Thickness(0));
+        EnsureLibVlcCoreInitialized();
+        var previewPlayer = EnsurePreviewPlayer();
+        // The LibVLC VideoView only creates its swapchain after a layout pass.
+        // Force that pass now so Initialized fires before playback starts.
+        PlaybackView.UpdateLayout();
+        previewPlayer.UpdateLayout();
+        ShowActiveVideoSurface();
+        if (_activeEngine == PlaybackEngineKind.LibVLC && _mediaPlayer is not null)
+        {
+            // Returning from the library preview re-creates the LibVLC surface.
+            var player = _mediaPlayer;
+            previewPlayer.MediaPlayer = null;
+            previewPlayer.MediaPlayer = player;
+            previewPlayer.UpdateLayout();
+        }
+        PlaybackView.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        ApplyHomePlayerChrome();
+        RestorePlayerButton.Visibility = Visibility.Collapsed;
+        MiniControls.Visibility = Visibility.Collapsed;
+        CompactChrome.Visibility = Visibility.Collapsed;
+        ClosePictureInPictureButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void AttachPlaybackViewToPictureInPicture(Grid host)
+    {
+        DetachPlaybackView();
+        Grid.SetRow(PlaybackView, 0);
+        Grid.SetRowSpan(PlaybackView, 1);
+        host.Children.Add(PlaybackView);
+        StretchPlaybackView(new Thickness(0));
+        PlaybackView.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        PlaybackHeaderBar.Visibility = Visibility.Collapsed;
+        RestorePlayerButton.Visibility = Visibility.Collapsed;
+        MiniControls.Visibility = Visibility.Collapsed;
+        CompactChrome.Visibility = Visibility.Visible;
+        ClosePictureInPictureButton.Visibility = Visibility.Collapsed;
+        UpdatePlayButton();
+        UpdateMuteButtons();
+        if (!_isSyncingVolume)
+        {
+            _isSyncingVolume = true;
+            CompactVolumeSlider.Value = VolumeSlider.Value;
+            _isSyncingVolume = false;
+        }
+    }
+
+    private void MiniPlayerButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isFullScreen)
+        {
+            SetFullScreenPlayback(false);
+        }
+        OpenPictureInPicture();
+    }
+
+    private void OpenPictureInPicture()
+    {
+        if (!HasPlaybackSource)
+        {
+            return;
+        }
+
+        if (_pictureInPictureWindow is not null)
+        {
+            _pictureInPictureWindow.Activate();
+            return;
+        }
+
+        var window = new Window { Title = NowPlayingTitle.Text };
+        window.SystemBackdrop = new MicaBackdrop();
+        var host = new Grid();
+        window.Content = host;
+        _pictureInPictureWindow = window;
+        _pictureInPictureHost = host;
+        _isPictureInPicture = true;
+        window.Closed += PictureInPictureWindow_Closed;
+
+        try
+        {
+            var presenter = OverlappedPresenter.Create();
+            presenter.SetBorderAndTitleBar(false, false);
+            presenter.IsResizable = true;
+            presenter.IsAlwaysOnTop = true;
+            presenter.IsMaximizable = false;
+            presenter.IsMinimizable = false;
+            presenter.PreferredMinimumWidth = 360;
+            presenter.PreferredMinimumHeight = 220;
+            window.AppWindow.SetPresenter(presenter);
+        }
+        catch
+        {
+            window.AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
+        }
+        window.AppWindow.Resize(new Windows.Graphics.SizeInt32(560, 350));
+
+        SetImmersivePlayer(false);
+        AttachPlaybackViewToPictureInPicture(host);
+        TransportBar.Visibility = Visibility.Collapsed;
+        TransportRow.Height = new GridLength(0);
+        LibraryView.Visibility = Visibility.Visible;
+        UpdateLibraryNowPlayingBar();
+        window.Activate();
+    }
+
+    private void CompactTopBar_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (_pictureInPictureWindow is null || e.OriginalSource is Button)
+        {
+            return;
+        }
+
+        _isDraggingCompact = true;
+        _compactDragStart = e.GetCurrentPoint(null).Position;
+        _compactWindowStart = _pictureInPictureWindow.AppWindow.Position;
+        (sender as UIElement)?.CapturePointer(e.Pointer);
+    }
+
+    private void CompactTopBar_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isDraggingCompact || _pictureInPictureWindow is null)
+        {
+            return;
+        }
+
+        var current = e.GetCurrentPoint(null).Position;
+        var x = _compactWindowStart.X + (int)Math.Round(current.X - _compactDragStart.X);
+        var y = _compactWindowStart.Y + (int)Math.Round(current.Y - _compactDragStart.Y);
+        _pictureInPictureWindow.AppWindow.Move(new Windows.Graphics.PointInt32(x, y));
+    }
+
+    private void CompactTopBar_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isDraggingCompact)
+        {
+            return;
+        }
+
+        _isDraggingCompact = false;
+        (sender as UIElement)?.ReleasePointerCapture(e.Pointer);
+    }
+
+    private void PictureInPictureWindow_Closed(object sender, WindowEventArgs args)
+    {
+        if (_pictureInPictureWindow is not null)
+        {
+            RestorePlaybackViewFromPictureInPicture(showFullPlayer: false);
+        }
+    }
+
+    private void ClosePictureInPicture(bool showFullPlayer)
+    {
+        var window = _pictureInPictureWindow;
+        if (window is null)
+        {
+            return;
+        }
+        RestorePlaybackViewFromPictureInPicture(showFullPlayer);
+        window.Close();
+    }
+
+    private void ClosePictureInPictureButton_Click(object sender, RoutedEventArgs e) =>
+        ClosePictureInPicture(showFullPlayer: false);
+
+    private void CompactFullScreenButton_Click(object sender, RoutedEventArgs e)
+    {
+        ClosePictureInPicture(showFullPlayer: true);
+        SetFullScreenPlayback(true);
+    }
+
+    private void RestorePlaybackViewFromPictureInPicture(bool showFullPlayer)
+    {
+        var host = _pictureInPictureHost;
+        if (host is not null && PlaybackView.Parent == host)
+        {
+            host.Children.Remove(PlaybackView);
+        }
+
+        _pictureInPictureHost = null;
+        _pictureInPictureWindow = null;
+        _isPictureInPicture = false;
+        _isDraggingCompact = false;
+
+        if (showFullPlayer)
+        {
+            ShowFullPlayer();
+        }
+        else
+        {
+            ShowLibraryPreview();
+        }
+    }
+
+    private void UpdatePictureInPictureTitle()
+    {
+        CompactTitle.Text = NowPlayingTitle.Text;
+        if (_pictureInPictureWindow is not null)
+        {
+            _pictureInPictureWindow.Title = NowPlayingTitle.Text;
+        }
+    }
+
+    private void UpdateLibraryNowPlayingBar()
+    {
+        var resume = !HasPlaybackSource && _smartResumeFile is not null ? GetSmartResumeRecord() : null;
+        var show = (HasPlaybackSource || resume is not null)
+            && LibraryView.Visibility == Visibility.Visible
+            && !_isFullScreen;
+        LibraryNowPlayingBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        // Keep transport material in sync when returning from immersive/fullscreen.
+        UpdateTransportVisualMode();
+        if (!show)
+        {
+            if (LibraryView.Visibility == Visibility.Visible)
+            {
+                HidePlaybackViewInLibraryPreview();
+            }
+
+            return;
+        }
+
+        LibraryResumeButton.Visibility = resume is null ? Visibility.Collapsed : Visibility.Visible;
+        LibraryDismissResumeButton.Visibility = resume is null ? Visibility.Collapsed : Visibility.Visible;
+        LibraryPlayPauseButton.Visibility = resume is null ? Visibility.Visible : Visibility.Collapsed;
+        LibraryCompactButton.Visibility = resume is null ? Visibility.Visible : Visibility.Collapsed;
+        LibraryReturnButton.Visibility = resume is null ? Visibility.Visible : Visibility.Collapsed;
+
+        if (resume is not null && _smartResumeFile is not null)
+        {
+            HidePlaybackViewInLibraryPreview();
+            LibraryResumePreview.Visibility = Visibility.Visible;
+            SetLibraryPreviewFallback(_smartResumeFile);
+            LibraryPreviewEyebrow.Text = "CONTINUE WATCHING";
+            LibraryNowPlayingTitle.Text = string.IsNullOrWhiteSpace(resume.Title) ? _smartResumeFile.Name : resume.Title;
+            var metadata = string.Join(" · ", new[] { resume.Artist, resume.Album }
+                .Where(value => !string.IsNullOrWhiteSpace(value)));
+            LibraryNowPlayingSubtitle.Text = GetLibraryMediaSubtitle(_smartResumeFile, metadata);
+            UpdateLibraryCardProgress(resume);
+            if (LibraryResumeImage.Source is null)
+            {
+                _ = RefreshLibraryPreviewAsync(_smartResumeFile, IsSupportedAudioType(_smartResumeFile.FileType));
+            }
+            return;
+        }
+
+        LibraryPreviewEyebrow.Text = "NOW PLAYING";
+        LibraryNowPlayingTitle.Text = NowPlayingTitle.Text;
+        LibraryNowPlayingSubtitle.Text = _isAudioPlayback
+            ? GetLibraryMediaSubtitle(_currentFile, NowPlayingDetails.Text)
+            : _currentFile is not null
+                ? GetLibraryMediaSubtitle(_currentFile, null)
+                : _currentNetworkUri?.Host ?? string.Empty;
+
+        var showLivePreview = HasPlaybackSource && !_isAudioPlayback && !_isPictureInPicture;
+        LibraryResumePreview.Visibility = Visibility.Visible;
+        SetLibraryPreviewFallback(_currentFile);
+        if (showLivePreview)
+        {
+            PositionPlaybackViewInLibraryPreview();
+            UpdateLibraryCardProgress();
+            UpdatePlayButton();
+            return;
+        }
+
+        HidePlaybackViewInLibraryPreview();
+        if (_currentFile is not null)
+        {
+            _ = RefreshLibraryPreviewAsync(_currentFile, _isAudioPlayback);
+        }
+        else
+        {
+            LibraryResumeImage.Source = null;
+            LibraryResumeFallback.Visibility = Visibility.Visible;
+        }
+
+        UpdateLibraryCardProgress();
+        UpdatePlayButton();
+    }
+
+    private void SetLibraryPreviewFallback(StorageFile? file)
+    {
+        LibraryResumeFallback.Text = file is not null && IsSupportedAudioType(file.FileType)
+            ? "\uE8D6"
+            : "\uE714";
+    }
+
+    private static string GetLibraryMediaSubtitle(StorageFile? file, string? metadata)
+    {
+        if (!string.IsNullOrWhiteSpace(metadata)
+            && !metadata.Equals("Unknown artist", StringComparison.OrdinalIgnoreCase)
+            && !metadata.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
+        {
+            return metadata;
+        }
+
+        if (file is null)
+        {
+            return string.Empty;
+        }
+
+        var directory = System.IO.Path.GetDirectoryName(file.Path);
+        var folderName = directory is null
+            ? string.Empty
+            : System.IO.Path.GetFileName(directory.TrimEnd(
+                System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar));
+        return string.IsNullOrWhiteSpace(folderName)
+            ? file.FileType.TrimStart('.').ToUpperInvariant()
+            : folderName;
+    }
+
+    private void UpdateLibraryCardProgress(LibraryMediaRecord? resume = null)
+    {
+        if (LibraryNowPlayingBar.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        if (resume is null && !HasPlaybackSource)
+        {
+            resume = _smartResumeFile is null ? null : GetSmartResumeRecord();
+        }
+
+        if (resume is null && !HasPlaybackSource)
+        {
+            return;
+        }
+
+        var positionMs = resume?.PositionMs ?? CurrentPositionMs;
+        var durationMs = resume?.DurationMs ?? CurrentDurationMs;
+        var position = TimeSpan.FromMilliseconds(Math.Max(0, positionMs));
+        var duration = TimeSpan.FromMilliseconds(Math.Max(0, durationMs));
+
+        LibraryPlaybackStatus.Text = resume is not null
+            ? "Saved progress"
+            : _isPictureInPicture
+                ? "Playing in compact view"
+                : IsPlaybackPlaying ? "Playing now" : "Paused";
+
+        if (duration > TimeSpan.Zero)
+        {
+            var boundedPosition = position > duration ? duration : position;
+            LibraryPreviewProgressBar.Value = Math.Clamp(
+                boundedPosition.TotalMilliseconds / duration.TotalMilliseconds * 100, 0, 100);
+            LibraryPreviewProgressBar.Visibility = Visibility.Visible;
+            LibraryProgressTime.Text = $"{FormatTime(boundedPosition)} / {FormatTime(duration)}";
+            LibraryProgressTime.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            LibraryPreviewProgressBar.Value = 0;
+            LibraryPreviewProgressBar.Visibility = Visibility.Collapsed;
+            LibraryProgressTime.Text = FormatTime(position);
+            LibraryProgressTime.Visibility = position > TimeSpan.Zero ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private async Task RefreshLibraryPreviewAsync(StorageFile file, bool isAudio)
+    {
+        if (string.Equals(file.Path, _libraryPreviewFile?.Path, StringComparison.OrdinalIgnoreCase)
+            && LibraryResumeImage.Source is not null)
+        {
+            return;
+        }
+
+        _libraryPreviewFile = file;
+        LibraryResumeImage.Source = null;
+        LibraryResumeFallback.Visibility = Visibility.Visible;
+        var bitmap = await CreateLibraryThumbnailAsync(file, isAudio);
+        LibraryResumeImage.Source = bitmap;
+        LibraryResumeFallback.Visibility = bitmap is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private LibraryMediaRecord? GetSmartResumeRecord()
+    {
+        if (!SettingsService.IsOn(SettingsService.PrivacyRememberPosition, true)
+            || SettingsService.Get(SettingsService.PlaybackContinue, "Always")
+                .Equals("Never", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return _libraryData.Media
+            .Where(record => record.SmartResume && record.PositionMs > 0 && !SettingsService.MatchesNeverRemember(record.Path))
+            .OrderByDescending(record => record.LastPlayed ?? DateTimeOffset.MinValue)
+            .FirstOrDefault();
+    }
+
+    private async Task PrepareSmartResumeAsync()
+    {
+        _smartResumeFile = null;
+        _libraryPreviewFile = null;
+        LibraryResumeImage.Source = null;
+        LibraryResumeFallback.Visibility = Visibility.Visible;
+        SetLibraryPreviewFallback(null);
+
+        var record = GetSmartResumeRecord();
+        if (record is null)
+        {
+            return;
+        }
+
+        var file = await ResolveLibraryFileAsync(record);
+        if (file is null)
+        {
+            record.SmartResume = false;
+            await PersistLibraryAsync();
+            return;
+        }
+
+        _smartResumeFile = file;
+        _libraryPreviewFile = file;
+        SetLibraryPreviewFallback(file);
+        await LoadLibraryPreviewThumbnailAsync(file, IsSupportedAudioType(file.FileType), record.PreviewPath);
+    }
+
+    private static async Task<StorageFile?> ResolveLibraryFileAsync(LibraryMediaRecord record)
+    {
+        if (!string.IsNullOrWhiteSpace(record.AccessToken))
+        {
+            try
+            {
+                return await StorageApplicationPermissions.FutureAccessList.GetFileAsync(record.AccessToken);
+            }
+            catch (Exception)
+            {
+                // The access token can expire after the library is rebuilt.
+            }
+        }
+
+        try
+        {
+            return await StorageFile.GetFileFromPathAsync(record.Path);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private async Task LoadLibraryPreviewThumbnailAsync(StorageFile file, bool isAudio, string? savedPreviewPath = null)
+    {
+        var bitmap = await LoadSavedLibraryPreviewAsync(savedPreviewPath);
+        bitmap ??= await CreateLibraryThumbnailAsync(file, isAudio);
+        LibraryResumeImage.Source = bitmap;
+        LibraryResumeFallback.Visibility = bitmap is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static async Task<BitmapImage?> LoadSavedLibraryPreviewAsync(string? previewPath)
+    {
+        if (string.IsNullOrWhiteSpace(previewPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(previewPath);
+            using var stream = await file.OpenReadAsync();
+            var bitmap = new BitmapImage();
+            await bitmap.SetSourceAsync(stream);
+            return bitmap;
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Debug", $"Saved resume preview unavailable: {exception.Message}");
+            return null;
+        }
+    }
+
+    private async Task LoadLibraryThumbnailsAsync()
+    {
+        foreach (var item in _libraryItems.ToArray())
+        {
+            var file = item.File;
+            if (file is null || item.Thumbnail is not null || string.IsNullOrWhiteSpace(file.Path)
+                || !_thumbnailsRequested.Add(file.Path))
+            {
+                continue;
+            }
+
+            var isAudio = IsAudioItem(item);
+            var thumbnailTask = CreateLibraryThumbnailAsync(file, isAudio);
+            var durationTask = GetLibraryDurationTextAsync(file, isAudio);
+            var bitmap = await thumbnailTask;
+            if (bitmap is not null)
+            {
+                item.SetThumbnail(bitmap);
+            }
+
+            item.SetDurationText(await durationTask);
+        }
+    }
+
+    private static async Task<string> GetLibraryDurationTextAsync(StorageFile file, bool isAudio)
+    {
+        if (IsMatroskaFile(file))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            var duration = isAudio
+                ? (await file.Properties.GetMusicPropertiesAsync()).Duration
+                : (await file.Properties.GetVideoPropertiesAsync()).Duration;
+            if (duration <= TimeSpan.Zero && !isAudio)
+            {
+                // Online-only files can lack cached properties; the media pipeline
+                // still reports the duration when it opens the container.
+                duration = (await MediaClip.CreateFromFileAsync(file)).OriginalDuration;
+            }
+
+            return duration > TimeSpan.Zero ? FormatTime(duration) : string.Empty;
+        }
+        catch (Exception)
+        {
+            // Metadata extraction is best effort; the card simply omits its duration.
+            return string.Empty;
+        }
+    }
+
+    private static async Task<BitmapImage?> CreateLibraryThumbnailAsync(StorageFile file, bool isAudio)
+    {
+        try
+        {
+            using var thumbnail = await file.GetThumbnailAsync(
+                isAudio ? ThumbnailMode.MusicView : ThumbnailMode.VideosView,
+                320,
+                ThumbnailOptions.ResizeThumbnail);
+            if (thumbnail is not null && thumbnail.Size > 0 && thumbnail.Type == ThumbnailType.Image)
+            {
+                var cached = new BitmapImage();
+                await cached.SetSourceAsync(thumbnail);
+                return cached;
+            }
+        }
+        catch (Exception)
+        {
+            // Some libraries return no shell thumbnail for online-only files.
+        }
+
+        if (isAudio)
+        {
+            return null;
+        }
+
+        try
+        {
+            // OneDrive placeholders and some containers have no shell thumbnail
+            // cache. Let the Windows media pipeline decode one representative frame.
+            var clip = await MediaClip.CreateFromFileAsync(file);
+            var composition = new MediaComposition();
+            composition.Clips.Add(clip);
+            var durationSeconds = Math.Max(0, clip.OriginalDuration.TotalSeconds);
+            var previewSeconds = durationSeconds > 120
+                ? Math.Clamp(durationSeconds * 0.10, 30, 300)
+                : durationSeconds / 2;
+            var position = TimeSpan.FromSeconds(previewSeconds);
+            using var stream = await composition.GetThumbnailAsync(
+                position,
+                320,
+                180,
+                VideoFramePrecision.NearestFrame);
+            if (stream is null || stream.Size == 0)
+            {
+                return null;
+            }
+
+            var bitmap = new BitmapImage();
+            await bitmap.SetSourceAsync(stream);
+            return bitmap;
+        }
+        catch (Exception)
+        {
+            // Unsupported codecs keep the glyph fallback; playback is unaffected.
+            return null;
+        }
+    }
+
+    public async Task SavePlaybackStateForShutdownAsync()
+    {
+        if (!IsPlayingFile)
+        {
+            return;
+        }
+
+        await SavePlaybackHistoryAsync(smartResume: true);
+        if (_currentFile is not null
+            && !_isAudioPlayback
+            && IsLibVlcEngineActive
+            && _mediaPlayer is MediaPlayer mediaPlayer)
+        {
+            await SaveSmartResumePreviewAsync(_currentFile, mediaPlayer);
+        }
+    }
+
+    private async Task SaveSmartResumePreviewAsync(StorageFile file, MediaPlayer mediaPlayer)
+    {
+        try
+        {
+            var previewFolder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(
+                "PlaybackPreviews", CreationCollisionOption.OpenIfExists);
+            var previewPath = System.IO.Path.Combine(previewFolder.Path, $"{Guid.NewGuid():N}.png");
+            var snapshotSaved = mediaPlayer.TakeSnapshot(0, previewPath, 320, 180);
+            if (!snapshotSaved || !System.IO.File.Exists(previewPath)
+                || new System.IO.FileInfo(previewPath).Length == 0)
+            {
+                if (System.IO.File.Exists(previewPath))
+                {
+                    System.IO.File.Delete(previewPath);
+                }
+
+                return;
+            }
+
+            var record = _libraryData.Media.FirstOrDefault(entry =>
+                string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+            if (record is null)
+            {
+                System.IO.File.Delete(previewPath);
+                return;
+            }
+
+            var previousPreviewPath = record.PreviewPath;
+            record.PreviewPath = previewPath;
+            await PersistLibraryAsync();
+
+            if (!string.IsNullOrWhiteSpace(previousPreviewPath)
+                && !string.Equals(previousPreviewPath, previewPath, StringComparison.OrdinalIgnoreCase))
+            {
+                var previewRoot = System.IO.Path.GetFullPath(previewFolder.Path)
+                    + System.IO.Path.DirectorySeparatorChar;
+                var previousFullPath = System.IO.Path.GetFullPath(previousPreviewPath);
+                if (previousFullPath.StartsWith(previewRoot, StringComparison.OrdinalIgnoreCase)
+                    && System.IO.File.Exists(previousFullPath))
+                {
+                    System.IO.File.Delete(previousFullPath);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Smart Resume preview could not be saved: {exception.Message}");
+        }
+    }
+
+    private void MarkCurrentSmartResume(bool smartResume)
+    {
+        var file = _currentFile;
+        if (file is null)
+        {
+            return;
+        }
+
+        var record = _libraryData.Media.FirstOrDefault(entry =>
+            string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+        if (record is null || record.SmartResume == smartResume)
+        {
+            return;
+        }
+
+        record.SmartResume = smartResume;
+        _ = PersistLibraryAsync();
+    }
+
+    private async void LibraryResumeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var record = GetSmartResumeRecord();
+        var file = _smartResumeFile;
+        if (record is null || file is null)
+        {
+            return;
+        }
+
+        LibraryResumeButton.IsEnabled = false;
+        var resumePosition = TimeSpan.FromMilliseconds(record.PositionMs);
+        record.SmartResume = false;
+        try
+        {
+            await PersistLibraryAsync();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Smart Resume could not be cleared: {exception.Message}");
+        }
+
+        _smartResumeFile = null;
+        LibraryResumePreview.Visibility = Visibility.Collapsed;
+        PlayMediaFile(file, resumePosition);
+        LibraryResumeButton.IsEnabled = true;
+    }
+
+    private async void LibraryDismissResumeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var record = GetSmartResumeRecord();
+        if (record is null)
+        {
+            return;
+        }
+
+        record.SmartResume = false;
+        _smartResumeFile = null;
+        LibraryResumePreview.Visibility = Visibility.Collapsed;
+        try
+        {
+            await PersistLibraryAsync();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Smart Resume could not be dismissed: {exception.Message}");
+        }
+
+        UpdateLibraryNowPlayingBar();
+    }
+
+    private void EnsureFullPlaybackHost()
+    {
+        if (_isPictureInPicture)
+        {
+            ClosePictureInPicture(showFullPlayer: false);
+        }
+
+        TransportRow.Height = new GridLength(0);
+        LibraryView.Visibility = Visibility.Collapsed;
+        LibraryNowPlayingBar.Visibility = Visibility.Collapsed;
+        SetImmersivePlayer(true);
+        AttachPlaybackViewToContentGrid();
+        SetFloatingTransport();
+        ShowPlaybackControls();
+    }
+
+    private void ShowMiniPlayer() => ShowLibraryPreview();
+
+    private void ShowLibraryPreview()
+    {
+        TransportRow.Height = new GridLength(0);
+        App.MainWindow?.SetPlaybackTitle(null);
+        SetImmersivePlayer(false);
+        LibraryView.Visibility = Visibility.Visible;
+        PlaybackView.Visibility = Visibility.Collapsed;
+        TransportBar.Visibility = Visibility.Collapsed;
+        _overlayTimer?.Stop();
+        SetPlaybackChromeVisible(false);
+        SetFloatingTransport();
+        UpdateLibraryNowPlayingBar();
+    }
+
+    private void ShowFullPlayer()
+    {
+        TransportRow.Height = new GridLength(0);
+        App.MainWindow?.SetPlaybackTitle(_currentFile?.Name ?? _currentNetworkUri?.Host ?? NowPlayingTitle.Text);
+        LibraryView.Visibility = Visibility.Collapsed;
+        LibraryNowPlayingBar.Visibility = Visibility.Collapsed;
+        SetImmersivePlayer(true);
+        AttachPlaybackViewToContentGrid();
+        SetFloatingTransport();
+        ShowPlaybackControls();
+        UpdateLibraryNowPlayingBar();
+    }
+
+    private void RestorePlayerButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isPictureInPicture)
+        {
+            ClosePictureInPicture(showFullPlayer: true);
+            return;
+        }
+        ShowFullPlayer();
+    }
+
+    private void TimelineSlider_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (_isPictureInPicture || _currentFile is null || !IsVideoFile(_currentFile.FileType)
+            || !SettingsService.IsOn(SettingsService.PlaybackSeekThumbnail, true))
+        {
+            SeekThumbnail.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var sliderPoint = e.GetCurrentPoint(TimelineSlider).Position;
+        var ratio = Math.Clamp(sliderPoint.X / Math.Max(1, TimelineSlider.ActualWidth), 0, 1);
+        var seconds = ratio * TimelineSlider.Maximum;
+        _seekPreviewSeconds = seconds;
+        SeekThumbnailTime.Text = FormatTime(TimeSpan.FromSeconds(seconds));
+
+        // Keep the preview card above the floating transport and under the pointer.
+        var viewPoint = e.GetCurrentPoint(PlaybackView).Position;
+        var maxX = Math.Max(12, PlaybackView.ActualWidth - SeekThumbnail.Width - 12);
+        var previewX = Math.Clamp(viewPoint.X - SeekThumbnail.Width / 2, 12, maxX);
+        SeekThumbnail.Margin = new Thickness(previewX, 0, 0, 112);
+        SeekThumbnail.Visibility = Visibility.Visible;
+
+        var request = ++_seekPreviewRequest;
+        if (_seekThumbnailTimer is null)
+        {
+            _seekThumbnailTimer = DispatcherQueue.CreateTimer();
+            _seekThumbnailTimer.Interval = TimeSpan.FromMilliseconds(250);
+            _seekThumbnailTimer.IsRepeating = false;
+            _seekThumbnailTimer.Tick += (_, _) =>
+                _ = LoadSeekThumbnailAsync(_currentFile, _seekPreviewSeconds, _seekPreviewRequest);
+        }
+        _seekThumbnailTimer.Stop();
+        _seekThumbnailTimer.Start();
+    }
+
+    private void TimelineSlider_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        _seekPreviewRequest++;
+        _seekThumbnailTimer?.Stop();
+        SeekThumbnail.Visibility = Visibility.Collapsed;
+    }
+
+    private async Task LoadSeekThumbnailAsync(StorageFile? file, double seconds, int request)
+    {
+        if (file is null || request != _seekPreviewRequest)
+        {
+            return;
+        }
+
+        try
+        {
+            BitmapImage? bitmap = null;
+            if (!ReferenceEquals(_seekPreviewFile, file))
+            {
+                _seekPreviewFile = file;
+                _seekPreviewClip = await MediaClip.CreateFromFileAsync(file);
+                _seekPreviewComposition = new MediaComposition();
+                _seekPreviewComposition.Clips.Add(_seekPreviewClip);
+            }
+
+            if (_seekPreviewComposition is not null)
+            {
+                var maxSeconds = Math.Max(0, (_seekPreviewClip?.OriginalDuration ?? TimeSpan.Zero).TotalSeconds - 0.01);
+                var position = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, maxSeconds));
+                using var stream = await _seekPreviewComposition.GetThumbnailAsync(
+                    position,
+                    272,
+                    153,
+                    VideoFramePrecision.NearestFrame);
+                if (stream is not null && stream.Size > 0)
+                {
+                    bitmap = new BitmapImage();
+                    await bitmap.SetSourceAsync(stream);
+                }
+            }
+
+            if (request != _seekPreviewRequest)
+            {
+                return;
+            }
+
+            SeekThumbnailImage.Source = bitmap ?? await CreateLibraryThumbnailAsync(file, isAudio: false);
+        }
+        catch (Exception)
+        {
+            // The transport remains usable when a frame cannot be decoded.
+        }
+    }
+
+    private static bool IsVideoFile(string fileType) => fileType.ToLowerInvariant() is
+        ".mp4" or ".mkv" or ".avi" or ".mov" or ".wmv" or ".webm";
+
+    public bool TryExitPlaybackChrome()
+    {
+        if (_isFullScreen)
+        {
+            SetFullScreenPlayback(false);
+            return true;
+        }
+
+        if (_isImmersivePlayer && HasPlaybackSource)
+        {
+            ShowLibraryPreview();
+            return true;
+        }
+
+        return false;
+    }
+
+    public bool TryExitFullScreenPlayback() => TryExitPlaybackChrome();
+
+    private void BackToLibrary_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isFullScreen)
+        {
+            SetFullScreenPlayback(false);
+            ShowFullPlayer();
+            return;
+        }
+
+        if (HasPlaybackSource)
+        {
+            ShowLibraryPreview();
+            return;
+        }
+
+        PlaybackView.Visibility = Visibility.Collapsed;
+        LibraryView.Visibility = Visibility.Visible;
+        UpdateLibraryNowPlayingBar();
+    }
+
+    private static bool _libVlcCoreInitialized;
+
+    private VideoView EnsurePreviewPlayer()
+    {
+        if (_previewPlayer is not null)
+        {
+            return _previewPlayer;
+        }
+
+        var previewPlayer = new VideoView
+        {
+            AlphaMode = SharpDX.DXGI.AlphaMode.Premultiplied,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            IsHitTestVisible = false
+        };
+        _previewPlayer = previewPlayer;
+        previewPlayer.Initialized += VideoView_Initialized;
+        PreviewPlayerHost.Children.Add(previewPlayer);
+        return previewPlayer;
+    }
+
+    private void EnsureLibVlcCoreInitialized()
+    {
+        if (_libVlcCoreInitialized)
+        {
+            return;
+        }
+
+        try
+        {
+            // Must happen before the VideoView applies its template and asks for
+            // swapchain options; otherwise Initialized never reaches the player.
+            Core.Initialize(AppContext.BaseDirectory);
+            _libVlcCoreInitialized = true;
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Error", $"PLAY could not initialize libVLC: {exception.Message}");
+        }
+    }
+
+    private void VideoView_Initialized(object? sender, InitializedEventArgs e)
+    {
+        try
+        {
+            EnsureLibVlcCoreInitialized();
+            _swapChainOptions = e.SwapChainOptions.ToArray();
+            _libVLC = new LibVLC(enableDebugLogs: false,
+                _swapChainOptions
+                    .Concat(SettingsService.GetLibVlcOptions())
+                    .ToArray());
+            _mediaPlayer = new MediaPlayer(_libVLC);
+            if (sender is VideoView previewPlayer)
+            {
+                previewPlayer.MediaPlayer = _mediaPlayer;
+            }
+            AttachMediaPlayerEvents();
+            ApplyVideoPictureSettings();
+            ApplyEqualizer();
+            if (_pendingFile is StorageFile pendingFile)
+            {
+                _pendingFile = null;
+                PlayMediaFile(pendingFile);
+            }
+            else if (_pendingNetworkUri is Uri pendingUri)
+            {
+                var title = _pendingNetworkTitle ?? pendingUri.Host;
+                _pendingNetworkUri = null;
+                _pendingNetworkTitle = null;
+                PlayNetworkUri(pendingUri, title);
+            }
+            UpdateTransportAvailability();
+        }
+        catch (Exception exception)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+                _ = ShowActionDialogAsync("PLAY could not start", exception.Message));
+        }
+    }
+
+    private void MediaPlayer_EncounteredError(object? sender, EventArgs args)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+            _ = ShowActionDialogAsync("Unable to play media", "PLAY could not decode or open this media source."));
+    }
+
+    private void MediaPlayer_EndReached(object? sender, EventArgs args)
+    {
+        DispatcherQueue.TryEnqueue(HandlePlaybackFinished);
+    }
+
+    private async void HomePage_Loaded(object sender, RoutedEventArgs e)
+    {
+        _playbackTimer ??= DispatcherQueue.GetForCurrentThread().CreateTimer();
+        _playbackTimer.Interval = TimeSpan.FromMilliseconds(500);
+        _playbackTimer.Tick -= PlaybackTimer_Tick;
+        _playbackTimer.Tick += PlaybackTimer_Tick;
+        _playbackTimer.Start();
+        ApplyPlayerBarLayout();
+        await RestoreLibraryAsync();
+        ApplyPlaybackStateFromSettings();
+        await PrepareSmartResumeAsync();
+        UpdateLibraryNowPlayingBar();
+    }
+
+    private void HomePage_Unloaded(object sender, RoutedEventArgs e)
+    {
+        _playbackTimer?.Stop();
+        _overlayTimer?.Stop();
+        _seekThumbnailTimer?.Stop();
+        _windowsMediaPlayer?.Pause();
+        if (_isFullScreen)
+        {
+            SetFullScreenPlayback(false);
+        }
+
+        SetImmersivePlayer(false);
+    }
+
+    private void PlaybackTimer_Tick(DispatcherQueueTimer sender, object args)
+    {
+        UpdatePlaybackTimeline();
+        if (HasPlaybackSource)
+        {
+            UpdateLibraryCardProgress();
+        }
+
+        if (SettingsService.IsOn(SettingsService.PrivacyRememberPosition, true)
+            && IsPlaybackPlaying && Environment.TickCount64 - _lastPositionSaveAt > 5000)
+        {
+            _lastPositionSaveAt = Environment.TickCount64;
+            _ = SavePlaybackHistoryAsync();
+        }
+    }
+
+    private void ContentGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        PositionPlaybackViewInLibraryPreview();
+    }
+
+    private void LibraryPreviewHost_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        PositionPlaybackViewInLibraryPreview();
+    }
+
+    private void PositionPlaybackViewInLibraryPreview()
+    {
+        if (_isPositioningLivePreview
+            || !HasPlaybackSource
+            || _isAudioPlayback
+            || _isPictureInPicture
+            || LibraryView.Visibility != Visibility.Visible
+            || LibraryNowPlayingBar.Visibility != Visibility.Visible
+            || LibraryPreviewHost.ActualWidth <= 0
+            || LibraryPreviewHost.ActualHeight <= 0)
+        {
+            return;
+        }
+
+        _isPositioningLivePreview = true;
+        try
+        {
+            ContentGrid.UpdateLayout();
+            LibraryView.UpdateLayout();
+
+            if (PlaybackView.Parent != ContentGrid)
+            {
+                AttachPlaybackViewToContentGrid();
+            }
+
+            var previewOrigin = LibraryPreviewHost
+                .TransformToVisual(ContentGrid)
+                .TransformPoint(new Windows.Foundation.Point(0, 0));
+            var libraryOrigin = LibraryView
+                .TransformToVisual(ContentGrid)
+                .TransformPoint(new Windows.Foundation.Point(0, 0));
+
+            Grid.SetRow(PlaybackView, 1);
+            Grid.SetRowSpan(PlaybackView, 1);
+            PlaybackView.Margin = new Thickness(
+                previewOrigin.X - libraryOrigin.X,
+                previewOrigin.Y - libraryOrigin.Y,
+                0,
+                0);
+            PlaybackView.Width = LibraryPreviewHost.ActualWidth;
+            PlaybackView.Height = LibraryPreviewHost.ActualHeight;
+            PlaybackView.HorizontalAlignment = HorizontalAlignment.Left;
+            PlaybackView.VerticalAlignment = VerticalAlignment.Top;
+            PlaybackView.IsHitTestVisible = false;
+            PlaybackView.Visibility = Visibility.Visible;
+            PlaybackView.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            Canvas.SetZIndex(PlaybackView, 5);
+            PlaybackHeaderBar.Visibility = Visibility.Collapsed;
+            MiniControls.Visibility = Visibility.Collapsed;
+            CompactChrome.Visibility = Visibility.Collapsed;
+            RestorePlayerButton.Visibility = Visibility.Collapsed;
+            ClosePictureInPictureButton.Visibility = Visibility.Collapsed;
+            SeekThumbnail.Visibility = Visibility.Collapsed;
+            ShowActiveVideoSurface();
+            PlaybackView.UpdateLayout();
+            _previewPlayer?.UpdateLayout();
+            _windowsPlayerElement?.UpdateLayout();
+        }
+        finally
+        {
+            _isPositioningLivePreview = false;
+        }
+    }
+
+    private void HidePlaybackViewInLibraryPreview()
+    {
+        if (PlaybackView.Parent != ContentGrid || _isPictureInPicture)
+        {
+            return;
+        }
+
+        PlaybackView.Visibility = Visibility.Collapsed;
+        PlaybackView.IsHitTestVisible = true;
+        PlaybackView.Margin = new Thickness(0);
+        PlaybackView.Width = double.NaN;
+        PlaybackView.Height = double.NaN;
+        PlaybackView.HorizontalAlignment = HorizontalAlignment.Stretch;
+        PlaybackView.VerticalAlignment = VerticalAlignment.Stretch;
+        PlaybackView.Clip = null;
+        Canvas.SetZIndex(PlaybackView, 0);
+    }
+
+    private void UpdatePlaybackTimeline()
+    {
+        if (!HasPlaybackSource)
+        {
+            return;
+        }
+
+        var duration = TimeSpan.FromMilliseconds(CurrentDurationMs);
+        var position = TimeSpan.FromMilliseconds(CurrentPositionMs);
+        var remaining = duration > position ? duration - position : TimeSpan.Zero;
+        SetPlaybackTimeLabels(
+            FormatTime(position),
+            duration > TimeSpan.Zero ? FormatTime(duration) : "00:00",
+            duration > TimeSpan.Zero ? "-" + FormatTime(remaining) : "-00:00");
+
+        _isUpdatingTimeline = true;
+        TimelineSlider.Maximum = Math.Max(1, duration.TotalSeconds);
+        if (!_isSeeking)
+        {
+            TimelineSlider.Value = Math.Clamp(position.TotalSeconds, TimelineSlider.Minimum, TimelineSlider.Maximum);
+        }
+        _isUpdatingTimeline = false;
+        UpdateWaveform(GetPlaybackRatio());
+
+        UpdatePlayButton();
+
+        if (!_isPictureInPicture
+            && LibraryView.Visibility != Visibility.Visible
+            && PlaybackView.Visibility == Visibility.Visible)
+        {
+            if (!IsPlaybackPlaying)
+            {
+                TransportBar.Visibility = Visibility.Visible;
+                _overlayTimer?.Stop();
+            }
+            else if (TransportBar.Visibility == Visibility.Visible
+                && !_isPointerOverTransport
+                && !_isSeeking
+                && _overlayTimer?.IsRunning != true)
+            {
+                _overlayTimer?.Start();
+            }
+        }
+    }
+
+    private static string FormatTime(TimeSpan time)
+    {
+        return time.TotalHours >= 1
+            ? $"{(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}"
+            : $"{time.Minutes:00}:{time.Seconds:00}";
+    }
+
+    private void SetPlaybackTimeLabels(string position, string duration, string remaining)
+    {
+        PlaybackPosition.Text = position;
+        PlaybackDuration.Text = duration;
+        PlaybackRemaining.Text = remaining;
+        CompactPosition.Text = position;
+        CompactDuration.Text = duration;
+        CompactRemaining.Text = remaining;
+    }
+
+    private void TimelineSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (!_isUpdatingTimeline && !_isSeeking)
+        {
+            SeekToTimelineValue();
+        }
+        UpdateWaveform(GetPlaybackRatio());
+    }
+
+    private void TimelineSlider_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        _isSeeking = true;
+        _overlayTimer?.Stop();
+        TransportBar.Visibility = Visibility.Visible;
+    }
+
+    private void TimelineSlider_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        _isSeeking = false;
+        SeekToTimelineValue();
+        ShowPlaybackControls();
+    }
+
+    private void TimelineSlider_PointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (_isSeeking)
+        {
+            _isSeeking = false;
+            SeekToTimelineValue();
+        }
+    }
+
+    private void SeekToTimelineValue()
+    {
+        if (HasPlaybackSource && CurrentDurationMs > 0)
+        {
+            SetPositionMs((long)TimeSpan.FromSeconds(TimelineSlider.Value).TotalMilliseconds);
+        }
+    }
+
+    private void UpdatePlayButton()
+    {
+        var isPlaying = IsPlaybackPlaying;
+        var glyph = isPlaying ? "\uE769" : "\uE768";
+        var name = isPlaying ? "Pause" : "Play";
+        PlayButton.Content = glyph;
+        MiniPlayButton.Content = glyph;
+        CompactPlayButton.Content = glyph;
+        LibraryPlayPauseButton.Content = glyph;
+        AutomationProperties.SetName(PlayButton, name);
+        AutomationProperties.SetName(MiniPlayButton, name);
+        AutomationProperties.SetName(CompactPlayButton, name);
+        AutomationProperties.SetName(LibraryPlayPauseButton, name);
+    }
+
+    private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        RefreshMediaView();
+    }
+
+    private async void OpenFile_Click(object sender, RoutedEventArgs e)
+    {
+        await OpenFilesAsync();
+    }
+
+    public async Task OpenFilesAsync()
+    {
+        var picker = new FileOpenPicker
+        {
+            ViewMode = PickerViewMode.Thumbnail,
+            SuggestedStartLocation = PickerLocationId.VideosLibrary
+        };
+        picker.FileTypeFilter.Add("*");
+        InitializeWithWindow.Initialize(picker, App.MainWindowHandle);
+
+        var files = await picker.PickMultipleFilesAsync();
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        await AddFilesAsync(files, playFirst: files.Count == 1);
+    }
+
+    private async void OpenFolder_Click(object sender, RoutedEventArgs e)
+    {
+        await OpenFolderAsync();
+    }
+
+    public async Task OpenFolderAsync()
+    {
+        var picker = new FolderPicker
+        {
+            ViewMode = PickerViewMode.Thumbnail,
+            SuggestedStartLocation = _activeSection == "Music"
+                ? PickerLocationId.MusicLibrary
+                : PickerLocationId.VideosLibrary
+        };
+        picker.FileTypeFilter.Add("*");
+        InitializeWithWindow.Initialize(picker, App.MainWindowHandle);
+
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder is null)
+        {
+            return;
+        }
+
+        await TrackOpenedFolderAsync(folder);
+        var mediaFiles = await GetMediaFilesRecursivelyAsync(folder);
+        if (mediaFiles.Count == 0)
+        {
+            RefreshMediaView();
+            await ShowActionDialogAsync("No media found", $"No supported media files were found in {folder.Name}.");
+            return;
+        }
+
+        await AddFilesAsync(mediaFiles, playFirst: false);
+    }
+
+    private async Task TrackOpenedFolderAsync(StorageFolder folder)
+    {
+        _libraryData = await MediaLibraryStore.LoadAsync();
+        _libraryData.Folders ??= new List<LibraryFolderRecord>();
+        var record = _libraryData.Folders.FirstOrDefault(entry =>
+            string.Equals(entry.Path, folder.Path, StringComparison.OrdinalIgnoreCase));
+        var needsAccessToken = record is null || string.IsNullOrWhiteSpace(record.AccessToken);
+        if (record is null)
+        {
+            record = new LibraryFolderRecord { Path = folder.Path };
+            _libraryData.Folders.Add(record);
+        }
+
+        record.Name = folder.Name;
+        record.LastOpened = DateTimeOffset.Now;
+        if (needsAccessToken)
+        {
+            try
+            {
+                record.AccessToken = StorageApplicationPermissions.FutureAccessList.Add(folder);
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Log("Warning", $"Folder access could not be saved for {folder.Path}: {exception.Message}");
+            }
+        }
+
+        await MediaLibraryStore.SaveAsync(_libraryData);
+    }
+
+    public async Task AddFilesAsync(IReadOnlyList<StorageFile> files, bool playFirst = true, bool? replacePlaylist = null)
+    {
+        _libraryData = await MediaLibraryStore.LoadAsync();
+        var replace = replacePlaylist ?? !SettingsService.IsOn(SettingsService.LibraryAddToPlaylist);
+        if (replace)
+        {
+            _mediaItems.Clear();
+        }
+
+        var uniqueFiles = files
+            .GroupBy(file => file.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .ToList();
+        var existingRecords = _libraryData.Media
+            .GroupBy(record => record.Path, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        var visiblePaths = _mediaItems.Where(item => item.File is not null)
+            .Select(item => item.File!.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        StorageFile? firstNewFile = null;
+        var additions = new List<(StorageFile File, LibraryMediaRecord Record, bool IsNew)>();
+        for (var index = 0; index < uniqueFiles.Count; index++)
+        {
+            var file = uniqueFiles[index];
+            if (existingRecords.TryGetValue(file.Path, out var existingRecord))
+            {
+                if (!replace && visiblePaths.Contains(file.Path))
+                {
+                    continue;
+                }
+                additions.Add((file, existingRecord, false));
+                if (replace)
+                {
+                    firstNewFile ??= file;
+                }
+                continue;
+            }
+
+            var record = new LibraryMediaRecord
+            {
+                Path = file.Path,
+                FileType = file.FileType,
+                Title = file.Name
+            };
+            try
+            {
+                record.AccessToken = StorageApplicationPermissions.FutureAccessList.Add(file);
+            }
+            catch (Exception)
+            {
+                record.AccessToken = string.Empty;
+            }
+
+            additions.Add((file, record, true));
+            existingRecords.Add(file.Path, record);
+            firstNewFile ??= file;
+            if ((index + 1) % 64 == 0)
+            {
+                await Task.Yield();
+            }
+        }
+
+        for (var index = 0; index < additions.Count; index++)
+        {
+            var (file, record, isNew) = additions[index];
+            if (isNew)
+            {
+                _libraryData.Media.Add(record);
+            }
+            var libraryItem = _libraryItems.FirstOrDefault(item =>
+                string.Equals(item.File?.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+            if (libraryItem is null)
+            {
+                libraryItem = ToMediaItem(record, file);
+                _libraryItems.Add(libraryItem);
+            }
+            else
+            {
+                libraryItem.LastPlayed = record.LastPlayed;
+                libraryItem.HasBeenPlayed = record.HasBeenPlayed || record.LastPlayed is not null;
+            }
+            if (visiblePaths.Add(file.Path))
+            {
+                _mediaItems.Add(libraryItem);
+            }
+            if ((index + 1) % 64 == 0)
+            {
+                await Task.Yield();
+            }
+        }
+
+        await MediaLibraryStore.SaveAsync(_libraryData);
+        await LoadLibraryThumbnailsAsync();
+        RefreshMediaView();
+        if (playFirst && firstNewFile is not null)
+        {
+            PlayMediaFile(firstNewFile);
+        }
+    }
+
+    private async Task PlayMediaItemAsync(MediaItem item)
+    {
+        if (item.File is not null)
+        {
+            if (_mediaItems.All(media =>
+                !string.Equals(media.File?.Path, item.File.Path, StringComparison.OrdinalIgnoreCase)))
+            {
+                await AddFilesAsync(new[] { item.File }, playFirst: false, replacePlaylist: false);
+            }
+            PlayMediaFile(item.File);
+        }
+    }
+
+    public async Task PlayFileAsync(StorageFile file)
+    {
+        await AddFilesAsync(new[] { file }, playFirst: false);
+        PlayMediaFile(file);
+    }
+
+    public void SetLibraryCategory(string section, string category)
+    {
+        _activeSection = section switch
+        {
+            "Recent" => "Home",
+            "Home" or "Videos" or "Music" => section,
+            _ => "Home"
+        };
+        _activeCategory = category;
+        _selectedFolderPath = null;
+        _selectedMetadataGroup = null;
+        _selectedMetadataGroupType = null;
+        PageTitle.Text = _activeSection;
+        MetadataGroupBackButton.Visibility = Visibility.Collapsed;
+        UpdateLibraryTabs();
+        RefreshMediaView();
+    }
+
+    private void RefreshMediaView()
+    {
+        var query = SearchBox.Text.Trim();
+        var audioItems = _libraryItems.Where(IsAudioItem).ToList();
+        var folderView = _selectedFolderPath is null
+            && (_activeCategory is "Folders" or "Video folders" or "Music folders");
+        var selectedFolder = _selectedFolderPath;
+        var folderItems = BuildFolderItems(query);
+        _folderItems.Clear();
+        foreach (var folderItem in folderItems)
+        {
+            _folderItems.Add(folderItem);
+        }
+
+        IEnumerable<MediaItem> categoryItems;
+
+        if (selectedFolder is not null)
+        {
+            categoryItems = _libraryItems.Where(item =>
+                item.File is not null
+                && IsPathWithinFolder(item.File.Path, selectedFolder)
+                && (_activeSection switch
+                {
+                    "Videos" => IsVideoItem(item),
+                    "Music" => IsAudioItem(item),
+                    _ => true
+                }));
+        }
+        else if (_selectedMetadataGroupType is not null && _selectedMetadataGroup is not null)
+        {
+            categoryItems = audioItems.Where(item => GetMetadataValues(item, _selectedMetadataGroupType)
+                .Contains(_selectedMetadataGroup, StringComparer.OrdinalIgnoreCase));
+        }
+        else
+        {
+            categoryItems = _activeCategory switch
+            {
+                "Albums" => BuildMetadataGroups(audioItems, "Album"),
+                "Artists" => BuildMetadataGroups(audioItems, "Artist"),
+                "Genres" => BuildMetadataGroups(audioItems, "Genre"),
+                "Music" or "Songs" or "All music" => audioItems,
+                "Videos" or "Shows" or "Films" or "Anime" or "All videos" => _libraryItems.Where(IsVideoItem),
+                "Recently watched" or "Recent" => SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
+                    ? _libraryItems
+                        .Where(item => item.LastPlayed is not null)
+                        .OrderByDescending(item => item.LastPlayed)
+                    : Enumerable.Empty<MediaItem>(),
+                "Unwatched" => _libraryItems.Where(item => !item.HasBeenPlayed),
+                "Folders" or "Video folders" or "Music folders" => Enumerable.Empty<MediaItem>(),
+                _ => _libraryItems
+            };
+        }
+
+        var filteredItems = folderView || string.IsNullOrEmpty(query)
+            ? categoryItems.ToArray()
+            : categoryItems.Where(item => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+        MediaGrid.ItemsSource = filteredItems;
+        MediaGrid.SelectedItem = null;
+        MediaGrid.Visibility = folderView ? Visibility.Collapsed : Visibility.Visible;
+        FolderGrid.Visibility = folderView ? Visibility.Visible : Visibility.Collapsed;
+        var hasItems = folderView ? _folderItems.Count > 0 : filteredItems.Length > 0;
+        TopOpenButton.Visibility = hasItems && !folderView ? Visibility.Visible : Visibility.Collapsed;
+        AddFolderButton.Visibility = _selectedFolderPath is null
+            && (_activeCategory is "Folders" or "Video folders" or "Music folders")
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        EmptyStatePanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
+
+        if (folderView)
+        {
+            EmptyStateTitle.Text = _activeCategory switch
+            {
+                "Video folders" => "No video folders yet",
+                "Music folders" => "No music folders yet",
+                _ => "No folders yet"
+            };
+            EmptyStateDescription.Text = "Add a folder to keep it in your library.";
+            EmptyStateIcon.Glyph = "\uE8B7";
+        }
+        else if (_selectedFolderPath is not null)
+        {
+            EmptyStateTitle.Text = "No media in this folder";
+            EmptyStateDescription.Text = "This folder has no matching media in your library.";
+            EmptyStateIcon.Glyph = "\uE8B7";
+        }
+        else if (_activeCategory == "Recently watched" || _activeCategory == "Recent")
+        {
+            EmptyStateTitle.Text = "Nothing watched recently";
+            EmptyStateDescription.Text = SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
+                ? "Media you play will appear here."
+                : "Recently watched is disabled in Privacy settings.";
+            EmptyStateIcon.Glyph = "\uE823";
+        }
+        else if (_activeCategory == "Unwatched")
+        {
+            EmptyStateTitle.Text = "You're all caught up";
+            EmptyStateDescription.Text = "New media you haven't watched will appear here.";
+            EmptyStateIcon.Glyph = "\uE8DD";
+        }
+        else
+        {
+            EmptyStateTitle.Text = _libraryItems.Count == 0
+                ? "Your library is empty"
+                : $"No {_activeCategory.ToLowerInvariant()} found";
+            EmptyStateDescription.Text = _activeCategory is "Albums" or "Artists" or "Genres"
+                ? "Add tagged music files to build this collection."
+                : "Open a file, folder, or network stream to add media to this view.";
+            EmptyStateIcon.Glyph = _activeSection == "Music" ? "\uE8D6" : "\uE8A5";
+        }
+    }
+
+    private List<LibraryFolderItem> BuildFolderItems(string query)
+    {
+        return _libraryData.Folders
+            .Where(folder => !string.IsNullOrWhiteSpace(folder.Path))
+            .GroupBy(folder => folder.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.OrderByDescending(folder => folder.LastOpened).First())
+            .OrderByDescending(folder => folder.LastOpened)
+            .Select(folder =>
+            {
+                var matchingMedia = _libraryItems.Where(item =>
+                    item.File is not null
+                    && IsPathWithinFolder(item.File.Path, folder.Path)
+                    && (_activeCategory switch
+                    {
+                        "Video folders" => IsVideoItem(item),
+                        "Music folders" => IsAudioItem(item),
+                        _ => true
+                    })).ToList();
+                return (Folder: folder, Media: matchingMedia);
+            })
+            .Where(entry => _activeCategory is "Folders" || entry.Media.Count > 0)
+            .Where(entry => string.IsNullOrWhiteSpace(query)
+                || GetFolderName(entry.Folder).Contains(query, StringComparison.OrdinalIgnoreCase))
+            .Select(entry => new LibraryFolderItem
+            {
+                Path = entry.Folder.Path,
+                Title = GetFolderName(entry.Folder),
+                MetaText = _activeCategory switch
+                {
+                    "Video folders" => $"{entry.Media.Count} {(entry.Media.Count == 1 ? "video" : "videos")}",
+                    "Music folders" => $"{entry.Media.Count} {(entry.Media.Count == 1 ? "track" : "tracks")}",
+                    _ => $"{entry.Media.Count} {(entry.Media.Count == 1 ? "item" : "items")}"
+                },
+                Thumbnail = entry.Media.Select(item => item.Thumbnail).FirstOrDefault(thumbnail => thumbnail is not null)
+            })
+            .ToList();
+    }
+
+    private static string GetFolderName(LibraryFolderRecord folder)
+    {
+        if (!string.IsNullOrWhiteSpace(folder.Name))
+        {
+            return folder.Name;
+        }
+
+        return System.IO.Path.GetFileName(folder.Path.TrimEnd(
+            System.IO.Path.DirectorySeparatorChar,
+            System.IO.Path.AltDirectorySeparatorChar));
+    }
+
+    private static bool IsPathWithinFolder(string filePath, string folderPath)
+    {
+        var prefix = folderPath.TrimEnd(
+            System.IO.Path.DirectorySeparatorChar,
+            System.IO.Path.AltDirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
+        return filePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void UpdateLibraryTabs()
+    {
+        var showTabs = _selectedFolderPath is null
+            && _selectedMetadataGroupType is null
+            && (_activeSection is "Home" or "Videos" or "Music");
+        LibrarySectionTabs.Visibility = showTabs ? Visibility.Visible : Visibility.Collapsed;
+        HomeFoldersTab.Visibility = showTabs && _activeSection == "Home" ? Visibility.Visible : Visibility.Collapsed;
+        RecentlyWatchedTab.Visibility = showTabs && _activeSection == "Home" ? Visibility.Visible : Visibility.Collapsed;
+        UnwatchedTab.Visibility = showTabs && _activeSection == "Home" ? Visibility.Visible : Visibility.Collapsed;
+        VideoFoldersTab.Visibility = showTabs && _activeSection == "Videos" ? Visibility.Visible : Visibility.Collapsed;
+        AllVideosTab.Visibility = showTabs && _activeSection == "Videos" ? Visibility.Visible : Visibility.Collapsed;
+        MusicFoldersTab.Visibility = showTabs && _activeSection == "Music" ? Visibility.Visible : Visibility.Collapsed;
+        AllMusicTab.Visibility = showTabs && _activeSection == "Music" ? Visibility.Visible : Visibility.Collapsed;
+
+        SetTabIndicator(HomeFoldersTab, HomeFoldersIndicator, _activeCategory == "Folders");
+        SetTabIndicator(RecentlyWatchedTab, RecentlyWatchedIndicator, _activeCategory == "Recently watched");
+        SetTabIndicator(UnwatchedTab, UnwatchedIndicator, _activeCategory == "Unwatched");
+        SetTabIndicator(VideoFoldersTab, VideoFoldersIndicator, _activeCategory == "Video folders");
+        SetTabIndicator(AllVideosTab, AllVideosIndicator, _activeCategory == "All videos");
+        SetTabIndicator(MusicFoldersTab, MusicFoldersIndicator, _activeCategory == "Music folders");
+        SetTabIndicator(AllMusicTab, AllMusicIndicator, _activeCategory == "All music");
+    }
+
+    private static void SetTabIndicator(Button button, Border indicator, bool isSelected)
+    {
+        indicator.Visibility = isSelected ? Visibility.Visible : Visibility.Collapsed;
+        button.Opacity = 1;
+        if (button.Content is StackPanel content
+            && content.Children.OfType<TextBlock>().FirstOrDefault() is TextBlock label)
+        {
+            var resourceKey = isSelected ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush";
+            if (Application.Current.Resources.TryGetValue(resourceKey, out var value) && value is Brush brush)
+            {
+                label.Foreground = brush;
+            }
+        }
+    }
+
+    private void LibraryTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string category })
+        {
+            SetLibraryCategory(_activeSection, category);
+        }
+    }
+
+    private void FolderGrid_ItemClick(object sender, ItemClickEventArgs args)
+    {
+        if (args.ClickedItem is not LibraryFolderItem folder)
+        {
+            return;
+        }
+
+        _selectedFolderPath = folder.Path;
+        _selectedMetadataGroup = null;
+        _selectedMetadataGroupType = null;
+        PageTitle.Text = folder.Title;
+        MetadataGroupBackButton.Visibility = Visibility.Visible;
+        UpdateLibraryTabs();
+        RefreshMediaView();
+    }
+
+    private static bool IsAudioItem(MediaItem item) => item.FileType.ToLowerInvariant() is
+        ".mp3" or ".flac" or ".wav" or ".aac" or ".m4a" or ".ogg";
+
+    private static bool IsVideoItem(MediaItem item) => item.FileType.ToLowerInvariant() is
+        ".mp4" or ".mkv" or ".avi" or ".mov" or ".wmv" or ".webm";
+
+    private static string GetMetadataValue(MediaItem item, string field) => field switch
+    {
+        "Album" => string.IsNullOrWhiteSpace(item.Album) ? "Unknown album" : item.Album,
+        "Artist" => string.IsNullOrWhiteSpace(item.Artist) ? "Unknown artist" : item.Artist,
+        "Genre" => string.IsNullOrWhiteSpace(item.Genre) ? "Unknown genre" : item.Genre,
+        _ => string.Empty
+    };
+
+    private static IEnumerable<string> GetMetadataValues(MediaItem item, string field)
+    {
+        if (field == "Genre" && !string.IsNullOrWhiteSpace(item.Genre))
+        {
+            return item.Genre.Split(new[] { ';', ',', '/' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        return new[] { GetMetadataValue(item, field) };
+    }
+
+    private static IEnumerable<MediaItem> BuildMetadataGroups(IEnumerable<MediaItem> tracks, string field)
+    {
+        return tracks
+            .SelectMany(track => GetMetadataValues(track, field).Select(value => (Track: track, Value: value)))
+            .GroupBy(entry => entry.Value, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase)
+            .Select(group => new MediaItem
+            {
+                Title = $"{group.Key}  ·  {group.Select(entry => entry.Track).Distinct().Count()}",
+                MetadataGroupType = field,
+                MetadataGroupKey = group.Key,
+                FileType = ".group",
+                Accent = new SolidColorBrush(ParseColor("#303030")),
+                Foreground = new SolidColorBrush(ParseColor("#CFCFCF")),
+                TitleBrush = new SolidColorBrush(ParseColor("#969696"))
+            });
+    }
+
+    private static MediaItem ToMediaItem(LibraryMediaRecord record, StorageFile file) => new()
+    {
+        Title = string.IsNullOrWhiteSpace(record.Title) ? file.Name : record.Title,
+        File = file,
+        FileType = record.FileType,
+        Artist = record.Artist,
+        Album = record.Album,
+        Genre = record.Genre,
+        LastPlayed = record.LastPlayed,
+        HasBeenPlayed = record.HasBeenPlayed || record.LastPlayed is not null,
+        Accent = new SolidColorBrush(ParseColor("#303030")),
+        Foreground = new SolidColorBrush(ParseColor("#CFCFCF")),
+        TitleBrush = new SolidColorBrush(ParseColor("#969696"))
+    };
+
+    private static bool IsSupportedAudioType(string fileType) => fileType.ToLowerInvariant() is
+        ".mp3" or ".flac" or ".wav" or ".aac" or ".m4a" or ".ogg";
+
+    private static bool IsMatroskaFile(StorageFile file) =>
+        string.Equals(file.FileType, ".mkv", StringComparison.OrdinalIgnoreCase);
+
+    private async Task RestoreLibraryAsync()
+    {
+        if (_libraryRestored)
+        {
+            return;
+        }
+        _libraryRestored = true;
+        _libraryData = await MediaLibraryStore.LoadAsync();
+        _libraryData.Folders ??= new List<LibraryFolderRecord>();
+        var mediaStateChanged = false;
+        foreach (var record in _libraryData.Media)
+        {
+            if (record.LastPlayed is not null && !record.HasBeenPlayed)
+            {
+                record.HasBeenPlayed = true;
+                mediaStateChanged = true;
+            }
+        }
+        if (mediaStateChanged)
+        {
+            await MediaLibraryStore.SaveAsync(_libraryData);
+        }
+
+        if (ApplicationData.Current.LocalSettings.Values["Library.FolderToken"] is string folderToken
+            && !string.IsNullOrWhiteSpace(folderToken))
+        {
+            try
+            {
+                var folder = await StorageApplicationPermissions.FutureAccessList.GetFolderAsync(folderToken);
+                await TrackOpenedFolderAsync(folder);
+                if (_libraryData.Media.Count == 0)
+                {
+                    var files = await GetMediaFilesRecursivelyAsync(folder);
+                    await AddFilesAsync(files, playFirst: false);
+                }
+            }
+            catch (Exception)
+            {
+                // The first-run folder can be unavailable if access was revoked.
+            }
+        }
+
+        foreach (var record in _libraryData.Media)
+        {
+            try
+            {
+                StorageFile file;
+                try
+                {
+                    file = !string.IsNullOrWhiteSpace(record.AccessToken)
+                        ? await StorageApplicationPermissions.FutureAccessList.GetFileAsync(record.AccessToken)
+                        : await StorageFile.GetFileFromPathAsync(record.Path);
+                }
+                catch (Exception) when (!string.IsNullOrWhiteSpace(record.AccessToken))
+                {
+                    file = await StorageFile.GetFileFromPathAsync(record.Path);
+                }
+                var libraryItem = _libraryItems.FirstOrDefault(item =>
+                    string.Equals(item.File?.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+                if (libraryItem is null)
+                {
+                    libraryItem = ToMediaItem(record, file);
+                    _libraryItems.Add(libraryItem);
+                }
+                if (_mediaItems.All(item => !string.Equals(item.File?.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _mediaItems.Add(libraryItem);
+                }
+            }
+            catch (Exception)
+            {
+                // Skip files that were moved, deleted, or whose stored access expired.
+            }
+        }
+
+        var trackedFolderPaths = _libraryData.Folders
+            .Select(folder => folder.Path)
+            .ToArray();
+        var legacyFolders = _libraryData.Media
+            .Where(record => !trackedFolderPaths.Any(folderPath => IsPathWithinFolder(record.Path, folderPath)))
+            .Select(record => System.IO.Path.GetDirectoryName(record.Path))
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        var addedLegacyFolder = false;
+        foreach (var folderPath in legacyFolders)
+        {
+            if (_libraryData.Folders.Any(folder =>
+                string.Equals(folder.Path, folderPath, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            _libraryData.Folders.Add(new LibraryFolderRecord
+            {
+                Path = folderPath!,
+                Name = System.IO.Path.GetFileName(folderPath!.TrimEnd(
+                    System.IO.Path.DirectorySeparatorChar,
+                    System.IO.Path.AltDirectorySeparatorChar)),
+                LastOpened = DateTimeOffset.MinValue
+            });
+            addedLegacyFolder = true;
+        }
+        if (addedLegacyFolder)
+        {
+            await MediaLibraryStore.SaveAsync(_libraryData);
+        }
+
+        await LoadLibraryThumbnailsAsync();
+        RefreshMediaView();
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFileAttributesW(string path);
+
+    private static bool IsHiddenPath(string path)
+    {
+        const uint fileAttributeHidden = 0x2;
+        var attributes = GetFileAttributesW(path);
+        return attributes != uint.MaxValue && (attributes & fileAttributeHidden) != 0;
+    }
+
+    private async Task<List<StorageFile>> GetMediaFilesRecursivelyAsync(StorageFolder folder)
+    {
+        const int maximumFiles = 5000;
+        var includeSubfolders = !SettingsService.Get(SettingsService.LibraryFolderRecursion, "Include subfolders")
+            .Equals("Ignore subfolders", StringComparison.OrdinalIgnoreCase);
+        var includeHidden = SettingsService.IsOn(SettingsService.LibraryShowHidden);
+        var results = new List<StorageFile>();
+        var pending = new Stack<StorageFolder>();
+        pending.Push(folder);
+
+        while (pending.Count > 0 && results.Count < maximumFiles)
+        {
+            var current = pending.Pop();
+            try
+            {
+                var files = await current.GetFilesAsync();
+                results.AddRange(files
+                    .Where(file => IsSupportedMediaFile(file) && (includeHidden || !IsHiddenPath(file.Path)))
+                    .Take(maximumFiles - results.Count));
+                if (results.Count >= maximumFiles || !includeSubfolders)
+                {
+                    break;
+                }
+
+                foreach (var child in await current.GetFoldersAsync())
+                {
+                    if (includeHidden || !IsHiddenPath(child.Path))
+                    {
+                        pending.Push(child);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // Ignore folders the user or Windows does not allow the app to read.
+            }
+        }
+
+        return results;
+    }
+
+    private void MetadataGroupBackButton_Click(object sender, RoutedEventArgs e)
+    {
+        _selectedFolderPath = null;
+        _selectedMetadataGroup = null;
+        _selectedMetadataGroupType = null;
+        PageTitle.Text = _activeSection;
+        MetadataGroupBackButton.Visibility = Visibility.Collapsed;
+        UpdateLibraryTabs();
+        RefreshMediaView();
+    }
+
+    private void PlayMediaFile(StorageFile file, TimeSpan? startAt = null, IReadOnlyList<StorageFile>? subtitleFiles = null) =>
+        _ = PlayMediaFileAsync(file, startAt, subtitleFiles);
+
+    private async Task PlayMediaFileAsync(StorageFile file, TimeSpan? startAt = null, IReadOnlyList<StorageFile>? subtitleFiles = null)
+    {
+        if (_isFullScreen)
+        {
+            SetFullScreenPlayback(false);
+        }
+
+        _pendingFile = null;
+        _pendingNetworkUri = null;
+        _currentNetworkUri = null;
+        _pendingNetworkTitle = null;
+        MarkCurrentSmartResume(false);
+        _subtitleFiles.Clear();
+        if (subtitleFiles is not null)
+        {
+            _subtitleFiles.AddRange(subtitleFiles);
+        }
+        await AttachAdjacentSubtitlesAsync(file);
+        var savedPosition = startAt ?? GetSavedResumePosition(file);
+        if (startAt is null && savedPosition is not null && SettingsService.Get(SettingsService.PlaybackContinue, "Always")
+                .Equals("Ask", StringComparison.OrdinalIgnoreCase))
+        {
+            _resumePosition = null;
+            _ = AskResumeAsync(file, savedPosition.Value);
+        }
+        else
+        {
+            _resumePosition = savedPosition;
+        }
+        ResetPlaybackEngineFallbacks();
+        _windowsCaptionChoiceMade = false;
+        _selectedWindowsCaptionIndex = null;
+        _preferredWindowsCaptionName = null;
+        _seekPreviewRequest++;
+        _seekPreviewFile = null;
+        _seekPreviewClip = null;
+        _seekPreviewComposition = null;
+        SeekThumbnail.Visibility = Visibility.Collapsed;
+        _currentFile = file;
+        EnsureFullPlaybackHost();
+        var item = _mediaItems.FirstOrDefault(media => media.File?.Path == file.Path);
+        _isAudioPlayback = item is not null ? IsAudioItem(item) : IsSupportedAudioType(file.FileType);
+        UpdateTransportVisualMode();
+        AudioPlaybackSurface.Visibility = _isAudioPlayback ? Visibility.Visible : Visibility.Collapsed;
+        SetPreviewPlayerVisibility(Visibility.Collapsed);
+        SetWindowsPlayerVisibility(Visibility.Collapsed);
+        PlaybackTitle.Visibility = _isAudioPlayback ? Visibility.Collapsed : Visibility.Visible;
+        AudioHeaderTitle.Visibility = _isAudioPlayback ? Visibility.Visible : Visibility.Collapsed;
+        NowPlayingInfo.Visibility = _isAudioPlayback ? Visibility.Visible : Visibility.Collapsed;
+        SelectedTitle.Text = file.Name;
+        SelectedLocation.Text = file.Path;
+        PlaybackTitle.Text = file.Name;
+        App.MainWindow?.SetPlaybackTitle(file.Name);
+        var audioItem = item;
+        NowPlayingTitle.Text = audioItem?.Title ?? file.Name;
+        NowPlayingDetails.Text = string.IsNullOrWhiteSpace(audioItem?.Artist) ? "Unknown artist" : audioItem.Artist;
+        AudioHeaderTitle.Text = audioItem?.Album is { Length: > 0 } album ? album : "Now playing";
+        AudioTrackTitle.Text = audioItem?.Title ?? file.Name;
+        AudioTrackArtist.Text = string.IsNullOrWhiteSpace(audioItem?.Artist) ? "Unknown artist" : audioItem.Artist;
+        AudioTrackAlbum.Text = string.IsNullOrWhiteSpace(audioItem?.Album) ? "Unknown album" : audioItem.Album;
+        MiniTrackTitle.Text = audioItem?.Title ?? file.Name;
+        MiniTrackSubtitle.Text = string.IsNullOrWhiteSpace(audioItem?.Artist) ? "" : audioItem.Artist;
+        UpdateLibraryNowPlayingBar();
+        UpdatePictureInPictureTitle();
+
+        if (item is not null)
+        {
+            _currentMediaIndex = _mediaItems.IndexOf(item);
+            item.Accent = GetBrandAccentBrush();
+            item.Foreground = new SolidColorBrush(ParseColor("#FFFFFF"));
+            item.TitleBrush = GetBrandAccentBrush();
+            MediaGrid.SelectedItem = item;
+        }
+
+        _isUpdatingTimeline = true;
+        TimelineSlider.Value = 0;
+        TimelineSlider.Maximum = 1;
+        _isUpdatingTimeline = false;
+        UpdateWaveform(0);
+        SetPlaybackTimeLabels("00:00", "00:00", "-00:00");
+
+        var engine = ResolvePlaybackEngine(file, null);
+        if (engine == PlaybackEngineKind.Windows && EnsureWindowsMediaPlayer())
+        {
+            await StartWindowsPlaybackAsync(file, null, _resumePosition);
+            FinalizeMediaStart(file);
+            await SavePlaybackHistoryAsync(refreshView: true);
+            return;
+        }
+
+        _activeEngine = PlaybackEngineKind.LibVLC;
+        ClearWindowsPlayback();
+        UpdateTransportAvailability();
+        EnsureLibVlcCoreInitialized();
+        if (_libVLC is not null && _mediaPlayer is not null)
+        {
+            _pendingFile = null;
+            StartPlayback(new Media(_libVLC, file.Path, FromType.FromPath));
+        }
+        else
+        {
+            _pendingFile = file;
+        }
+
+        FinalizeMediaStart(file);
+        await SavePlaybackHistoryAsync(refreshView: true);
+    }
+
+    private void PlayNetworkUri(Uri uri, string title)
+    {
+        if (_isFullScreen)
+        {
+            SetFullScreenPlayback(false);
+        }
+
+        _pendingFile = null;
+        _pendingNetworkUri = null;
+        _pendingNetworkTitle = null;
+        _currentFile = null;
+        _currentNetworkUri = uri;
+        _currentMediaIndex = -1;
+        _activeEngine = PlaybackEngineKind.LibVLC;
+        _subtitleFiles.Clear();
+        _windowsCaptionChoiceMade = false;
+        _selectedWindowsCaptionIndex = null;
+        _preferredWindowsCaptionName = null;
+        ClearWindowsPlayback();
+        EnsureFullPlaybackHost();
+        _isAudioPlayback = false;
+        UpdateTransportVisualMode();
+        AudioPlaybackSurface.Visibility = Visibility.Collapsed;
+        SetPreviewPlayerVisibility(Visibility.Visible);
+        SetWindowsPlayerVisibility(Visibility.Collapsed);
+        PlaybackTitle.Visibility = Visibility.Visible;
+        AudioHeaderTitle.Visibility = Visibility.Collapsed;
+        NowPlayingInfo.Visibility = Visibility.Collapsed;
+        SelectedTitle.Text = title;
+        SelectedLocation.Text = uri.AbsoluteUri;
+        PlaybackTitle.Text = title;
+        App.MainWindow?.SetPlaybackTitle(title);
+        NowPlayingTitle.Text = title;
+        NowPlayingDetails.Text = string.Empty;
+        MiniTrackTitle.Text = title;
+        MiniTrackSubtitle.Text = uri.Host;
+        UpdateLibraryNowPlayingBar();
+        UpdatePictureInPictureTitle();
+
+        var engine = ResolvePlaybackEngine(null, uri);
+        if (engine == PlaybackEngineKind.Windows && EnsureWindowsMediaPlayer())
+        {
+            _pendingNetworkUri = null;
+            _pendingNetworkTitle = null;
+            _ = StartWindowsPlaybackAsync(null, uri, _resumePosition);
+            return;
+        }
+
+        _activeEngine = PlaybackEngineKind.LibVLC;
+        ClearWindowsPlayback();
+        UpdateTransportAvailability();
+        EnsureLibVlcCoreInitialized();
+        if (_libVLC is not null && _mediaPlayer is not null)
+        {
+            _pendingNetworkUri = null;
+            _pendingNetworkTitle = null;
+            StartPlayback(new Media(_libVLC, uri.AbsoluteUri, FromType.FromLocation));
+        }
+        else
+        {
+            _pendingNetworkUri = uri;
+            _pendingNetworkTitle = title;
+            UpdateTransportAvailability();
+        }
+    }
+
+    private void StartPlayback(Media media)
+    {
+        if (_mediaPlayer is null)
+        {
+            media.Dispose();
+            throw new InvalidOperationException("The PLAY media player has not been initialized.");
+        }
+
+        _currentMedia?.Dispose();
+        _currentMedia = media;
+        _activeEngine = PlaybackEngineKind.LibVLC;
+        SetWindowsPlayerVisibility(Visibility.Collapsed);
+        SetPreviewPlayerVisibility(_isAudioPlayback ? Visibility.Collapsed : Visibility.Visible);
+        _mediaPlayer.Volume = (int)VolumeSlider.Value;
+        _mediaPlayer.Mute = _isMuted;
+        _mediaPlayer.SetRate((float)SettingsService.GetRate(SettingsService.PlaybackDefaultRate));
+        _mediaPlayer.SetSpuDelay(SettingsService.GetSubtitleDelayMicroseconds());
+        ApplyVideoPictureSettings();
+        ApplyEqualizer();
+        var playResult = _mediaPlayer.Play(media);
+        if (!playResult)
+        {
+            _currentMedia.Dispose();
+            _currentMedia = null;
+            _ = ShowActionDialogAsync("Unable to play media", "PLAY could not start this media source.");
+        }
+
+        if (_resumePosition is TimeSpan resume && resume > TimeSpan.Zero)
+        {
+            _mediaPlayer.Time = (long)resume.TotalMilliseconds;
+            _resumePosition = null;
+        }
+
+        AttachStoredSubtitlesToLibVlc();
+
+        UpdateTransportAvailability();
+        UpdatePlaybackTimeline();
+        UpdatePlayButton();
+    }
+
+    private void AttachStoredSubtitlesToLibVlc()
+    {
+        if (_mediaPlayer is null)
+        {
+            return;
+        }
+
+        var attachedAny = false;
+        foreach (var subtitle in _subtitleFiles.ToArray())
+        {
+            // libVLC discovers matching sidecar files in the media folder itself.
+            // Only persisted links outside that auto-discovery path need AddSlave.
+            if (_currentFile is not null && IsAdjacentSubtitle(subtitle, _currentFile.Path))
+            {
+                continue;
+            }
+
+            try
+            {
+                var uri = new Uri(subtitle.Path).AbsoluteUri;
+                if (_mediaPlayer.AddSlave(MediaSlaveType.Subtitle, uri, !attachedAny))
+                {
+                    attachedAny = true;
+                }
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Log("Warning", $"A saved subtitle link could not be attached: {exception.Message}");
+            }
+        }
+
+        if (attachedAny)
+        {
+            _ = SelectAttachedSubtitleAsync();
+        }
+    }
+
+    private static bool IsAdjacentSubtitle(StorageFile subtitle, string mediaPath)
+    {
+        var mediaFolder = System.IO.Path.GetDirectoryName(mediaPath);
+        var subtitleFolder = System.IO.Path.GetDirectoryName(subtitle.Path);
+        if (string.IsNullOrWhiteSpace(mediaFolder)
+            || !string.Equals(mediaFolder, subtitleFolder, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var stem = System.IO.Path.GetFileNameWithoutExtension(mediaPath);
+        return SubtitleMatchesMedia(subtitle.Name, stem, IsExactSubtitleMatching());
+    }
+
+    private WinMediaPlayer CreateWindowsMediaPlayer()
+    {
+        var player = new WinMediaPlayer();
+        player.MediaOpened += WindowsMediaPlayer_MediaOpened;
+        player.MediaFailed += WindowsMediaPlayer_MediaFailed;
+        player.MediaEnded += WindowsMediaPlayer_MediaEnded;
+        return player;
+    }
+
+    private bool EnsureWindowsMediaPlayer()
+    {
+        if (_windowsMediaPlayer is not null)
+        {
+            return true;
+        }
+
+        try
+        {
+            var player = CreateWindowsMediaPlayer();
+            var element = new MediaPlayerElement
+            {
+                AreTransportControlsEnabled = false,
+                Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Visibility = Visibility.Collapsed
+            };
+            Grid.SetRowSpan(element, 2);
+            var previewIndex = PlaybackView.Children.IndexOf(PreviewPlayerHost);
+            PlaybackView.Children.Insert(previewIndex + 1, element);
+            try
+            {
+                element.SetMediaPlayer(player);
+            }
+            catch
+            {
+                PlaybackView.Children.Remove(element);
+                throw;
+            }
+
+            _windowsMediaPlayer = player;
+            _windowsPlayerElement = element;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Windows playback engine initialization failed: {exception.Message}");
+            if (!PlaybackEnginePreference.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                    _ = ShowActionDialogAsync("Playback engine unavailable",
+                        $"Windows playback could not be initialized. Falling back to libVLC. {exception.Message}"));
+            }
+
+            return false;
+        }
+    }
+
+
+    private void WindowsMediaPlayer_MediaOpened(WinMediaPlayer sender, object args)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!IsWindowsEngineActive || _windowsPlaybackItem is null)
+            {
+                return;
+            }
+
+            try
+            {
+                sender.Volume = VolumeSlider.Value / 100.0;
+                sender.IsMuted = _isMuted;
+                sender.PlaybackSession.PlaybackRate = 1;
+                if (_resumePosition is TimeSpan resume)
+                {
+                    sender.PlaybackSession.Position = resume;
+                    _resumePosition = null;
+                }
+                ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
+            }
+            catch (Exception)
+            {
+                // Keep the transport usable if a stream does not expose every playback property.
+            }
+
+            UpdateTransportAvailability();
+            UpdatePlaybackTimeline();
+            UpdatePlayButton();
+        });
+    }
+
+    private void WindowsMediaPlayer_MediaFailed(WinMediaPlayer sender, Windows.Media.Playback.MediaPlayerFailedEventArgs args)
+    {
+        if (!IsWindowsEngineActive)
+        {
+            return;
+        }
+
+        var message = args.ErrorMessage;
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (!_windowsEngineFailedForCurrentSource
+                && PlaybackEnginePreference.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
+            {
+                _windowsEngineFailedForCurrentSource = true;
+                await RestartCurrentSourceAsync(forceLibVLC: true);
+                return;
+            }
+
+            await ShowActionDialogAsync(
+                "Unable to play media",
+                string.IsNullOrWhiteSpace(message)
+                    ? "PLAY could not open this media with the Windows playback engine."
+                    : message);
+        });
+    }
+
+    private void WindowsMediaPlayer_MediaEnded(WinMediaPlayer sender, object args)
+    {
+        if (!IsWindowsEngineActive)
+        {
+            return;
+        }
+
+        DispatcherQueue.TryEnqueue(HandlePlaybackFinished);
+    }
+
+    private void WindowsPlaybackItem_TimedMetadataTracksChanged(MediaPlaybackItem sender, object args)
+    {
+        if (IsWindowsEngineActive)
+        {
+            DispatcherQueue.TryEnqueue(() => ConfigureWindowsCaptionTracks(sender));
+        }
+    }
+
+    private void ConfigureWindowsCaptionTracks(MediaPlaybackItem item)
+    {
+        var subtitlesEnabled = SettingsService.IsOn(SettingsService.SubtitlesEnabled, true);
+        var tracks = item.TimedMetadataTracks;
+        var captions = new List<uint>();
+        for (uint index = 0; index < tracks.Count; index++)
+        {
+            if (IsCaptionTrack(tracks[(int)index]))
+            {
+                captions.Add(index);
+            }
+        }
+
+        if (captions.Count == 0)
+        {
+            _selectedWindowsCaptionIndex = null;
+            return;
+        }
+
+        // A subtitle the user just opened should take precedence over the tracks
+        // embedded in the media. Windows resolves an external TimedTextSource into
+        // a caption track labelled with the file name.
+        var externalNames = new HashSet<string>(
+            _subtitleFiles.Select(file => file.Name),
+            StringComparer.OrdinalIgnoreCase);
+        uint? externalIndex = null;
+        if (!string.IsNullOrWhiteSpace(_preferredWindowsCaptionName))
+        {
+            foreach (var index in captions)
+            {
+                var track = tracks[(int)index];
+                if (string.Equals(track.Label, _preferredWindowsCaptionName, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(track.Name, _preferredWindowsCaptionName, StringComparison.OrdinalIgnoreCase))
+                {
+                    externalIndex = index;
+                    break;
+                }
+            }
+        }
+
+        if (externalIndex is null)
+        {
+            foreach (var index in captions)
+            {
+                var track = tracks[(int)index];
+                if (externalNames.Contains(track.Label) || externalNames.Contains(track.Name))
+                {
+                    externalIndex = index;
+                    break;
+                }
+            }
+        }
+
+        uint? selected;
+        if (_windowsCaptionChoiceMade)
+        {
+            selected = _selectedWindowsCaptionIndex is int remembered && captions.Contains((uint)remembered)
+                ? (uint)remembered
+                : null;
+        }
+        else
+        {
+            // Embedded tracks arrive before an external sidecar resolves. Prefer the
+            // sidecar once it appears unless the user explicitly chose another track.
+            selected = externalIndex ?? (_selectedWindowsCaptionIndex is int remembered
+                && captions.Contains((uint)remembered) ? (uint)remembered : captions[0]);
+        }
+
+        _selectedWindowsCaptionIndex = selected.HasValue ? (int)selected.Value : null;
+
+        foreach (var index in captions)
+        {
+            var enabled = subtitlesEnabled && selected.HasValue && index == selected.Value;
+            tracks.SetPresentationMode(index, enabled
+                ? TimedMetadataTrackPresentationMode.PlatformPresented
+                : TimedMetadataTrackPresentationMode.Disabled);
+        }
+    }
+
+    private bool ShouldUseWindowsEngine(StorageFile? file, Uri? uri)
+    {
+        var engine = PlaybackEnginePreference;
+        if (!engine.Equals("Windows", StringComparison.OrdinalIgnoreCase)
+            && !engine.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (engine.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
+        {
+            // Automatic mode prefers Windows for local formats it handles natively
+            // and falls back to libVLC for streams and less reliable containers.
+            if (_windowsEngineFailedForCurrentSource || uri is not null)
+            {
+                return false;
+            }
+
+            return file is not null && file.FileType.ToLowerInvariant() is not (".mkv" or ".avi" or ".webm");
+        }
+
+        // An explicit Windows selection is honored even for streams; libVLC remains
+        // available as the automatic fallback if Windows cannot open the source.
+        return true;
+    }
+
+    private PlaybackEngineKind ResolvePlaybackEngine(StorageFile? file, Uri? uri, bool forceLibVLC = false)
+    {
+        if (forceLibVLC)
+        {
+            return PlaybackEngineKind.LibVLC;
+        }
+
+        return ShouldUseWindowsEngine(file, uri)
+            ? PlaybackEngineKind.Windows
+            : PlaybackEngineKind.LibVLC;
+    }
+
+
+    private static bool ShouldUseWindowsPlayback(StorageFile? file, Uri? uri)
+    {
+        if (uri is not null && !uri.IsFile)
+        {
+            var scheme = uri.Scheme?.ToLowerInvariant();
+            if (scheme is "http" or "https")
+            {
+                return true;
+            }
+        }
+
+        var ext = file is not null ? System.IO.Path.GetExtension(file.Path) : System.IO.Path.GetExtension(uri?.LocalPath ?? string.Empty);
+        if (string.IsNullOrWhiteSpace(ext)) return false;
+        ext = ext.ToLowerInvariant();
+        string[] windowsFriendly = [".mp4", ".m4v", ".mov", ".wmv", ".asf", ".avi", ".mkv", ".mp3", ".aac", ".m4a", ".wav", ".wma", ".flac"];
+        return windowsFriendly.Contains(ext);
+    }
+
+    private static string GetEngineSource(StorageFile? file, Uri? uri) =>
+        file is not null ? file.Path : uri?.AbsoluteUri ?? string.Empty;
+
+
+
+
+    private void ResetPlaybackEngineFallbacks()
+    {
+        _windowsEngineFailedForCurrentSource = false;
+    }
+
+    private void ClearWindowsPlayback()
+    {
+        if (_windowsMediaPlayer is not null)
+        {
+            try
+            {
+                _windowsMediaPlayer.Pause();
+                _windowsMediaPlayer.Source = null;
+            }
+            catch (Exception)
+            {
+                // The player may already have released the source.
+            }
+        }
+
+        if (_windowsPlaybackItem is not null)
+        {
+            _windowsPlaybackItem.TimedMetadataTracksChanged -= WindowsPlaybackItem_TimedMetadataTracksChanged;
+            _windowsPlaybackItem = null;
+        }
+
+        try
+        {
+            _windowsMediaSource?.Dispose();
+        }
+        catch (Exception)
+        {
+            // A partially opened source does not need explicit cleanup.
+        }
+        _windowsMediaSource = null;
+
+        foreach (var stream in _windowsSubtitleStreams)
+        {
+            try
+            {
+                stream.Dispose();
+            }
+            catch (Exception)
+            {
+                // A stream already released by the media source does not need cleanup.
+            }
+        }
+        _windowsSubtitleStreams.Clear();
+    }
+
+    private async Task AttachAdjacentSubtitlesAsync(StorageFile mediaFile)
+    {
+        if (!SettingsService.IsOn(SettingsService.SubtitlesLoadAutomatically, true))
+        {
+            return;
+        }
+
+        var folderPath = System.IO.Path.GetDirectoryName(mediaFile.Path);
+        if (string.IsNullOrWhiteSpace(folderPath))
+        {
+            return;
+        }
+
+        var stem = System.IO.Path.GetFileNameWithoutExtension(mediaFile.Name);
+        if (string.IsNullOrWhiteSpace(stem))
+        {
+            return;
+        }
+
+        var savedLinks = await MediaLibraryStore.FindAsync(mediaFile.Path);
+        if (savedLinks?.Subtitles?.Count > 0)
+        {
+            foreach (var link in savedLinks.Subtitles)
+            {
+                StorageFile? subtitle = null;
+                if (!string.IsNullOrWhiteSpace(link.AccessToken))
+                {
+                    try
+                    {
+                        subtitle = await StorageApplicationPermissions.FutureAccessList.GetFileAsync(link.AccessToken);
+                    }
+                    catch (Exception)
+                    {
+                        // The grant may have been removed; fall back to the saved path.
+                    }
+                }
+
+                subtitle ??= await TryGetFileFromPathAsync(link.Path);
+                if (subtitle is not null
+                    && !_subtitleFiles.Any(existing => string.Equals(existing.Path, subtitle.Path, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _subtitleFiles.Add(subtitle);
+                }
+            }
+        }
+
+        string[] subtitleExtensions = { ".srt", ".vtt", ".ass", ".ssa", ".sub" };
+        try
+        {
+            var folder = await StorageFolder.GetFolderFromPathAsync(folderPath);
+            var candidates = (await folder.GetFilesAsync())
+                .Where(candidate => subtitleExtensions.Contains(candidate.FileType, StringComparer.OrdinalIgnoreCase))
+                .Where(candidate => SubtitleMatchesMedia(candidate.Name, stem, IsExactSubtitleMatching()))
+                .OrderBy(candidate => SubtitleMatchesMedia(candidate.Name, stem, exactOnly: true) ? 0 : 1)
+                .ThenBy(candidate => candidate.Name, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var candidate in candidates)
+            {
+                if (!_subtitleFiles.Any(existing => string.Equals(existing.Path, candidate.Path, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _subtitleFiles.Add(candidate);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Folder access can be denied for files opened outside the library.
+        }
+    }
+
+    private static async Task<StorageFile?> TryGetFileFromPathAsync(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await StorageFile.GetFileFromPathAsync(path);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsExactSubtitleMatching()
+        => SettingsService.Get(SettingsService.SubtitlesFileNameMatching, "Title with extra characters")
+            .Equals("Exact", StringComparison.OrdinalIgnoreCase);
+
+    private static bool SubtitleMatchesMedia(string subtitleName, string mediaStem, bool exactOnly = false)
+    {
+        var subtitleStem = System.IO.Path.GetFileNameWithoutExtension(subtitleName);
+        if (string.Equals(subtitleStem, mediaStem, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (exactOnly)
+        {
+            return false;
+        }
+
+        return new[] { ".", " ", "_", "-" }.Any(separator =>
+            subtitleStem.StartsWith(mediaStem + separator, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private async Task StartWindowsPlaybackAsync(StorageFile? file, Uri? uri, TimeSpan? startAt)
+    {
+        if (_windowsMediaPlayer is null)
+        {
+            return;
+        }
+
+        _activeEngine = PlaybackEngineKind.Windows;
+        _resumePosition = startAt ?? _resumePosition;
+        ClearWindowsPlayback();
+        SetWindowsPlayerVisibility(_isAudioPlayback ? Visibility.Collapsed : Visibility.Visible);
+        SetPreviewPlayerVisibility(Visibility.Collapsed);
+
+        try
+        {
+            _windowsMediaSource = file is not null
+                ? MediaSource.CreateFromStorageFile(file)
+                : MediaSource.CreateFromUri(uri ?? throw new InvalidOperationException("A media source is required."));
+
+            foreach (var subtitle in _subtitleFiles)
+            {
+                try
+                {
+                    // A StorageFile stream keeps picker-granted access to external
+                    // subtitles; a raw file URI can fail to resolve in a packaged app.
+                    var stream = await subtitle.OpenReadAsync();
+                    _windowsSubtitleStreams.Add(stream);
+                    var source = TimedTextSource.CreateFromStream(stream);
+                    source.Resolved += (_, args) =>
+                    {
+                        if (args.Error is null && args.Tracks.Count > 0)
+                        {
+                            args.Tracks[0].Label = subtitle.Name;
+                        }
+                    };
+                    _windowsMediaSource.ExternalTimedTextSources.Add(source);
+                }
+                catch (Exception)
+                {
+                    // Ignore subtitle formats Windows cannot attach to the current source.
+                }
+            }
+
+            _windowsPlaybackItem = new MediaPlaybackItem(_windowsMediaSource);
+            _windowsPlaybackItem.TimedMetadataTracksChanged += WindowsPlaybackItem_TimedMetadataTracksChanged;
+            _windowsMediaPlayer.Source = _windowsPlaybackItem;
+            _windowsMediaPlayer.Volume = VolumeSlider.Value / 100.0;
+            _windowsMediaPlayer.IsMuted = _isMuted;
+            _windowsMediaPlayer.PlaybackSession.PlaybackRate = 1;
+            if (startAt is TimeSpan position)
+            {
+                try
+                {
+                    _windowsMediaPlayer.PlaybackSession.Position = position;
+                }
+                catch (Exception)
+                {
+                    // The MediaOpened handler applies the position once the source is ready.
+                }
+            }
+            _windowsMediaPlayer.Play();
+        }
+        catch (Exception exception)
+        {
+            ClearWindowsPlayback();
+            _activeEngine = PlaybackEngineKind.LibVLC;
+            AppLogger.Log("Warning", $"Windows playback failed, falling back to libVLC: {exception.Message}");
+            if (file is not null || uri is not null)
+            {
+                await RestartCurrentSourceAsync(forceLibVLC: true);
+                return;
+            }
+
+            _ = ShowActionDialogAsync("Unable to play media", exception.Message);
+        }
+
+        UpdateTransportAvailability();
+        UpdatePlaybackTimeline();
+        UpdatePlayButton();
+    }
+
+    private void PauseCurrentPlayback()
+    {
+        MarkCurrentSmartResume(false);
+        if (IsWindowsEngineActive)
+        {
+            _windowsMediaPlayer?.Pause();
+        }
+        else
+        {
+            _mediaPlayer?.Pause();
+        }
+    }
+
+    private void ResumeCurrentPlayback()
+    {
+        if (IsWindowsEngineActive)
+        {
+            _windowsMediaPlayer?.Play();
+        }
+        else
+        {
+            _mediaPlayer?.Play();
+        }
+    }
+
+    private void StopCurrentPlayback()
+    {
+        MarkCurrentSmartResume(false);
+        if (IsWindowsEngineActive)
+        {
+            if (_windowsMediaPlayer is not null)
+            {
+                _windowsMediaPlayer.Pause();
+                try
+                {
+                    _windowsMediaPlayer.PlaybackSession.Position = TimeSpan.Zero;
+                }
+                catch (Exception)
+                {
+                    // Some streaming sources do not support seeking to zero while stopped.
+                }
+            }
+        }
+        else
+        {
+            _mediaPlayer?.Stop();
+        }
+    }
+
+    private void SetPositionMs(long positionMs)
+    {
+        if (IsWindowsEngineActive)
+        {
+            if (_windowsMediaPlayer is not null)
+            {
+                try
+                {
+                    _windowsMediaPlayer.PlaybackSession.Position = TimeSpan.FromMilliseconds(positionMs);
+                }
+                catch (Exception)
+                {
+                    // Ignore seeks on sources that are not yet seekable.
+                }
+            }
+        }
+        else if (_mediaPlayer is not null)
+        {
+            _mediaPlayer.Time = positionMs;
+        }
+    }
+
+    private async Task RestartCurrentSourceAsync(bool forceLibVLC = false, bool preservePosition = true)
+    {
+        var position = preservePosition
+            ? TimeSpan.FromMilliseconds(CurrentPositionMs)
+            : TimeSpan.Zero;
+        var file = _currentFile;
+        var uri = _currentNetworkUri;
+        if (file is null && uri is null)
+        {
+            return;
+        }
+
+        var subtitles = _subtitleFiles.ToArray();
+        _subtitleFiles.Clear();
+        _subtitleFiles.AddRange(subtitles);
+        _resumePosition = position;
+
+        var engine = ResolvePlaybackEngine(file, uri, forceLibVLC);
+        if (engine == PlaybackEngineKind.Windows && EnsureWindowsMediaPlayer())
+        {
+            _mediaPlayer?.Pause();
+            await StartWindowsPlaybackAsync(file, uri, position);
+            return;
+        }
+
+        _activeEngine = PlaybackEngineKind.LibVLC;
+        ClearWindowsPlayback();
+        _mediaPlayer?.Stop();
+        SetPreviewPlayerVisibility(_isAudioPlayback ? Visibility.Collapsed : Visibility.Visible);
+        SetWindowsPlayerVisibility(Visibility.Collapsed);
+        EnsureLibVlcCoreInitialized();
+
+        if (_libVLC is not null && _mediaPlayer is not null)
+        {
+            var media = file is not null
+                ? new Media(_libVLC, file.Path, FromType.FromPath)
+                : new Media(_libVLC, uri!.AbsoluteUri, FromType.FromLocation);
+            StartPlayback(media);
+            if (position > TimeSpan.Zero)
+            {
+                _mediaPlayer.Time = (long)position.TotalMilliseconds;
+            }
+        }
+        else if (file is not null)
+        {
+            _pendingFile = file;
+        }
+        else
+        {
+            _pendingNetworkUri = uri;
+            _pendingNetworkTitle = NowPlayingTitle.Text;
+        }
+
+        UpdateTransportAvailability();
+        await Task.CompletedTask;
+    }
+
+    private void UpdateNavigationButtons()
+    {
+        PreviousButton.IsEnabled = _currentMediaIndex > 0 || (_currentMediaIndex == 0 && _repeatMode == 1);
+        NextButton.IsEnabled = _currentMediaIndex >= 0
+            && (_currentMediaIndex < _mediaItems.Count - 1 || _repeatMode == 1 || _shuffleEnabled);
+    }
+
+    private void UpdateTransportAvailability()
+    {
+        UpdateTransportVisualMode();
+        var hasSource = HasPlaybackSource;
+        PlayButton.IsEnabled = hasSource;
+        StopButton.IsEnabled = hasSource;
+        LibraryPlayPauseButton.IsEnabled = hasSource;
+        CompactPlayButton.IsEnabled = hasSource;
+        TimelineSlider.IsEnabled = hasSource;
+        FullScreenButton.IsEnabled = hasSource;
+        CompactFullScreenButton.IsEnabled = hasSource;
+        MiniPlayerButton.IsEnabled = hasSource;
+
+        // Keep the floating transport clear of the library grid when it is present.
+        LibraryView.Padding = hasSource
+            ? new Thickness(24, 8, 24, 128)
+            : new Thickness(24, 8, 24, 12);
+        if (!hasSource && !_isPictureInPicture && !_isFullScreen)
+        {
+            TransportBar.Visibility = Visibility.Collapsed;
+        }
+
+        UpdateNavigationButtons();
+    }
+
+    private static bool IsSupportedMediaFile(StorageFile file)
+    {
+        var extension = file.FileType.ToLowerInvariant();
+        return extension is ".mp4" or ".mkv" or ".avi" or ".mov" or ".wmv" or ".webm"
+            or ".mp3" or ".flac" or ".wav" or ".aac" or ".m4a" or ".ogg";
+    }
+
+    private async void OpenNetwork_Click(object sender, RoutedEventArgs e)
+    {
+        await OpenNetworkStreamAsync();
+    }
+
+    public async Task OpenNetworkStreamAsync()
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "Open Network Stream",
+            PrimaryButtonText = "Open",
+            CloseButtonText = "Cancel",
+            XamlRoot = XamlRoot
+        };
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(new TextBlock { Text = "Network URLs (one per line)", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        var urlBox = new TextBox
+        {
+            PlaceholderText = "https://www.example.com/stream.avi",
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            Height = 120
+        };
+        panel.Children.Add(urlBox);
+        var nameBox = new TextBox { Header = "Display name (optional)", PlaceholderText = "Network stream" };
+        panel.Children.Add(nameBox);
+        var playlistNameBox = new TextBox { Header = "Playlist name (optional)", PlaceholderText = "My stream playlist" };
+        panel.Children.Add(playlistNameBox);
+        dialog.Content = panel;
+        var result = await dialog.ShowAsync();
+        if (result != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(urlBox.Text))
+        {
+            return;
+        }
+
+        var lines = urlBox.Text.Split(new[] { '\r', '\n' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var uris = new List<Uri>();
+        foreach (var line in lines)
+        {
+            if (!Uri.TryCreate(line, UriKind.Absolute, out var parsed)
+                || parsed.Scheme is not ("http" or "https" or "rtsp"))
+            {
+                await ShowActionDialogAsync("Invalid URL", "Enter one or more complete HTTP, HTTPS, or RTSP URLs, one per line.");
+                return;
+            }
+            uris.Add(parsed);
+        }
+
+        _libraryData = await MediaLibraryStore.LoadAsync();
+        var titles = new List<string>();
+        foreach (var uri in uris)
+        {
+            var title = uris.Count == 1 && !string.IsNullOrWhiteSpace(nameBox.Text)
+                ? nameBox.Text.Trim()
+                : $"{uri.Host}{uri.AbsolutePath.TrimEnd('/')}";
+            titles.Add(title);
+            _libraryData.Streams.RemoveAll(stream => string.Equals(stream.Url, uri.AbsoluteUri, StringComparison.OrdinalIgnoreCase));
+            _libraryData.Streams.Add(new NetworkStreamRecord { Name = title, Url = uri.AbsoluteUri, Category = "Network" });
+        }
+        await MediaLibraryStore.SaveAsync(_libraryData);
+
+        var playlistName = playlistNameBox.Text.Trim();
+        if (uris.Count > 1 && string.IsNullOrWhiteSpace(playlistName))
+        {
+            playlistName = string.IsNullOrWhiteSpace(nameBox.Text) ? "Network stream playlist" : nameBox.Text.Trim();
+        }
+        if (!string.IsNullOrWhiteSpace(playlistName))
+        {
+            var playlists = PlaylistStore.Load();
+            playlists.RemoveAll(playlist => string.Equals(playlist.Name, playlistName, StringComparison.OrdinalIgnoreCase));
+            playlists.Add(new SavedPlaylist
+            {
+                Name = playlistName,
+                Tracks = uris.Select((uri, index) => new SavedPlaylistTrack { Name = titles[index], Path = uri.AbsoluteUri }).ToList()
+            });
+            PlaylistStore.Save(playlists);
+            App.MainWindow?.RefreshPlaylistNavigation();
+        }
+
+        PlayNetworkUri(uris[0], titles[0]);
+    }
+
+    public void PlayNetworkStream(Uri uri, string title) => PlayNetworkUri(uri, title);
+
+    private async void OpenDisc_Click(object sender, RoutedEventArgs e) => await OpenDiscAsync();
+
+    public async Task OpenDiscAsync()
+    {
+        var typeBox = new ComboBox { Header = "Disc type", Width = 240, SelectedIndex = 0 };
+        typeBox.Items.Add(new ComboBoxItem { Content = "DVD", Tag = "dvd" });
+        typeBox.Items.Add(new ComboBoxItem { Content = "Blu-ray", Tag = "bluray" });
+        var driveBox = new TextBox
+        {
+            Header = "Drive or disc folder",
+            PlaceholderText = "D:\\",
+            Text = "D:\\"
+        };
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(typeBox);
+        panel.Children.Add(driveBox);
+        var dialog = new ContentDialog
+        {
+            Title = "Open disc",
+            Content = panel,
+            PrimaryButtonText = "Open",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var drive = driveBox.Text.Trim().TrimEnd('\\', '/');
+        if (string.IsNullOrWhiteSpace(drive))
+        {
+            await ShowActionDialogAsync("Invalid disc location", "Enter the drive letter or disc folder to open.");
+            return;
+        }
+
+        var scheme = (typeBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "dvd";
+        var mrl = $"{scheme}:///{drive.Replace('\\', '/')}/";
+        if (!Uri.TryCreate(mrl, UriKind.Absolute, out var uri))
+        {
+            await ShowActionDialogAsync("Invalid disc location", "PLAY could not build a disc address from that location.");
+            return;
+        }
+
+        PlayNetworkUri(uri, $"{scheme.ToUpperInvariant()} ({drive})");
+    }
+
+    private async void OpenCaptureDevice_Click(object sender, RoutedEventArgs e) => await OpenCaptureDeviceAsync();
+
+    public async Task OpenCaptureDeviceAsync()
+    {
+        var deviceBox = new ComboBox { Header = "Device type", Width = 260, SelectedIndex = 0 };
+        deviceBox.Items.Add(new ComboBoxItem { Content = "Webcam / DirectShow", Tag = "dshow" });
+        deviceBox.Items.Add(new ComboBoxItem { Content = "TV / DVB", Tag = "dvb" });
+        var nameBox = new TextBox
+        {
+            Header = "Device name or MRL (optional)",
+            PlaceholderText = "Integrated Camera"
+        };
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(deviceBox);
+        panel.Children.Add(nameBox);
+        var dialog = new ContentDialog
+        {
+            Title = "Open capture device",
+            Content = panel,
+            PrimaryButtonText = "Open",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var entered = nameBox.Text.Trim();
+        var scheme = (deviceBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "dshow";
+        Uri? uri;
+        if (entered.Length > 0 && Uri.TryCreate(entered, UriKind.Absolute, out var supplied))
+        {
+            uri = supplied;
+        }
+        else if (!Uri.TryCreate($"{scheme}://", UriKind.Absolute, out uri))
+        {
+            await ShowActionDialogAsync("Invalid device", "PLAY could not open that capture device address.");
+            return;
+        }
+
+        PlayNetworkUri(uri!, string.IsNullOrWhiteSpace(entered) ? $"{scheme.ToUpperInvariant()} capture" : entered);
+    }
+
+    private async Task ShowActionDialogAsync(string title, string message)
+    {
+        if (!SettingsService.IsOn(SettingsService.GeneralShowDialogs, true))
+        {
+            AppLogger.Log("Warning", $"{title}: {message}");
+            return;
+        }
+
+        // WinUI cannot show two ContentDialogs at once. Playlist failures can
+        // arrive back-to-back, so ignore a second request while one is open.
+        if (System.Threading.Interlocked.CompareExchange(ref _actionDialogBusy, 1, 0) != 0)
+        {
+            AppLogger.Log("Warning", $"Suppressed duplicate dialog: {title}: {message}");
+            return;
+        }
+
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                Title = title,
+                Content = message,
+                PrimaryButtonText = "Continue",
+                CloseButtonText = "Cancel",
+                XamlRoot = XamlRoot
+            };
+            await dialog.ShowAsync();
+        }
+        finally
+        {
+            System.Threading.Interlocked.Exchange(ref _actionDialogBusy, 0);
+        }
+    }
+
+    private void VolumeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        // XAML sets the compact slider's value before the full transport exists.
+        if (_isSyncingVolume || VolumeSlider is null || CompactVolumeSlider is null)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(sender, VolumeSlider))
+        {
+            _isSyncingVolume = true;
+            VolumeSlider.Value = e.NewValue;
+            _isSyncingVolume = false;
+        }
+        if (!ReferenceEquals(sender, CompactVolumeSlider))
+        {
+            _isSyncingVolume = true;
+            CompactVolumeSlider.Value = e.NewValue;
+            _isSyncingVolume = false;
+        }
+
+        SettingsService.SetNumber(SettingsService.AudioLastVolume, e.NewValue);
+
+        ApplyVolumeToEngine(e.NewValue);
+        if (_isMuted && e.NewValue > 0)
+        {
+            _isMuted = false;
+            ApplyMuteState();
+            UpdateMuteButtons();
+        }
+    }
+
+    private void MediaContextFlyout_Opening(object sender, object e)
+    {
+        if (sender is not MenuFlyout flyout)
+        {
+            return;
+        }
+
+        var media = (flyout.Target as FrameworkElement)?.DataContext as MediaItem;
+        if (media is null)
+        {
+            return;
+        }
+
+        foreach (var item in flyout.Items.OfType<MenuFlyoutItem>())
+        {
+            item.Tag = media;
+            if (item.Text is "Mark as Watched" or "Mark as Unwatched")
+            {
+                item.Text = media.HasBeenPlayed ? "Mark as Unwatched" : "Mark as Watched";
+            }
+        }
+    }
+
+    private async void MediaContext_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem item)
+        {
+            return;
+        }
+
+        var media = item.Tag as MediaItem ?? item.DataContext as MediaItem;
+        if (media is null)
+        {
+            return;
+        }
+
+        switch (item.Text)
+        {
+            case "Play":
+                await PlayMediaItemAsync(media);
+                break;
+            case "Mark as Watched":
+                await SetMediaWatchedAsync(media, watched: true);
+                break;
+            case "Mark as Unwatched":
+                await SetMediaWatchedAsync(media, watched: false);
+                break;
+            case "Properties & Metadata":
+                MediaGrid.SelectedItem = media;
+                break;
+            case "Show in File Explorer":
+                if (!string.IsNullOrWhiteSpace(media.File?.Path))
+                {
+                    var folderPath = System.IO.Path.GetDirectoryName(media.File.Path);
+                    if (!string.IsNullOrWhiteSpace(folderPath))
+                    {
+                        await Windows.System.Launcher.LaunchFolderPathAsync(folderPath);
+                    }
+                }
+                break;
+            case "Add to Queue":
+                if (media.File is not null)
+                {
+                    await AddFilesAsync(new[] { media.File }, playFirst: false, replacePlaylist: false);
+                }
+                break;
+            default:
+                await ShowActionDialogAsync(item.Text, $"{item.Text} is available in the full PLAY player build.");
+                break;
+        }
+    }
+
+    private async Task SetMediaWatchedAsync(MediaItem item, bool watched)
+    {
+        if (item.File is null)
+        {
+            return;
+        }
+
+        await _positionSaveGate.WaitAsync();
+        try
+        {
+            var data = await MediaLibraryStore.LoadAsync();
+            var record = data.Media.FirstOrDefault(entry =>
+                string.Equals(entry.Path, item.File.Path, StringComparison.OrdinalIgnoreCase));
+            if (record is null)
+            {
+                record = new LibraryMediaRecord
+                {
+                    Path = item.File.Path,
+                    FileType = item.File.FileType,
+                    Title = item.Title
+                };
+                data.Media.Add(record);
+            }
+
+            record.HasBeenPlayed = watched;
+            record.LastPlayed = watched && SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
+                ? DateTimeOffset.Now
+                : null;
+            if (!watched)
+            {
+                record.PositionMs = 0;
+                record.SmartResume = false;
+            }
+
+            await MediaLibraryStore.SaveAsync(data);
+            _libraryData = data;
+            item.HasBeenPlayed = watched;
+            item.LastPlayed = record.LastPlayed;
+        }
+        finally
+        {
+            _positionSaveGate.Release();
+        }
+
+        RefreshMediaView();
+    }
+
+}

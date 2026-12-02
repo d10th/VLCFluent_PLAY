@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 390" width="390" height="390" role="img" aria-labelledby="title description">
+  <title id="title">PLAY</title>
+  <desc id="description">Interlocking signal-orange and warm-ivory shapes with a negative-space play symbol, on a transparent background.</desc>
+  <defs>
+    <linearGradient id="signalOrange" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#FF7A1A"/>
+      <stop offset="0.55" stop-color="#FF6500"/>
+      <stop offset="1" stop-color="#E85600"/>
+    </linearGradient>
+    <linearGradient id="curl" x1="1" y1="0.2" x2="0" y2="1">
+      <stop offset="0" stop-color="#7A2A08" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#FF6500" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#FF6500" stop-opacity="0"/>
+      <stop offset="1" stop-color="#B83A00" stop-opacity="0.85"/>
+    </linearGradient>
+    <clipPath id="orangeClip">
+      <path clip-rule="evenodd" d="M240,190 C225,192 217,205 217,225 L217,505 C217,535 235,552 262,553 C285,553 300,545 322,530 L322,437 L460,358 C470,352 478,340 480,311 L275,195 C262,189 250,188 240,190 Z M330,292 L458,358 L460,366 L315,442 L315,303 Q315,288 330,292 Z"/>
+    </clipPath>
+  </defs>
+
+  <g transform="translate(-200,-175)">
+    <path fill="url(#signalOrange)" fill-rule="evenodd" d="
+      M240,190 C225,192 217,205 217,225 L217,505 C217,535 235,552 262,553
+      C285,553 300,545 325,529 L325,440 L465,362 C472,356 478,340 480,311
+      L275,195 C262,189 250,188 240,190 Z
+      M330,292 L458,358 L460,366 L315,442 L315,303 Q315,288 330,292 Z"/>
+
+    <g clip-path="url(#orangeClip)">
+      <path fill="url(#fold)" d="M440,290 L480,310 C478,340 470,352 455,360 L430,372 C450,350 452,315 440,290 Z"/>
+      <path fill="url(#curl)" d="M235,520 C240,470 280,440 315,435 L315,535 C290,550 262,553 245,540 Z"/>
+    </g>
+
+    <path fill="#F5F0E8" d="M480,310 L545,345 Q570,360 570,385 Q568,405 545,418 L315,535 L315,435 L455,360 C470,352 478,335 480,310 Z"/>
+  </g>
+</svg>

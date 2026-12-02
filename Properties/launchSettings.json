@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "VLCFluent (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "VLCFluent (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

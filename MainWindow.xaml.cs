@@ -1,0 +1,932 @@
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Navigation;
+using System.Globalization;
+using System.Text.Json;
+using VLCFluent.Pages;
+using Windows.Foundation;
+using Windows.Globalization;
+using Windows.System;
+using Windows.Storage;
+using Windows.UI.ViewManagement;
+
+// To learn more about WinUI, the WinUI project structure,
+// and more about our project templates, see: http://aka.ms/winui-project-info.
+
+namespace VLCFluent;
+
+public sealed partial class MainWindow : Window
+{
+    private bool _wasMaximizedBeforePlaybackFullScreen;
+    private bool _isPlaybackFullScreen;
+    private bool _isImmersivePlayback;
+    private UIElement? _immersiveTitleBar;
+    private readonly List<NavigationViewItem> _playlistNavigationItems = new();
+    private readonly List<KeyboardAccelerator> _customAccelerators = new();
+    private readonly UISettings _uiSettings = new();
+    private string? _lastPlaybackTitle;
+    private bool _shutdownStateSaveStarted;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _accentTransitionTimer;
+    private Windows.UI.Color _accentTransitionStart;
+    private Windows.UI.Color _accentTransitionTarget;
+    private long _accentTransitionStarted;
+    private string _activeAccentSetting = App.DefaultAccent;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        _uiSettings.ColorValuesChanged += UiSettings_ColorValuesChanged;
+        AddKeyboardShortcuts();
+        RefreshPlaylistNavigation();
+        ApplyInterfaceLanguage();
+        Closed += MainWindow_Closed;
+
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+        AppWindow.SetIcon("Assets/AppIcon.ico");
+        var values = ApplicationData.Current.LocalSettings.Values;
+        var completed = values["OnboardingCompleted"] is bool isCompleted && isCompleted;
+        if (completed)
+        {
+            var theme = values["Appearance.Theme"] as string ?? "Dark";
+            var accent = App.NormalizeAccent(values["Appearance.Accent"] as string);
+            values["Appearance.Accent"] = accent;
+            ApplyAppearance(theme, accent);
+            ApplyCustomSkin();
+            ApplyWindowPreferences();
+            RestoreWindowPlacement();
+            NavFrame.Navigate(typeof(HomePage));
+        }
+        else
+        {
+            NavView.IsPaneVisible = false;
+            NavFrame.Navigate(typeof(OnboardingPage));
+        }
+    }
+
+    private void AddShortcut(VirtualKey key, VirtualKeyModifiers modifiers,
+        TypedEventHandler<KeyboardAccelerator, KeyboardAcceleratorInvokedEventArgs> handler)
+    {
+        var accelerator = new KeyboardAccelerator
+        {
+            Key = key,
+            Modifiers = modifiers
+        };
+        accelerator.Invoked += handler;
+        WindowRoot.KeyboardAccelerators.Add(accelerator);
+        _customAccelerators.Add(accelerator);
+    }
+
+    private void AddKeyboardShortcuts()
+    {
+        foreach (var definition in ShortcutService.Load())
+        {
+            var id = definition.Id;
+            var key = definition.Key;
+            AddShortcut(definition.Key, definition.Modifiers, (_, args) => InvokeShortcut(id, key, args));
+        }
+    }
+
+    public void ReloadShortcuts()
+    {
+        foreach (var accelerator in _customAccelerators)
+        {
+            WindowRoot.KeyboardAccelerators.Remove(accelerator);
+        }
+        _customAccelerators.Clear();
+        AddKeyboardShortcuts();
+    }
+
+    private void InvokeShortcut(string id, VirtualKey key, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!ShortcutsAllowed())
+        {
+            return;
+        }
+
+        if (id == "exit-fullscreen")
+        {
+            ExitPlaybackFullScreen_Invoked(null, args);
+            return;
+        }
+
+        if (NavFrame.Content is not HomePage homePage)
+        {
+            return;
+        }
+
+        switch (id)
+        {
+            case "fullscreen":
+                homePage.ToggleFullscreenFromShortcut();
+                break;
+            case "toggle-controls":
+                homePage.ToggleControlsFromShortcut();
+                break;
+            case "play-pause":
+                homePage.TogglePlaybackFromShortcut();
+                break;
+            case "stop":
+                homePage.StopPlaybackFromShortcut();
+                break;
+            case "next":
+                homePage.NextTrackFromShortcut();
+                break;
+            case "previous":
+                homePage.PreviousTrackFromShortcut();
+                break;
+            case "skip-very-short-left":
+            case "skip-very-short-right":
+            case "skip-short-left":
+            case "skip-short-right":
+            case "skip-medium-left":
+            case "skip-medium-right":
+            case "skip-long-left":
+            case "skip-long-right":
+                var amountKey = id switch
+                {
+                    "skip-very-short-left" or "skip-very-short-right" => SettingsService.ControlsVeryShortSkip,
+                    "skip-short-left" or "skip-short-right" => SettingsService.ControlsShortSkip,
+                    "skip-medium-left" or "skip-medium-right" => SettingsService.ControlsMediumSkip,
+                    _ => SettingsService.ControlsLongSkip
+                };
+                var amount = SettingsService.GetSkipMilliseconds(amountKey, 10_000);
+                homePage.SkipByMilliseconds(key == VirtualKey.Right ? amount : -amount);
+                break;
+            case "volume-up":
+                homePage.ChangeVolumeByStep(1);
+                break;
+            case "volume-down":
+                homePage.ChangeVolumeByStep(-1);
+                break;
+            case "snapshot":
+                homePage.TakeSnapshotFromShortcut();
+                break;
+            default:
+                return;
+        }
+        args.Handled = true;
+    }
+
+    private static bool ShortcutsAllowed()
+        => FocusManager.GetFocusedElement() is not (TextBox or AutoSuggestBox or Button
+            or HyperlinkButton or ComboBox or ToggleSwitch or ListViewItem or GridViewItem
+            or NavigationViewItem);
+
+    private void TitleBar_PaneToggleRequested(TitleBar sender, object args)
+    {
+        NavView.IsPaneOpen = !NavView.IsPaneOpen;
+    }
+
+    private void TitleBar_BackRequested(TitleBar sender, object args)
+    {
+        NavFrame.GoBack();
+    }
+
+    private void ExitPlaybackFullScreen_Invoked(
+        KeyboardAccelerator? sender,
+        KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = NavFrame.Content is HomePage homePage && homePage.TryExitPlaybackChrome();
+    }
+
+    public void NavigateToPage(Type pageType) => NavFrame.Navigate(pageType);
+
+    public void SetPlaybackTitle(string? title)
+    {
+        _lastPlaybackTitle = title;
+        var showFileName = SettingsService.IsOn(SettingsService.InterfaceShowFileName, true);
+        var displayTitle = !showFileName || string.IsNullOrWhiteSpace(title) ? "PLAY" : title;
+        Title = displayTitle;
+        AppTitleBar.Title = displayTitle;
+    }
+
+    private static NavigationViewItem? FindNavigationItem(NavigationViewItem parent, string tag)
+    {
+        if (string.Equals(parent.Tag as string, tag, StringComparison.Ordinal))
+        {
+            return parent;
+        }
+        foreach (var child in parent.MenuItems.OfType<NavigationViewItem>())
+        {
+            var match = FindNavigationItem(child, tag);
+            if (match is not null)
+            {
+                return match;
+            }
+        }
+        return null;
+    }
+
+    private async void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (args.IsSettingsSelected)
+        {
+            NavFrame.Navigate(typeof(SettingsPage));
+        }
+        else if (args.SelectedItem is NavigationViewItem item)
+        {
+            switch (item.Tag as string)
+            {
+                case "home":
+                    await NavigateHomeCategoryAsync("Home", "Folders");
+                    break;
+                case "videos":
+                    await NavigateHomeCategoryAsync("Videos", "Video folders");
+                    break;
+                case "videos-add":
+                    var videosPage = await EnsureHomePageAsync();
+                    videosPage.SetLibraryCategory("Videos", "Video folders");
+                    await videosPage.OpenFolderAsync();
+                    break;
+                case "videos-shows":
+                    await NavigateHomeCategoryAsync("Videos", "Shows");
+                    break;
+                case "videos-films":
+                    await NavigateHomeCategoryAsync("Videos", "Films");
+                    break;
+                case "videos-anime":
+                    await NavigateHomeCategoryAsync("Videos", "Anime");
+                    break;
+                case "music":
+                    await NavigateHomeCategoryAsync("Music", "Music folders");
+                    break;
+                case "music-add":
+                    var musicPage = await EnsureHomePageAsync();
+                    musicPage.SetLibraryCategory("Music", "All music");
+                    await musicPage.OpenFilesAsync();
+                    break;
+                case "music-songs":
+                    await NavigateHomeCategoryAsync("Music", "Songs");
+                    break;
+                case "music-albums":
+                    await NavigateHomeCategoryAsync("Music", "Albums");
+                    break;
+                case "music-artists":
+                    await NavigateHomeCategoryAsync("Music", "Artists");
+                    break;
+                case "music-genres":
+                    await NavigateHomeCategoryAsync("Music", "Genres");
+                    break;
+                case "network":
+                    NavFrame.Navigate(typeof(NetworkPage), "Network");
+                    break;
+                case "network-add":
+                    var networkPage = await NavigateNetworkPageAsync("Network");
+                    await networkPage.OpenAddStreamDialogAsync();
+                    break;
+                case "network-podcasts":
+                    NavFrame.Navigate(typeof(NetworkPage), "Podcasts");
+                    break;
+                case "network-radio":
+                    NavFrame.Navigate(typeof(NetworkPage), "Radio");
+                    break;
+                case "playlists":
+                    NavFrame.Navigate(typeof(PlaylistPage));
+                    break;
+                case "playlist-create":
+                    await CreatePlaylistAsync();
+                    break;
+                case "recent":
+                    await NavigateHomeCategoryAsync("Home", "Recently watched");
+                    break;
+                case "add-media":
+                    var addPage = await EnsureHomePageAsync();
+                    addPage.SetLibraryCategory("Videos", "All videos");
+                    await addPage.OpenFilesAsync();
+                    break;
+                case "disc-add":
+                    await (await EnsureHomePageAsync()).OpenDiscAsync();
+                    break;
+                case "capture-add":
+                    await (await EnsureHomePageAsync()).OpenCaptureDeviceAsync();
+                    break;
+                case "shortcuts":
+                    NavFrame.Navigate(typeof(KeyboardShortcutsPage));
+                    break;
+                case "about":
+                    NavFrame.Navigate(typeof(AboutPage));
+                    break;
+                case "settings":
+                    NavFrame.Navigate(typeof(SettingsPage));
+                    break;
+                default:
+                    if (item.Tag is string tag && tag.StartsWith("playlist:", StringComparison.Ordinal))
+                    {
+                        OpenPlaylist(tag["playlist:".Length..]);
+                    }
+                    break;
+            }
+        }
+    }
+
+    private async Task NavigateHomeCategoryAsync(string section, string category)
+    {
+        var page = await EnsureHomePageAsync();
+        page.SetLibraryCategory(section, category);
+    }
+
+    private async Task<HomePage> EnsureHomePageAsync()
+    {
+        if (NavFrame.Content is not HomePage)
+        {
+            NavFrame.Navigate(typeof(HomePage));
+        }
+
+        var page = (HomePage)NavFrame.Content;
+        if (page.IsLoaded)
+        {
+            return page;
+        }
+
+        var completion = new TaskCompletionSource<HomePage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RoutedEventHandler? loadedHandler = null;
+        loadedHandler = (_, _) =>
+        {
+            page.Loaded -= loadedHandler;
+            completion.TrySetResult(page);
+        };
+        page.Loaded += loadedHandler;
+        if (page.IsLoaded)
+        {
+            page.Loaded -= loadedHandler;
+            completion.TrySetResult(page);
+        }
+
+        return await completion.Task;
+    }
+
+    private async Task<NetworkPage> NavigateNetworkPageAsync(string category)
+    {
+        NavFrame.Navigate(typeof(NetworkPage), category);
+        var page = (NetworkPage)NavFrame.Content;
+        if (page.IsLoaded)
+        {
+            return page;
+        }
+
+        var completion = new TaskCompletionSource<NetworkPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RoutedEventHandler? loadedHandler = null;
+        loadedHandler = (_, _) =>
+        {
+            page.Loaded -= loadedHandler;
+            completion.TrySetResult(page);
+        };
+        page.Loaded += loadedHandler;
+        if (page.IsLoaded)
+        {
+            page.Loaded -= loadedHandler;
+            completion.TrySetResult(page);
+        }
+
+        return await completion.Task;
+    }
+
+    public async Task CreatePlaylistAsync()
+    {
+        var nameBox = new TextBox { PlaceholderText = "Playlist name" };
+        var dialog = new ContentDialog
+        {
+            Title = "Create playlist",
+            Content = nameBox,
+            PrimaryButtonText = "Create",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = WindowRoot.XamlRoot
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var name = nameBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        var playlists = PlaylistStore.Load();
+        if (playlists.Any(playlist => string.Equals(playlist.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            var duplicateDialog = new ContentDialog
+            {
+                Title = "Playlist already exists",
+                Content = $"A playlist named ‘{name}’ already exists.",
+                CloseButtonText = "OK",
+                XamlRoot = WindowRoot.XamlRoot
+            };
+            await duplicateDialog.ShowAsync();
+            return;
+        }
+
+        playlists.Add(new SavedPlaylist { Name = name });
+        PlaylistStore.Save(playlists);
+        RefreshPlaylistNavigation();
+        OpenPlaylist(name);
+    }
+
+    public void RefreshPlaylistNavigation()
+    {
+        foreach (var oldItem in _playlistNavigationItems)
+        {
+            PlaylistNavItem.MenuItems.Remove(oldItem);
+        }
+        _playlistNavigationItems.Clear();
+
+        foreach (var playlist in PlaylistStore.Load())
+        {
+            var item = new NavigationViewItem
+            {
+                Content = playlist.Name,
+                Tag = $"playlist:{playlist.Name}"
+            };
+            item.Icon = new FontIcon { Glyph = "\uE90B" };
+            PlaylistNavItem.MenuItems.Add(item);
+            _playlistNavigationItems.Add(item);
+        }
+    }
+
+    public void OpenPlaylist(string name)
+    {
+        NavFrame.Navigate(typeof(PlaylistPage), name);
+    }
+
+    public async Task PlayFileAsync(StorageFile file)
+    {
+        var page = await EnsureHomePageAsync();
+        await page.PlayFileAsync(file);
+    }
+
+    public async Task PlayNetworkStreamAsync(Uri uri, string title)
+    {
+        var page = await EnsureHomePageAsync();
+        page.PlayNetworkStream(uri, title);
+    }
+
+    public void CompleteOnboarding(string theme, string accent)
+    {
+        ApplyAppearance(theme, accent);
+        ApplyCustomSkin();
+        ApplyWindowPreferences();
+        RestoreWindowPlacement();
+        NavView.IsPaneVisible = true;
+        NavView.IsPaneOpen = true;
+        NavFrame.Navigate(typeof(HomePage));
+    }
+
+    public void RestartOnboarding()
+    {
+        ApplicationData.Current.LocalSettings.Values["OnboardingCompleted"] = false;
+        NavView.IsPaneVisible = false;
+        NavFrame.Navigate(typeof(OnboardingPage));
+    }
+
+    private void ApplyAppearance(string theme, string accent)
+    {
+        PreviewTheme(theme);
+        PreviewAccent(accent);
+    }
+
+    private void ApplyInterfaceLanguage()
+    {
+        try
+        {
+            ApplicationLanguages.PrimaryLanguageOverride = SettingsService.Get(SettingsService.AppearanceLanguage, "English") switch
+            {
+                "Deutsch" => "de-DE",
+                "Français" => "fr-FR",
+                _ => string.Empty
+            };
+        }
+        catch (Exception)
+        {
+            // Language overrides require a restart on some Windows editions.
+        }
+    }
+
+    private void ApplyWindowPreferences()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.IsAlwaysOnTop = SettingsService.IsOn(SettingsService.InterfaceAlwaysOnTop);
+            presenter.SetBorderAndTitleBar(
+                SettingsService.IsOn(SettingsService.InterfaceShowDecorations, true),
+                true);
+            if (SettingsService.IsOn(SettingsService.InterfaceStartMinimized))
+            {
+                presenter.Minimize();
+            }
+        }
+
+        ApplyVideoPictureSettings();
+        ApplyEqualizer();
+    }
+
+    private void RestoreWindowPlacement()
+    {
+        if (!SettingsService.IsOn(SettingsService.InterfaceRememberWindow, true))
+        {
+            return;
+        }
+
+        var x = SettingsService.GetNumber("Window.PositionX", double.NaN);
+        var y = SettingsService.GetNumber("Window.PositionY", double.NaN);
+        var width = SettingsService.GetNumber("Window.Width", double.NaN);
+        var height = SettingsService.GetNumber("Window.Height", double.NaN);
+        if (double.IsFinite(x) && double.IsFinite(y))
+        {
+            AppWindow.Move(new Windows.Graphics.PointInt32((int)x, (int)y));
+        }
+        if (double.IsFinite(width) && double.IsFinite(height) && width >= 640 && height >= 480)
+        {
+            AppWindow.Resize(new Windows.Graphics.SizeInt32((int)width, (int)height));
+        }
+    }
+
+    private void MainWindow_Closed(object sender, WindowEventArgs args)
+    {
+        if (!_shutdownStateSaveStarted && NavFrame.Content is HomePage homePage && homePage.IsPlayingFile)
+        {
+            _shutdownStateSaveStarted = true;
+            args.Handled = true;
+            _ = SaveShutdownStateAsync(homePage);
+            return;
+        }
+
+        _uiSettings.ColorValuesChanged -= UiSettings_ColorValuesChanged;
+        _accentTransitionTimer?.Stop();
+        PersistWindowPlacement();
+    }
+
+    private async Task SaveShutdownStateAsync(HomePage homePage)
+    {
+        try
+        {
+            await homePage.SavePlaybackStateForShutdownAsync();
+        }
+        catch (Exception)
+        {
+            // Closing must still finish even if position storage is unavailable.
+        }
+
+        PersistWindowPlacement();
+        Close();
+    }
+
+    private void PersistWindowPlacement()
+    {
+        if (!SettingsService.IsOn(SettingsService.InterfaceRememberWindow, true))
+        {
+            return;
+        }
+
+        SettingsService.SetNumber("Window.PositionX", AppWindow.Position.X);
+        SettingsService.SetNumber("Window.PositionY", AppWindow.Position.Y);
+        SettingsService.SetNumber("Window.Width", AppWindow.Size.Width);
+        SettingsService.SetNumber("Window.Height", AppWindow.Size.Height);
+    }
+
+    public void ApplySettingChanged(string key, string value)
+    {
+        switch (key)
+        {
+            case SettingsService.AppearanceTheme:
+                PreviewTheme(value);
+                break;
+            case SettingsService.AppearanceAccent:
+                PreviewAccent(value);
+                break;
+            case SettingsService.AppearanceLanguage:
+                ApplyInterfaceLanguage();
+                break;
+            case SettingsService.InterfaceAlwaysOnTop:
+                if (AppWindow.Presenter is OverlappedPresenter presenter)
+                {
+                    presenter.IsAlwaysOnTop = SettingsService.IsOn(key);
+                }
+                break;
+            case SettingsService.InterfaceShowDecorations:
+                if (AppWindow.Presenter is OverlappedPresenter decorated)
+                {
+                    decorated.SetBorderAndTitleBar(SettingsService.IsOn(key, true), true);
+                }
+                break;
+            case SettingsService.InterfaceShowFileName:
+                SetPlaybackTitle(_lastPlaybackTitle);
+                break;
+            case SettingsService.InterfaceSkinEnabled:
+            case SettingsService.InterfaceSkinPath:
+                ApplyCustomSkin();
+                break;
+            case SettingsService.GeneralDeveloperMode:
+                AppLogger.Log("Info", SettingsService.IsOn(key)
+                    ? "Developer mode enabled."
+                    : "Developer mode disabled.");
+                break;
+        }
+
+        if (key is SettingsService.VideoHue or SettingsService.VideoBrightness or SettingsService.VideoContrast
+            or SettingsService.VideoSaturation or SettingsService.VideoGamma)
+        {
+            ApplyVideoPictureSettings();
+        }
+        if (key is SettingsService.AudioEqualizer or SettingsService.AudioEqualizerPreset or SettingsService.AudioEqualizerBands)
+        {
+            ApplyEqualizer();
+        }
+
+        _ = (NavFrame.Content as HomePage)?.ApplySettingsAsync(key, value);
+    }
+
+    public void ApplyVideoPictureSettings()
+        => (NavFrame.Content as HomePage)?.ApplyVideoPictureSettings();
+
+    public void ApplyEqualizer()
+        => (NavFrame.Content as HomePage)?.ApplyEqualizer();
+
+    public async Task ClearPlaybackHistoryAsync()
+    {
+        if (NavFrame.Content is HomePage homePage)
+        {
+            await homePage.ClearHistoryAsync();
+        }
+        else
+        {
+            await MediaLibraryStore.ClearHistoryAsync();
+        }
+    }
+
+    /// <summary>
+    /// Applies the optional JSON skin chosen in Interface settings. A skin can
+    /// provide "accent" and "theme"; anything else is ignored.
+    /// </summary>
+    public void ApplyCustomSkin()
+    {
+        if (!SettingsService.IsOn(SettingsService.InterfaceSkinEnabled))
+        {
+            return;
+        }
+
+        var path = SettingsService.Get(SettingsService.InterfaceSkinPath);
+        if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
+        {
+            return;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(System.IO.File.ReadAllText(path));
+            var root = document.RootElement;
+            if (root.TryGetProperty("accent", out var accentValue)
+                && accentValue.ValueKind == JsonValueKind.String)
+            {
+                var accent = App.NormalizeAccent(accentValue.GetString());
+                SettingsService.Set(SettingsService.AppearanceAccent, accent);
+                PreviewAccent(accent);
+            }
+            if (root.TryGetProperty("theme", out var themeValue)
+                && themeValue.ValueKind == JsonValueKind.String)
+            {
+                var theme = themeValue.GetString() ?? "Dark";
+                SettingsService.Set(SettingsService.AppearanceTheme, theme);
+                PreviewTheme(theme);
+            }
+            AppLogger.Log("Info", $"Applied custom skin from {path}.");
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Custom skin could not be read: {exception.Message}");
+        }
+    }
+
+    public void PreviewTheme(string theme)
+    {
+        WindowRoot.RequestedTheme = theme switch
+        {
+            "Light" => ElementTheme.Light,
+            "Dark" => ElementTheme.Dark,
+            _ => ElementTheme.Default
+        };
+    }
+
+    public void PreviewAccent(string accent)
+    {
+        _activeAccentSetting = accent;
+        var color = string.Equals(accent, "System", StringComparison.OrdinalIgnoreCase)
+            ? _uiSettings.GetColorValue(UIColorType.Accent)
+            : ParseAccent(accent);
+        _accentTransitionStart = GetCurrentAccentColor();
+        _accentTransitionTarget = color;
+        _accentTransitionStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+        _accentTransitionTimer ??= NavFrame.DispatcherQueue.CreateTimer();
+        _accentTransitionTimer.Interval = TimeSpan.FromMilliseconds(16);
+        _accentTransitionTimer.Tick -= AccentTransitionTimer_Tick;
+        _accentTransitionTimer.Tick += AccentTransitionTimer_Tick;
+        _accentTransitionTimer.Stop();
+        _accentTransitionTimer.Start();
+        if (NavFrame.Content is HomePage homePage)
+        {
+            homePage.RefreshBrandBrushes();
+        }
+    }
+
+    private Windows.UI.Color GetCurrentAccentColor()
+    {
+        if (Application.Current.Resources.TryGetValue("BrandAccentBrush", out var value)
+            && value is SolidColorBrush brush)
+        {
+            return brush.Color;
+        }
+
+        return _uiSettings.GetColorValue(UIColorType.Accent);
+    }
+
+    private void AccentTransitionTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        const double durationSeconds = 0.18;
+        var elapsedSeconds = (System.Diagnostics.Stopwatch.GetTimestamp() - _accentTransitionStarted)
+            / (double)System.Diagnostics.Stopwatch.Frequency;
+        var progress = Math.Clamp(elapsedSeconds / durationSeconds, 0, 1);
+        var easedProgress = progress * progress * (3 - 2 * progress);
+        ApplyAccentColor(InterpolateColor(_accentTransitionStart, _accentTransitionTarget, easedProgress));
+
+        if (progress >= 1)
+        {
+            sender.Stop();
+            if (NavFrame.Content is HomePage homePage)
+            {
+                homePage.RefreshBrandBrushes();
+            }
+        }
+    }
+
+    private static Windows.UI.Color InterpolateColor(
+        Windows.UI.Color start,
+        Windows.UI.Color end,
+        double progress) =>
+        Windows.UI.Color.FromArgb(
+            255,
+            InterpolateChannel(start.R, end.R, progress),
+            InterpolateChannel(start.G, end.G, progress),
+            InterpolateChannel(start.B, end.B, progress));
+
+    private static byte InterpolateChannel(byte start, byte end, double progress) =>
+        (byte)Math.Round(start + (end - start) * progress);
+
+    private static void ApplyAccentColor(Windows.UI.Color color)
+    {
+        if (Application.Current.Resources.TryGetValue("BrandAccentBrush", out var value)
+            && value is SolidColorBrush brush)
+        {
+            brush.Color = color;
+        }
+        else
+        {
+            Application.Current.Resources["BrandAccentBrush"] = new SolidColorBrush(color);
+        }
+
+        App.UpdateAccentAcrylicBrushes(color);
+    }
+
+    private void UiSettings_ColorValuesChanged(UISettings sender, object args)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (string.Equals(_activeAccentSetting, "System", StringComparison.OrdinalIgnoreCase))
+            {
+                PreviewAccent("System");
+            }
+        });
+    }
+
+    public async Task ApplyHomeSubtitleRendererAsync(string renderer)
+    {
+        if (NavFrame.Content is HomePage homePage)
+        {
+            await homePage.ApplySubtitleRendererAsync(renderer);
+        }
+    }
+
+    public async Task ApplyHomePlaybackEngineAsync(string engine)
+    {
+        if (NavFrame.Content is HomePage homePage)
+        {
+            await homePage.ApplyPlaybackEngineAsync(engine);
+        }
+    }
+
+    public static Windows.UI.Color GetSystemAccentColor()
+    {
+        return new UISettings().GetColorValue(UIColorType.Accent);
+    }
+
+    private static Windows.UI.Color ParseAccent(string value)
+    {
+        var hex = value.TrimStart('#');
+        return Windows.UI.Color.FromArgb(
+            255,
+            byte.Parse(hex[..2], NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            byte.Parse(hex[2..4], NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            byte.Parse(hex[4..6], NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+    }
+
+    private void OptInDefaultPresenter()
+    {
+        if (AppWindow.Presenter is not OverlappedPresenter presenter)
+        {
+            return;
+        }
+
+        presenter.IsAlwaysOnTop = presenter.IsAlwaysOnTop;
+        presenter.IsResizable = presenter.IsResizable;
+        presenter.IsMinimizable = presenter.IsMinimizable;
+        presenter.IsMaximizable = presenter.IsMaximizable;
+        presenter.SetBorderAndTitleBar(presenter.HasBorder, presenter.HasTitleBar);
+    }
+
+    private bool IsOnboardingComplete()
+        => ApplicationData.Current.LocalSettings.Values["OnboardingCompleted"] is bool completed && completed;
+
+    private void ApplyPlaybackChrome()
+    {
+        var hideChrome = _isPlaybackFullScreen || _isImmersivePlayback;
+        AppTitleBar.Visibility = hideChrome ? Visibility.Collapsed : Visibility.Visible;
+        WindowRoot.RowDefinitions[0].Height = hideChrome ? new GridLength(0) : new GridLength(48);
+        NavView.IsPaneVisible = !hideChrome && IsOnboardingComplete();
+
+        if (hideChrome)
+        {
+            NavView.IsPaneOpen = false;
+            if (_isImmersivePlayback && !_isPlaybackFullScreen && _immersiveTitleBar is not null)
+            {
+                SetTitleBar(_immersiveTitleBar);
+            }
+
+            return;
+        }
+
+        SetTitleBar(AppTitleBar);
+    }
+
+    public void SetImmersivePlayback(bool immersive, UIElement? titleBar = null)
+    {
+        _isImmersivePlayback = immersive;
+        if (immersive && titleBar is not null)
+        {
+            _immersiveTitleBar = titleBar;
+        }
+        else if (!immersive)
+        {
+            _immersiveTitleBar = null;
+        }
+
+        ApplyPlaybackChrome();
+    }
+
+    public void SetPlaybackFullScreen(bool isFullScreen)
+    {
+        _isPlaybackFullScreen = isFullScreen;
+        if (isFullScreen)
+        {
+            _wasMaximizedBeforePlaybackFullScreen =
+                AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
+
+            if (SettingsService.Get(SettingsService.InterfaceOpenFullscreenOn, "Current screen")
+                .Equals("Primary screen", StringComparison.OrdinalIgnoreCase))
+            {
+                var workArea = DisplayArea.Primary.WorkArea;
+                AppWindow.Move(new Windows.Graphics.PointInt32(workArea.X, workArea.Y));
+                AppWindow.Resize(new Windows.Graphics.SizeInt32(workArea.Width, workArea.Height));
+            }
+
+            OptInDefaultPresenter();
+            AppWindow.TitleBar.ExtendsContentIntoTitleBar = true;
+            AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+            WindowRoot.Focus(FocusState.Programmatic);
+        }
+        else
+        {
+            AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
+            var presenter = (OverlappedPresenter)AppWindow.Presenter;
+            presenter.SetBorderAndTitleBar(true, true);
+            if (_wasMaximizedBeforePlaybackFullScreen)
+            {
+                presenter.Maximize();
+            }
+            else
+            {
+                presenter.Restore();
+            }
+
+            AppWindow.TitleBar.ExtendsContentIntoTitleBar = true;
+        }
+
+        ApplyPlaybackChrome();
+    }
+}
