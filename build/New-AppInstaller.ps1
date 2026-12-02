@@ -3,15 +3,25 @@
     Generates the App Installer (.appinstaller) file used for PLAY auto-updates.
 
 .DESCRIPTION
-    Produces an App Installer file that points at the arch-specific MSIX packages for
-    a release. Users install PLAY by opening this file once; after that Windows checks
-    for newer versions on launch and in the background.
+    Produces an App Installer file that points at a signed MSIX bundle (recommended)
+    or a single MSIX package. Users install PLAY by opening this file once; after that
+    Windows checks for newer versions on launch and in the background.
+
+    The App Installer schema allows exactly one MainBundle or MainPackage element, so
+    multi-architecture releases must be delivered as a bundle.
 
     The generated file must be hosted at a stable URL (the default points at the
     "latest" GitHub release asset) and its Version must increase with every release.
 
 .PARAMETER Version
-    Four-part package version, e.g. 1.0.0.0. Must match the built MSIX.
+    Four-part package version, e.g. 1.0.0.0. Must match the built package.
+
+.PARAMETER BundleFile
+    File name of the .msixbundle to install. When set, a single <MainBundle> element
+    is generated.
+
+.PARAMETER Architectures
+    When -BundleFile is not used, the single architecture of the .msix to install.
 
 .PARAMETER OutputPath
     Where to write the .appinstaller file. Defaults to BundleArtifacts\PLAY.appinstaller.
@@ -20,12 +30,8 @@
     HTTPS folder that hosts the release assets. Defaults to the GitHub "latest
     release" download URL for this repository.
 
-.PARAMETER FileNames
-    Optional map of architecture -> MSIX file name. Defaults to
-    VLCFluent_<Version>_<arch>.msix for each architecture.
-
 .EXAMPLE
-    .\New-AppInstaller.ps1 -Version 1.0.0.0
+    .\New-AppInstaller.ps1 -Version 1.0.0.0 -BundleFile VLCFluent_1.0.0.0_x64_arm64.msixbundle
 #>
 [CmdletBinding()]
 param(
@@ -43,7 +49,9 @@ param(
 
     [string]$Publisher = 'CN=AppPublisher',
 
-    [string[]]$Architectures = @('x64', 'arm64'),
+    [string]$BundleFile,
+
+    [string[]]$Architectures = @('x64'),
 
     [hashtable]$FileNames,
 
@@ -70,27 +78,39 @@ if ((Test-Path $OutputPath) -and -not $Force) {
 
 $base = $BaseUrl.TrimEnd('/')
 
-if (-not $FileNames) {
-    $FileNames = @{}
-    foreach ($arch in $Architectures) {
-        $FileNames[$arch] = "VLCFluent_${Version}_${arch}.msix"
+if ($BundleFile) {
+    $mainElement = @"
+    <MainBundle
+        Name="$(Escape-Xml $PackageName)"
+        Version="$(Escape-Xml $Version)"
+        Publisher="$(Escape-Xml $Publisher)"
+        Uri="$(Escape-Xml "$base/$BundleFile")" />
+"@
+}
+else {
+    if ($Architectures.Count -ne 1) {
+        throw 'The App Installer schema allows a single MainPackage. Pass -BundleFile for multi-architecture releases.'
     }
-}
 
-$missing = @($Architectures | Where-Object { -not $FileNames.ContainsKey($_) })
-if ($missing.Count -gt 0) {
-    throw "No MSIX file name supplied for: $($missing -join ', ')"
-}
+    if (-not $FileNames) {
+        $FileNames = @{}
+        foreach ($arch in $Architectures) {
+            $FileNames[$arch] = "VLCFluent_${Version}_${arch}.msix"
+        }
+    }
 
-$mainPackages = foreach ($arch in $Architectures) {
-    $fileName = $FileNames[$arch]
-    @"
+    $arch = $Architectures[0]
+    if (-not $FileNames.ContainsKey($arch)) {
+        throw "No MSIX file name supplied for $arch."
+    }
+
+    $mainElement = @"
     <MainPackage
         Name="$(Escape-Xml $PackageName)"
         Version="$(Escape-Xml $Version)"
         Publisher="$(Escape-Xml $Publisher)"
         ProcessorArchitecture="$(Escape-Xml $arch)"
-        Uri="$(Escape-Xml "$base/$fileName")" />
+        Uri="$(Escape-Xml "$base/$($FileNames[$arch])")" />
 "@
 }
 
@@ -100,9 +120,9 @@ $content = @"
     xmlns="http://schemas.microsoft.com/appx/appinstaller/2018"
     Version="$(Escape-Xml $Version)"
     Uri="$(Escape-Xml "$base/$InstallerFileName")">
-$($mainPackages -join "`r`n")
+$mainElement
     <UpdateSettings>
-        <OnLaunch HoursBetweenUpdateChecks="$HoursBetweenUpdateChecks" ShowPrompt="true" UpdateBlocksActivation="false" />
+        <OnLaunch HoursBetweenUpdateChecks="$HoursBetweenUpdateChecks" />
         <AutomaticBackgroundTask />
     </UpdateSettings>
 </AppInstaller>

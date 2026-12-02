@@ -73,11 +73,11 @@ The same flow can run locally:
 .\build\Publish-Release.ps1 -Version 1.0.1.0
 ```
 
-The script builds and signs one MSIX per architecture with the WinApp CLI, generates
-`PLAY.appinstaller`, then uploads packages, feed and certificate to GitHub. The
-`.appinstaller` is uploaded last so the feed never points at missing files. It also
-updates `Identity/@Version` in `Package.appxmanifest` when the requested version
-differs.
+The script builds and signs one MSIX per architecture with the WinApp CLI, combines
+them into a signed `.msixbundle`, generates `PLAY.appinstaller`, then uploads
+packages, feed and certificate to GitHub. The `.appinstaller` is uploaded last so the
+feed never points at missing files. It also updates `Identity/@Version` in
+`Package.appxmanifest` when the requested version differs.
 
 Requirements:
 

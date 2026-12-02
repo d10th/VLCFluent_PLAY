@@ -19,8 +19,8 @@ folder for version, source, and third-party license information.
 
 ## Test build
 
-The GitHub Releases page contains a signed x64/ARM64 MSIX package for each
-architecture, an App Installer file (`PLAY.appinstaller`), and the public test
+The GitHub Releases page contains a signed `.msixbundle` with x64 and ARM64
+packages, an App Installer file (`PLAY.appinstaller`), and the public test
 certificate. This is a development-signed build, not a Microsoft Store release.
 
 Install with `PLAY.appinstaller` rather than opening the `.msix` directly: it
