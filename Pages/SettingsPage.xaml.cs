@@ -1,0 +1,1903 @@
+using CommunityToolkit.WinUI.Controls;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Windows.Storage;
+using Windows.Storage.AccessCache;
+using Windows.Storage.Pickers;
+using Windows.System;
+using WinRT.Interop;
+using System.Collections.ObjectModel;
+
+namespace VLCFluent.Pages;
+
+public sealed partial class SettingsPage : Page
+{
+    private enum RowKind
+    {
+        Toggle,
+        Choice,
+        Text,
+        Button,
+        Slider,
+        Info,
+        Color
+    }
+
+    private sealed record SettingRow(
+        string Label,
+        RowKind Kind,
+        string? Value = null,
+        IReadOnlyList<string>? Options = null,
+        string? Key = null,
+        string? Action = null,
+        bool Advanced = false,
+        bool Danger = false,
+        double? DefaultNumber = null,
+        bool Unsupported = false,
+        string? Description = null);
+
+    private sealed record SettingSection(string Title, IReadOnlyList<SettingRow> Rows, bool Advanced = false);
+
+    private sealed record ButtonAction(string Action, string Label, string CategoryId);
+
+    private static readonly (string Id, string Label)[] PlayerBarControls =
+    {
+        ("previous", "Previous"),
+        ("play", "Play / pause"),
+        ("stop", "Stop"),
+        ("next", "Next"),
+        ("mute", "Mute"),
+        ("queue", "Queue and chapters"),
+        ("subtitles", "Subtitles"),
+        ("options", "Playback options"),
+        ("fullscreen", "Full screen"),
+        ("miniplayer", "Compact view")
+    };
+
+    private sealed class SubtitleAttachMatch
+    {
+        public required StorageFile Media { get; init; }
+        public required List<StorageFile> Subtitles { get; init; }
+        public bool Include { get; set; } = true;
+        public string Display => $"{Media.Name}  ←  {string.Join(", ", Subtitles.Select(file => file.Name))}";
+    }
+
+    private sealed record SettingsCategory(
+        string Id,
+        string Title,
+        string Header,
+        IReadOnlyList<SettingSection> Sections);
+
+    private static readonly IReadOnlyList<SettingsCategory> Categories = new[]
+    {
+        new SettingsCategory("general", "General", "General settings", new[]
+        {
+            Sec("Appearance",
+                K(SettingsService.AppearanceLanguage, C("Interface language", "English", "English", "Deutsch", "Français") with { Description = "Choose the language used across PLAY." }),
+                K(SettingsService.AppearanceTheme, CA("Theme", "Dark", "theme",
+                    key: SettingsService.AppearanceTheme,
+                    options: new[] { "Light", "Dark", "System" }) with { Description = "Use a light, dark, or system-matched appearance." }),
+                K(SettingsService.AppearanceAccent, CA("Accent color", App.DefaultAccent, "accent",
+                    key: SettingsService.AppearanceAccent,
+                    options: new[] { "System", "Orange", "Red", "Yellow", "Green", "Cyan", "Blue", "Purple", "Magenta", "Gray" }) with { Description = "Applies to buttons, sliders, and playback controls." })),
+            Sec("Setup",
+                B("Replay setup", "Replay setup", "replay-setup")),
+            Sec("Startup",
+                K(SettingsService.GeneralShowDialogs, T("Show confirmation and error dialogs", true) with { Description = "Show prompts before destructive actions." }),
+                K(SettingsService.GeneralCheckUpdates, T("Check for updates automatically"))),
+            Sec("Diagnostics",
+                K(SettingsService.GeneralDeveloperMode, T("Developer mode")),
+                K(SettingsService.GeneralSaveLog, T("Save a log", true)),
+                B("Log file", "Browse", "browse"),
+                K(SettingsService.GeneralLogDetails, C("Log details", "Errors only", "Errors only", "Warnings", "Debug"))),
+            new SettingSection("Advanced Options", new[]
+            {
+                K(SettingsService.GeneralShowMinorWarnings, T("Show minor warnings")),
+                K(SettingsService.GeneralExtraOptions, X("Additional command line options")),
+                K(SettingsService.GeneralLogFormat, C("Log format", "Plain text", "Plain text", "JSON")),
+                K(SettingsService.GeneralCollectStatistics, T("Collect playback statistics", true)),
+                B("Open configurations folder", "Open", "open-config"),
+                B("Reset all settings", "Reset", "reset-all", danger: true)
+            }, Advanced: true),
+            new SettingSection("Developer Options", new[]
+            {
+                T("Write to the system log"),
+                T("Include debug messages in the system log"),
+                X("System log identity"),
+                C("System log facility", "User", "User", "Local0", "Local1")
+            }, Advanced: true)
+        }),
+
+        new SettingsCategory("interface", "Interface", "Interface Settings", new[]
+        {
+            Sec("Skin",
+                K(SettingsService.InterfaceSkinEnabled, T("Use a custom skin")),
+                B("Skin file", "Browse", "browse")),
+            Sec("Window",
+                K(SettingsService.InterfacePlayInMainWindow, T("Play video inside main window", true)),
+                C("Resize window to fit video", "Never", "Never", "Always", "On fullscreen"),
+                K(SettingsService.InterfaceRememberWindow, T("Remember window size and position", true)),
+                K(SettingsService.InterfaceAlwaysOnTop, T("Keep window above other windows")),
+                K(SettingsService.InterfaceShowDecorations, T("Show window decorations", true)),
+                K(SettingsService.InterfaceShowFileName, T("Show the file name in the title bar", true)),
+                K(SettingsService.InterfaceOpenFullscreenOn, C("Open fullscreen on", "Current screen", "Current screen", "Primary screen"))),
+            Sec("Playback Controls",
+                K(SettingsService.InterfaceCompactMode, T("Open compact view when playback starts")),
+                K(SettingsService.InterfaceAutoHide, C("Auto-hide the controls", "Always", "Never", "In fullscreen only", "Always")),
+                K(SettingsService.InterfaceHideAfter, S("Hide after", "2.5 s", "5 s", "10 s") with { DefaultNumber = 0 }),
+                K(SettingsService.InterfaceShowFullscreenControls, T("Show controls in fullscreen", true)),
+                B("Customize player bar", "Edit", "customize-player-bar")),
+            Sec("Notifications and System Tray",
+                K(SettingsService.InterfaceTrayIcon, T("Show a system tray icon", true)),
+                K(SettingsService.InterfaceStartMinimized, T("Start minimized to the tray")),
+                K(SettingsService.InterfaceTrackPopup, C("Show a popup when the track changes", "When minimized", "Never", "When minimized", "Always")),
+                K(SettingsService.InterfacePopupDuration, S("Popup duration", "0 s", "5 s", "10 s") with { DefaultNumber = 1 })),
+            Sec("Playlist",
+                K(SettingsService.InterfacePlaylistTree, T("Show the playlist as a tree", true))),
+            new SettingSection("Advanced Options", new[]
+            {
+                S("Window opacity", "10%", "100%"),
+                T("Pause video when window is minimized"),
+                C("Bring PLAY to the front when playback starts", "Video", "Never", "Audio", "Video"),
+                T("Show cover art in the window when playing audio", true),
+                T("Show the file browser inside the open dialog", true),
+                T("Allow the app icon to change", true),
+                S("Fullscreen controls opacity", "10%", "100%"),
+                S("Fullscreen controls sensitivity", "Low", "Medium", "High")
+            }, Advanced: true)
+        }),
+
+        new SettingsCategory("privacy", "Privacy", "Privacy Settings", new[]
+        {
+            Sec("History",
+                K(SettingsService.PrivacySaveRecents, T("Save recently played items", true)),
+                K(SettingsService.PrivacyRememberPosition, T("Remember the playback position", true)),
+                K(SettingsService.PrivacyNeverRemember, X("Never remember items matching")),
+                B("Clear history now", "Clear", "clear-history")),
+            Sec("Network",
+                K(SettingsService.PrivacyFetchMetadata, T("Fetch titles and cover art from the internet")),
+                K(SettingsService.PrivacyLastFm, T("Submit played tracks to last.fm")),
+                K(SettingsService.PrivacyLastFmUser, X("Last.fm username")),
+                K(SettingsService.PrivacyLastFmUrl, X("Last.fm submission URL"))),
+            new SettingSection("Advanced Options", new[] { I("No additional privacy options are available.") }, Advanced: true)
+        }),
+
+        new SettingsCategory("controls", "Controls", "Mouse, Keyboard & Remote Controls", new[]
+        {
+            Sec("Keyboard Shortcuts",
+                B("Defaults", "Edit Keyboard Shortcuts", "edit-shortcuts"),
+                B("Reset all shortcuts", "Reset", "reset-shortcuts")),
+            Sec("Skip Amounts",
+                K(SettingsService.ControlsVeryShortSkip, X("Very short skip", "3 s")),
+                K(SettingsService.ControlsShortSkip, X("Short skip", "10 s")),
+                K(SettingsService.ControlsMediumSkip, X("Medium skip", "60 s")),
+                K(SettingsService.ControlsLongSkip, X("Long skip", "300 s"))),
+            Sec("Mouse",
+                K(SettingsService.ControlsVideoSingleClick, C("Single click on the video", "Play / Pause", "Play / Pause", "Toggle fullscreen", "Nothing")),
+                K(SettingsService.ControlsVideoDoubleClick, C("Double click on the video", "Toggle fullscreen", "Toggle fullscreen", "Play / Pause", "Nothing")),
+                K(SettingsService.ControlsWheel, C("Scroll wheel", "Volume", "Volume", "Seek", "Nothing")),
+                K(SettingsService.ControlsHorizontalWheel, C("Horizontal scroll", "Seek", "Seek", "Volume", "Nothing")),
+                K(SettingsService.ControlsReverseScroll, T("Reverse scroll direction"))),
+            Sec("Remotes",
+                U(T("Web remote control")),
+                U(X("Port")),
+                U(C("Remote scroll wheel", "Volume", "Volume", "Seek", "Nothing")),
+                U(C("Remote horizontal scroll", "Seek", "Seek", "Volume", "Nothing")),
+                U(T("Remote reverse scroll"))),
+            new SettingSection("Advanced Options", new[] { I("No additional control options are available.") }, Advanced: true)
+        }),
+
+        new SettingsCategory("playback", "Playback", "Playback Preferences", new[]
+        {
+            Sec("Engine",
+                K(SettingsService.PlaybackEngine, CA("Playback engine", "libVLC", "playback-engine",
+                    key: SettingsService.PlaybackEngine,
+                    options: new[] { "Windows", "libVLC", "Automatic" }) with
+                {
+                    Description = "Choose which engine decodes and renders media."
+                }),
+                I("Windows is the default for broad compatibility. libVLC remains available when installed. Automatic falls back to libVLC when needed.")),
+            Sec("Startup",
+                K(SettingsService.PlaybackContinue, C("Continue where you left off", "Always", "Never", "Ask", "Always")),
+                K(SettingsService.PlaybackAutoplay, T("Start playing as soon as a file opens", true)),
+                K(SettingsService.PlaybackDefaultRate, S("Default playback speed", "0.25", "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2") with { DefaultNumber = 3 }),
+                T("Pause when another app uses audio", true)),
+            Sec("Tracks",
+                C("Preferred video quality", "Best available", "Best available", "High", "Normal"),
+                C("Preferred menu language", "English", "English", "System language"),
+                X("Default audio track", "1"),
+                X("Default subtitle track", "1")),
+            Sec("Order",
+                K(SettingsService.PlaybackRepeat, C("Repeat", "Off", "Off", "One", "All")),
+                K(SettingsService.PlaybackShuffle, T("Shuffle")),
+                K(SettingsService.PlaybackStopAfterEach, T("Stop after each item")),
+                K(SettingsService.PlaybackWhenFinished, C("When playback finishes", "Stop", "Stop", "Loop", "Quit"))),
+            Sec("Seeking",
+                K(SettingsService.PlaybackSeekPrecise, T("Seek precisely", true)),
+                K(SettingsService.PlaybackSeekThumbnail, T("Show thumbnail while scrubbing", true))),
+            Sec("Files & Discs",
+                C("Default optical drive", "-", "-", "D:", "E:"),
+                C("Repair damaged AVI files", "Ask", "Never", "Ask", "Always"),
+                T("Load matching .mkv files from the same folder", true)),
+            new SettingSection("Advanced Options", new[]
+            {
+                K(SettingsService.PlaybackTimeShiftFolder, X("Time-shift buffer folder") with { Description = "Where PLAY stores the live time-shift buffer." }),
+                B("Choose time-shift folder", "Browse", "browse"),
+                K(SettingsService.PlaybackTimeShiftGranularity, C("Time-shift buffer size", "Medium", "Small", "Medium", "Large"))
+            }, Advanced: true)
+        }),
+
+        new SettingsCategory("video", "Video", "Video Defaults", new[]
+        {
+            Sec("Output",
+                K(SettingsService.VideoEnable, T("Enable video", true)),
+                K(SettingsService.VideoStartFullscreen, T("Start videos in fullscreen")),
+                T("Stop the screensaver during playback", true),
+                T("Play video as desktop wallpaper")),
+            Sec("Picture",
+                K(SettingsService.VideoHue, S("Hue", "0", "180", "360") with { DefaultNumber = 0 }),
+                K(SettingsService.VideoBrightness, S("Brightness", "0", "100", "200") with { DefaultNumber = 1 }),
+                K(SettingsService.VideoContrast, S("Contrast", "0", "100", "200") with { DefaultNumber = 1 }),
+                K(SettingsService.VideoSaturation, S("Saturation", "0", "100", "200") with { DefaultNumber = 1 }),
+                K(SettingsService.VideoGamma, S("Gamma", "0", "100", "200") with { DefaultNumber = 1 }),
+                B("Reset picture", "Reset", "reset-picture")),
+            Sec("Deinterlacing",
+                K(SettingsService.VideoDeinterlace, C("Deinterlacing", "Automatic", "Automatic", "Off", "On")),
+                C("Method", "Automatic", "Automatic", "Bob", "Linear")),
+            Sec("Framing",
+                K(SettingsService.VideoAspectRatio, C("Aspect ratio", "Automatic", "Automatic", "4:3", "16:9")),
+                K(SettingsService.VideoCrop, C("Crop", "None", "None", "16:9", "4:3")),
+                T("Scale video to the window", true),
+                K(SettingsService.VideoZoom, C("Zoom", "Fit", "Fit", "Fill", "Stretch")),
+                C("Position in the window", "Center", "Center", "Top", "Bottom")),
+            Sec("Snapshots",
+                B("Save to", "Browse", "browse"),
+                K(SettingsService.VideoSnapshotPrefix, X("File name prefix", "1")),
+                K(SettingsService.VideoSnapshotFormat, C("Format", "PNG", "PNG", "JPEG")),
+                C("Size", "Same as video", "Same as video", "Window"),
+                T("Number files sequentially", true),
+                T("Show a preview after capture", true)),
+            new SettingSection("Advanced Options", new[]
+            {
+                X("Custom aspect ratios"),
+                X("Custom crop ratios"),
+                X("Monitor pixel aspect ratio", "1:1")
+            }, Advanced: true)
+        }),
+
+        new SettingsCategory("audio", "Audio", "Audio Defaults", new[]
+        {
+            Sec("Output",
+                K(SettingsService.AudioEnable, T("Enable audio", true)),
+                C("Output device", "System default", "System default", "Default - speakers", "Headphones"),
+                C("Speaker setup", "Automatic", "Automatic", "Stereo", "5.1")),
+            Sec("Volume",
+                K(SettingsService.AudioMaxVolume, S("Maximum volume", "100%", "200%", "300%") with { DefaultNumber = 0 }),
+                K(SettingsService.AudioStartupVolume, C("Startup volume", "Remember last volume", "Remember last volume", "100%", "150%", "200%")),
+                K(SettingsService.AudioVolumeStep, X("Volume step", "1"))),
+            Sec("Loudness",
+                T("Normalize loudness"),
+                X("Target level", "1"),
+                T("Night mode"),
+                C("Replay gain", "Off", "Off", "Track", "Album"),
+                X("Replay gain preamp", "0.0")),
+            Sec("Effects",
+                K(SettingsService.AudioEqualizer, T("Equalizer")),
+                K(SettingsService.AudioEqualizerPreset, C("Equalizer preset", "None", "None", "Rock", "Jazz", "Classical")),
+                B("Open Equalizer", "Open", "open-equalizer"),
+                T("Two-pass"),
+                T("Spatial audio"),
+                C("Spatial audio mode", "Headphone virtualization", "Headphone virtualization", "Surround"),
+                T("Stereo widening"),
+                T("Compressor"),
+                X("Pitch shift", "0.00"),
+                T("Chorus/flanger"),
+                T("Karaoke")),
+            Sec("Tracks",
+                C("Preferred audio language", "System language", "System language", "English"),
+                X("Audio delay", "0.00")),
+            Sec("Visualization",
+                K(SettingsService.Visualizer, C("Visualizer", "Waveform", "Disabled", "Spectrometer", "Waveform"))),
+            new SettingSection("Advanced Options", new[]
+            {
+                T("Pass compressed audio to the receiver"),
+                C("Detect Dolby Surround", "Automatic", "Automatic", "Off", "On"),
+                C("Resampling quality", "Balanced", "Balanced", "Low", "High"),
+                C("Media role", "Video", "Video", "Music", "Game"),
+                C("Visualization size", "Match window", "Match window", "Fixed")
+            }, Advanced: true)
+        }),
+
+        new SettingsCategory("subtitles", "Subtitles", "Subtitle Defaults", new[]
+        {
+            Sec("Tracks & Languages",
+                K(SettingsService.SubtitlesRenderer, CA("Subtitle renderer", "Windows", "subtitle-renderer", options: new[] { "Windows", "libVLC" }) with { Description = "Choose which caption style is used. Media playback uses the Playback engine setting." }),
+                I("Windows uses the system caption style. libVLC uses the subtitle appearance settings below."),
+                K(SettingsService.SubtitlesEnabled, T("Enable subtitles", true)),
+                C("Preferred language", "System language", "System language", "English"),
+                C("Text encoding", "Automatic", "Automatic", "UTF-8")),
+            Sec("Loading Subtitles",
+                K(SettingsService.SubtitlesLoadAutomatically, T("Load subtitle files automatically", true)),
+                K(SettingsService.SubtitlesFileNameMatching, C("File name matching", "Title with extra characters", "Title with extra characters", "Exact")),
+                B("Attach subtitle files…", "Attach…", "attach-subtitles")),
+            Sec("Appearance",
+                K(SettingsService.SubtitlesFont, X("Font", "System, sans-serif")),
+                U(C("Size values", "Relative", "Relative", "Pixels")),
+                K(SettingsService.SubtitlesFontSize, C("Font size", "Automatic", "Automatic", "Medium", "Large")),
+                K(SettingsService.SubtitlesBold, T("Bold")),
+                K(SettingsService.SubtitlesTextColor, CL("Text color", "#FFFFFF")),
+                K(SettingsService.SubtitlesTextOpacity, S("Text opacity", "0%", "50%", "100%") with { DefaultNumber = 2 }),
+                C("Outline thickness", "Normal", "Normal", "Thin", "Thick"),
+                K(SettingsService.SubtitlesOutlineColor, CL("Outline color", "#000000")),
+                T("Shadow", true),
+                CL("Shadow color", "#000000"),
+                C("Shadow distance", "Small", "Small", "Medium", "Large"),
+                K(SettingsService.SubtitlesBackground, C("Background", "None", "None", "Box")),
+                K(SettingsService.SubtitlesBackgroundColor, CL("Background color", "#000000")),
+                K(SettingsService.SubtitlesBackgroundOpacity, S("Background opacity", "0%", "50%", "100%") with { DefaultNumber = 1 }),
+                K(SettingsService.SubtitlesVerticalPosition, C("Vertical position", "Bottom", "Bottom", "Top", "Middle"))),
+            Sec("Timing",
+                K(SettingsService.SubtitlesDelay, S("Subtitle delay", "-5 s", "0 s", "+5 s") with { DefaultNumber = 1 })),
+            Sec("On-Screen Messages",
+                T("Show feedback for shortcuts", true),
+                S("Show feedback for", "0.5 s", "5 s"),
+                T("Show filename when a video starts", true),
+                S("Show filename for", "1 s", "10 s")),
+            new SettingSection("Advanced Options", new[]
+            {
+                X("Load subtitles from these folders"),
+                T("Ignore styling in ASS and SSA subtitles"),
+                X("Shadow angle", "0"),
+                C("Text direction", "Automatic", "Automatic", "Left to right", "Right to left"),
+                X("Monospace font", "System monospace"),
+                C("Visualization size", "Match window", "Match window", "Fixed")
+            }, Advanced: true)
+        }),
+
+        new SettingsCategory("library", "Library", "Playlists, Folders & Files", new[]
+        {
+            Sec("Opening Files",
+                T("Only allow one PLAY window"),
+                T("Apply to files opened from the file manager"),
+                K(SettingsService.LibraryAddToPlaylist, T("Add to the playlist instead of replacing it") with { Description = "Append opened media instead of replacing the current queue." }),
+                K(SettingsService.LibraryFolderRecursion, C("When opening a folder", "Include subfolders", "Include subfolders", "Ignore subfolders")),
+                K(SettingsService.LibraryShowHidden, T("Show hidden files"))),
+            Sec("Metadata & Artwork",
+                K(SettingsService.LibraryFetchArtwork, C("Fetch titles and artwork", "From the file only", "From the file only", "From the internet")),
+                T("Use the media library", true)),
+            new SettingSection("Advanced Options", new[] { I("No additional library options are available.") }, Advanced: true)
+        }),
+
+        new SettingsCategory("network", "Network", "Network Connections & Security", new[]
+        {
+            Sec("Buffering",
+                K(SettingsService.NetworkBuffering, C("Buffering", "Normal", "Low", "Normal", "High")),
+                I("Local files"),
+                I("Discs"),
+                I("Network streams"),
+                I("Live capture")),
+            Sec("Proxy",
+                K(SettingsService.NetworkHttpProxy, C("HTTP proxy", "System proxy", "System proxy", "Direct", "Manual")),
+                K(SettingsService.NetworkHttpProxyAddress, X("HTTP proxy address"))),
+            Sec("Security",
+                K(SettingsService.NetworkVerifyCertificates, T("Verify certificates against the system trust store", true)),
+                C("Cipher preference", "Balanced", "Balanced", "Fast", "Secure")),
+            new SettingSection("Advanced Options", new[] { I("No additional network options are available.") }, Advanced: true)
+        }),
+
+        new SettingsCategory("performance", "Performance", "Performance Settings", new[]
+        {
+            Sec("Decoding",
+                K(SettingsService.PerformanceHardwareDecoding, C("Hardware-accelerated decoding", "Automatic", "Automatic", "Off", "On")),
+                C("Video post-processing", "Off", "Off", "On"),
+                C("Skip the H.264 loop filter", "Never", "Never", "Always"),
+                K(SettingsService.PerformanceDecodingThreads, X("Decoding threads", "0"))),
+            Sec("Smooth Playback",
+                T("Drop frames when the system can't keep up", true),
+                T("Give PLAY real-time priority"),
+                X("Process priority", "0"),
+                B("Rescan plugins", "Rescan", "rescan")),
+            new SettingSection("Advanced Options", new[]
+            {
+                C("Encoder", "Automatic", "Automatic", "Hardware", "Software"),
+                C("Decoder", "Automatic", "Automatic", "Hardware", "Software"),
+                C("Clock synchronisation", "Default", "Default", "Audio", "System"),
+                X("Clock jitter", "5000 ms"),
+                X("Clock reference averaging", "40")
+            }, Advanced: true)
+        }),
+
+        new SettingsCategory("recording", "Recording", "Recording, Casting & Streaming Out", new[]
+        {
+            Sec("Recording",
+                U(X("Save recordings to", "~/Videos")),
+                B("Save folder", "Browse", "browse"),
+                T("Record without re-encoding when possible", true)),
+            Sec("Casting",
+                T("Discover cast devices", true),
+                C("Cast quality", "Automatic", "Automatic", "High", "Low")),
+            Sec("Streaming",
+                T("Play locally while streaming", true),
+                T("Include audio", true),
+                T("Include video", true),
+                T("include subtitles", true),
+                C("Encoding preset", "Medium", "Medium", "Fast", "Slow"),
+                C("Tuning", "None", "None", "Film", "Animation")),
+            new SettingSection("Advanced Options", new[] { I("No additional recording options are available.") }, Advanced: true)
+        }),
+
+        new SettingsCategory("extensions", "Extensions", "Add-ons & Scripts", new[]
+        {
+            Sec("Add-ons",
+                X("Find extensions"),
+                B("Find more extensions", "Find more", "browse"),
+                B("Add", "Add", "browse"),
+                B("Remove", "Remove", "browse"),
+                T("Load add-ons on startup", true)),
+            new SettingSection("Advanced Options", new[] { I("No installed add-ons are available.") }, Advanced: true)
+        })
+    };
+
+    private static readonly IReadOnlyDictionary<string, string> CategoryGlyphs = new Dictionary<string, string>
+    {
+        ["general"] = "\uE713",
+        ["interface"] = "\uE8A9",
+        ["privacy"] = "\uE72E",
+        ["controls"] = "\uE92E",
+        ["playback"] = "\uE768",
+        ["video"] = "\uE714",
+        ["audio"] = "\uE8D6",
+        ["subtitles"] = "\uE7F6",
+        ["library"] = "\uE8B7",
+        ["network"] = "\uE968",
+        ["performance"] = "\uE86F",
+        ["recording"] = "\uE7C8",
+        ["extensions"] = "\uE710"
+    };
+
+    private static readonly Dictionary<string, string> AccentHexByName = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["System"] = "System",
+        ["Orange"] = "#FF6500",
+        ["Red"] = "#A33F2D",
+        ["Yellow"] = "#A58A22",
+        ["Green"] = "#16802E",
+        ["Cyan"] = "#13839A",
+        ["Blue"] = "#205CB0",
+        ["Purple"] = "#6D43A6",
+        ["Magenta"] = "#AB3477",
+        ["Gray"] = "#777777"
+    };
+
+    private static readonly HashSet<string> UnsupportedLabels = new(StringComparer.Ordinal)
+    {
+        "Check for updates automatically",
+        "Write to the system log",
+        "Include debug messages in the system log",
+        "System log identity",
+        "System log facility",
+        "Resize window to fit video",
+        "Window opacity",
+        "Pause video when window is minimized",
+        "Bring PLAY to the front when playback starts",
+        "Show cover art in the window when playing audio",
+        "Show the file browser inside the open dialog",
+        "Allow the app icon to change",
+        "Fullscreen controls opacity",
+        "Fullscreen controls sensitivity",
+        "Show the playlist as a tree",
+        "Show a system tray icon",
+        "Start minimized to the tray",
+        "Show a popup when the track changes",
+        "Popup duration",
+        "Fetch titles and cover art from the internet",
+        "Submit played tracks to last.fm",
+        "Last.fm username",
+        "Last.fm submission URL",
+        "Web remote control",
+        "Port",
+        "Pause when another app uses audio",
+        "Preferred video quality",
+        "Preferred menu language",
+        "Default audio track",
+        "Default subtitle track",
+        "Default optical drive",
+        "Repair damaged AVI files",
+        "Load matching .mkv files from the same folder",
+        "Stop the screensaver during playback",
+        "Play video as desktop wallpaper",
+        "Method",
+        "Scale video to the window",
+        "Position in the window",
+        "Size",
+        "Number files sequentially",
+        "Show a preview after capture",
+        "Custom aspect ratios",
+        "Custom crop ratios",
+        "Monitor pixel aspect ratio",
+        "Output device",
+        "Speaker setup",
+        "Normalize loudness",
+        "Target level",
+        "Night mode",
+        "Replay gain",
+        "Replay gain preamp",
+        "Two-pass",
+        "Spatial audio",
+        "Spatial audio mode",
+        "Stereo widening",
+        "Compressor",
+        "Pitch shift",
+        "Chorus/flanger",
+        "Karaoke",
+        "Preferred audio language",
+        "Audio delay",
+        "Pass compressed audio to the receiver",
+        "Detect Dolby Surround",
+        "Resampling quality",
+        "Media role",
+        "Visualization size",
+        "Preferred language",
+        "Text encoding",
+        "Load subtitle files automatically",
+        "Outline thickness",
+        "Shadow",
+        "Shadow color",
+        "Shadow distance",
+        "Show feedback for shortcuts",
+        "Show feedback for",
+        "Show filename when a video starts",
+        "Show filename for",
+        "Load subtitles from these folders",
+        "Ignore styling in ASS and SSA subtitles",
+        "Shadow angle",
+        "Text direction",
+        "Monospace font",
+        "Only allow one PLAY window",
+        "Apply to files opened from the file manager",
+        "Fetch titles and artwork",
+        "Use the media library",
+        "Cipher preference",
+        "HTTP proxy password",
+        "Video post-processing",
+        "Skip the H.264 loop filter",
+        "Drop frames when the system can't keep up",
+        "Give PLAY real-time priority",
+        "Process priority",
+        "Encoder",
+        "Decoder",
+        "Clock synchronisation",
+        "Clock jitter",
+        "Clock reference averaging",
+        "Save recordings to",
+        "Save folder",
+        "Record without re-encoding when possible",
+        "Discover cast devices",
+        "Cast quality",
+        "Play locally while streaming",
+        "Include audio",
+        "Include video",
+        "include subtitles",
+        "Encoding preset",
+        "Tuning",
+        "Find extensions",
+        "Load add-ons on startup"
+    };
+
+    private string _currentCategoryId = "general";
+    private bool _suppressSearch;
+    private bool _updatingCategoryPicker;
+
+    public SettingsPage()
+    {
+        InitializeComponent();
+        BuildCategoryNavigation();
+        CompactCategoryPicker.ItemsSource = Categories;
+
+        try
+        {
+            var values = ApplicationData.Current.LocalSettings.Values;
+            var theme = values["Appearance.Theme"] as string ?? "Dark";
+            var accent = App.NormalizeAccent(values["Appearance.Accent"] as string);
+            values["Appearance.Accent"] = accent;
+
+            App.MainWindow?.PreviewTheme(theme);
+            App.MainWindow?.PreviewAccent(accent);
+            MigrateSliderSettings();
+
+            RenderCategory("general");
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                System.IO.File.WriteAllText(
+                    System.IO.Path.Combine(ApplicationData.Current.LocalFolder.Path, "settings-crash.txt"),
+                    ex.ToString());
+            }
+            catch
+            {
+                // Best effort diagnostics only.
+            }
+            throw;
+        }
+    }
+
+    private static SettingSection Sec(string title, params SettingRow[] rows) => new(title, rows);
+    private static SettingRow K(string key, SettingRow row) => row with { Key = key };
+    private static SettingRow T(string label, bool on = false, bool advanced = false) =>
+        new(label, RowKind.Toggle, on ? "ON" : "OFF", Advanced: advanced);
+    private static SettingRow C(string label, string value, params string[] options) =>
+        new(label, RowKind.Choice, value, options);
+    private static SettingRow CA(string label, string value, string action, params string[] options) =>
+        new(label, RowKind.Choice, value, options, Action: action);
+    private static SettingRow CA(string label, string value, string action, string key, params string[] options) =>
+        new(label, RowKind.Choice, value, options, Key: key, Action: action);
+    private static SettingRow X(string label, string value = "", bool advanced = false) =>
+        new(label, RowKind.Text, value, Advanced: advanced);
+    private static SettingRow CL(string label, string value, bool advanced = false) =>
+        new(label, RowKind.Color, value, Advanced: advanced);
+    private static SettingRow B(string label, string value, string action, bool danger = false, bool advanced = false) =>
+        new(label, RowKind.Button, value, Action: action, Advanced: advanced, Danger: danger);
+    private static SettingRow S(string label, params string[] ticks) =>
+        new(label, RowKind.Slider, Options: ticks);
+    private static SettingRow I(string label, bool advanced = false) =>
+        new(label, RowKind.Info, Advanced: advanced);
+    private static SettingRow U(SettingRow row) => row with { Unsupported = true };
+
+    private static void MigrateSliderSettings()
+    {
+        var values = ApplicationData.Current.LocalSettings.Values;
+        foreach (var category in Categories)
+        {
+            foreach (var section in category.Sections)
+            {
+                foreach (var row in section.Rows.Where(item =>
+                    item.Kind == RowKind.Slider && !string.IsNullOrWhiteSpace(item.Key)))
+                {
+                    if (!values.TryGetValue(row.Key!, out var raw) || raw is not string stored)
+                    {
+                        continue;
+                    }
+
+                    var ticks = row.Options ?? Array.Empty<string>();
+                    if (ticks.Contains(stored, StringComparer.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (int.TryParse(stored, out var index) && index >= 0 && index < ticks.Count)
+                    {
+                        values[row.Key!] = ticks[index];
+                    }
+                }
+            }
+        }
+    }
+
+    private void SettingsRoot_Loaded(object sender, RoutedEventArgs e) => ApplySettingsPaneLayout(SettingsRoot.ActualWidth);
+
+    private void SettingsRoot_SizeChanged(object sender, SizeChangedEventArgs e) => ApplySettingsPaneLayout(e.NewSize.Width);
+
+    private void ApplySettingsPaneLayout(double width)
+    {
+        var compact = width < 960;
+        SettingsCategoryColumn.Width = new GridLength(compact ? 0 : 200);
+        SettingsCategoryScrollViewer.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        SettingsHeaderBorder.Padding = new Thickness(compact ? 56 : 264, 0, 32, 0);
+        SettingsScrollViewer.Padding = new Thickness(compact ? 24 : 32, 0, 32, 32);
+        SettingsSearchBox.Width = Math.Clamp(width * 0.22, 200, 320);
+        SettingsContentHost.MaxWidth = compact ? double.PositiveInfinity : 1200;
+        CompactCategoryPicker.Visibility = compact && string.IsNullOrWhiteSpace(SettingsSearchBox.Text)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void BuildCategoryNavigation()
+    {
+        foreach (var category in Categories)
+        {
+            var icon = new FontIcon
+            {
+                Glyph = CategoryGlyphs[category.Id],
+                FontSize = 16,
+                Width = 20,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var label = new TextBlock
+            {
+                Text = category.Title,
+                FontSize = 14,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var content = new Grid
+            {
+                IsHitTestVisible = false
+            };
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid.SetColumn(icon, 2);
+            Grid.SetColumn(label, 4);
+            content.Children.Add(icon);
+            content.Children.Add(label);
+            var button = new Button
+            {
+                Content = content,
+                Tag = category.Id,
+                Height = 40,
+                Padding = new Thickness(0, 6, 10, 6),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Style = (Style)Application.Current.Resources["SettingsCategoryButtonStyle"]
+            };
+            AutomationProperties.SetName(button, category.Title);
+            button.Click += CategoryButton_Click;
+
+            var indicator = new Border
+            {
+                Width = 3,
+                Height = 24,
+                Margin = new Thickness(2, 0, 0, 0),
+                CornerRadius = new CornerRadius(2),
+                Background = GetBrush("BrandAccentBrush"),
+                Visibility = Visibility.Collapsed,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                IsHitTestVisible = false
+            };
+            var row = new Grid
+            {
+                Height = 40,
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            row.Children.Add(button);
+            row.Children.Add(indicator);
+            SettingsCategoryHost.Children.Add(row);
+        }
+    }
+
+    private void CategoryButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string categoryId })
+        {
+            _suppressSearch = true;
+            SettingsSearchBox.Text = string.Empty;
+            _suppressSearch = false;
+            RenderCategory(categoryId);
+        }
+    }
+
+    private void CompactCategoryPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_updatingCategoryPicker && CompactCategoryPicker.SelectedValue is string categoryId)
+        {
+            _suppressSearch = true;
+            SettingsSearchBox.Text = string.Empty;
+            _suppressSearch = false;
+            RenderCategory(categoryId);
+        }
+    }
+
+    private void SettingsSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (_suppressSearch)
+        {
+            return;
+        }
+
+        var query = sender.Text.Trim();
+        if (query.Length == 0)
+        {
+            RenderCategory(_currentCategoryId);
+        }
+        else
+        {
+            ApplySettingsPaneLayout(SettingsRoot.ActualWidth);
+            RenderSearchResults(query);
+        }
+    }
+
+    private void RenderCategory(string categoryId)
+    {
+        var category = Categories.FirstOrDefault(item => item.Id == categoryId) ?? Categories[0];
+        _currentCategoryId = category.Id;
+        CategoryTitle.Text = "Settings";
+        _updatingCategoryPicker = true;
+        CompactCategoryPicker.SelectedValue = category.Id;
+        _updatingCategoryPicker = false;
+        ApplySettingsPaneLayout(SettingsRoot.ActualWidth);
+        HighlightCategory(category.Id);
+        SettingsContentHost.Children.Clear();
+
+        SettingsContentHost.Children.Add(new TextBlock
+        {
+            Text = category.Header,
+            FontSize = 28,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Margin = new Thickness(0, 28, 0, 8)
+        });
+
+        foreach (var section in category.Sections.Where(item => !item.Advanced))
+        {
+            SettingsContentHost.Children.Add(CreateSectionCard(section, category.Id));
+        }
+    }
+
+    private void RenderSearchResults(string query)
+    {
+        CategoryTitle.Text = "Search results";
+        HighlightCategory(null);
+        SettingsContentHost.Children.Clear();
+
+        var found = 0;
+        foreach (var category in Categories)
+        {
+            foreach (var section in category.Sections)
+            {
+                var matches = section.Rows
+                    .Where(row => Matches(row, section, category, query))
+                    .ToList();
+                if (matches.Count == 0)
+                {
+                    continue;
+                }
+
+                found += matches.Count;
+                SettingsContentHost.Children.Add(CreateSectionCard(
+                    new SettingSection($"{category.Title} — {section.Title}", matches),
+                    category.Id));
+            }
+        }
+
+        if (found == 0)
+        {
+            SettingsContentHost.Children.Add(new TextBlock
+            {
+                Text = $"No settings match “{query}”.",
+                Style = (Style)Application.Current.Resources["SettingsRowLabelStyle"],
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+    }
+
+    private static bool Matches(SettingRow row, SettingSection section, SettingsCategory category, string query)
+    {
+        return new[] { row.Label, row.Value ?? string.Empty, section.Title, category.Title, category.Header }
+            .Any(value => value.Contains(query, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void HighlightCategory(string? selectedId)
+    {
+        foreach (var row in SettingsCategoryHost.Children.OfType<Grid>())
+        {
+            var button = row.Children.OfType<Button>().FirstOrDefault();
+            var indicator = row.Children.OfType<Border>().FirstOrDefault();
+            if (button is null || indicator is null)
+            {
+                continue;
+            }
+
+            var isSelected = string.Equals(button.Tag as string, selectedId, StringComparison.Ordinal);
+            indicator.Visibility = isSelected ? Visibility.Visible : Visibility.Collapsed;
+            button.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            button.Foreground = GetBrush(isSelected
+                ? "TextFillColorPrimaryBrush"
+                : "TextFillColorSecondaryBrush");
+            button.FontWeight = isSelected
+                ? Microsoft.UI.Text.FontWeights.SemiBold
+                : Microsoft.UI.Text.FontWeights.Normal;
+
+            if (button.Content is Grid content)
+            {
+                foreach (var element in content.Children)
+                {
+                    if (element is FontIcon icon)
+                    {
+                        icon.Foreground = button.Foreground;
+                    }
+                    else if (element is TextBlock label)
+                    {
+                        label.Foreground = button.Foreground;
+                        label.FontWeight = button.FontWeight;
+                    }
+                }
+            }
+        }
+    }
+
+    private StackPanel CreateSectionCard(SettingSection section, string categoryId)
+    {
+        var stack = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Stretch };
+        stack.Children.Add(new TextBlock
+        {
+            Text = section.Title,
+            Style = (Style)Application.Current.Resources["SettingsSectionHeaderStyle"]
+        });
+
+        foreach (var row in section.Rows)
+        {
+            stack.Children.Add(CreateRow(row, categoryId));
+        }
+
+        return stack;
+    }
+
+    private UIElement CreateRow(SettingRow row, string categoryId)
+    {
+        if (row.Unsupported || UnsupportedLabels.Contains(row.Label))
+        {
+            return CreateUnsupportedRow(row);
+        }
+
+        switch (row.Kind)
+        {
+            case RowKind.Toggle:
+                return CreateToggleRow(row, categoryId);
+            case RowKind.Choice:
+                return CreateChoiceRow(row, categoryId);
+            case RowKind.Text:
+            case RowKind.Color:
+                return CreateTextRow(row, categoryId);
+            case RowKind.Button:
+                return CreateButtonRow(row, categoryId);
+            case RowKind.Slider:
+                return CreateSliderRow(row, categoryId);
+            default:
+                return new TextBlock
+                {
+                    Text = row.Label,
+                    Style = (Style)Application.Current.Resources["SettingsRowLabelStyle"],
+                    TextWrapping = TextWrapping.Wrap
+                };
+        }
+    }
+
+    private static UIElement CreateUnsupportedRow(SettingRow row)
+    {
+        var status = new TextBlock
+        {
+            Text = "Not available",
+            Foreground = GetBrush("BrandMutedBrush"),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        ToolTipService.SetToolTip(status, "This option needs a feature that is not included in PLAY.");
+        return CreateSettingCard(row, status);
+    }
+
+    private UIElement CreateToggleRow(SettingRow row, string categoryId)
+    {
+        var toggle = new ToggleSwitch
+        {
+            IsOn = GetBool(categoryId, row),
+            OnContent = string.Empty,
+            OffContent = string.Empty,
+            MinWidth = 0,
+            Width = 48,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        SetAutomationId(toggle, row, categoryId);
+        AutomationProperties.SetName(toggle, row.Label);
+        toggle.Toggled += (_, _) => SaveSetting(categoryId, row, toggle.IsOn ? "ON" : "OFF");
+        return CreateSettingCard(row, toggle);
+    }
+
+    private UIElement CreateChoiceRow(SettingRow row, string categoryId)
+    {
+        // The default drop-down height hides options above the selected item,
+        // which made "Light" and "System" look absent. Show the full list.
+        var combo = new ComboBox
+        {
+            Width = 260,
+            MaxDropDownHeight = 520,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        // The popup aligns the selected item to the top. PlayGlass resets the
+        // scroll offset after the drop-down layout so earlier choices stay visible.
+        ScrollViewer.SetBringIntoViewOnFocusChange(combo, false);
+        // Styles created entirely in code do not always get attached-property
+        // setters applied early enough, so opt in explicitly as well.
+        PlayGlass.SetAcrylicDropDown(combo, true);
+        SetAutomationId(combo, row, categoryId);
+        AutomationProperties.SetName(combo, row.Label);
+
+        if (string.Equals(row.Action, "accent", StringComparison.Ordinal))
+        {
+            foreach (var option in row.Options ?? Array.Empty<string>())
+            {
+                combo.Items.Add(new ComboBoxItem
+                {
+                    Content = option,
+                    Tag = AccentHexByName.TryGetValue(option, out var hex) ? hex : App.DefaultAccent
+                });
+            }
+        }
+        else
+        {
+            foreach (var option in row.Options ?? Array.Empty<string>())
+            {
+                combo.Items.Add(option);
+            }
+        }
+
+        var stored = row.Action switch
+        {
+            "theme" => ApplicationData.Current.LocalSettings.Values["Appearance.Theme"] as string ?? row.Value ?? "Dark",
+            "accent" => App.NormalizeAccent(ApplicationData.Current.LocalSettings.Values["Appearance.Accent"] as string) ?? App.DefaultAccent,
+            _ => GetString(categoryId, row)
+        };
+        SelectComboBoxValue(combo, stored, row.Value ?? string.Empty);
+
+        combo.SelectionChanged += (_, _) =>
+        {
+            var value = GetComboBoxValue(combo);
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return;
+            }
+
+            SaveSetting(categoryId, row, value);
+            if (row.Action == "subtitle-renderer")
+            {
+                _ = App.MainWindow is MainWindow window
+                    ? window.ApplyHomeSubtitleRendererAsync(value)
+                    : Task.CompletedTask;
+            }
+            else if (row.Action == "playback-engine")
+            {
+                _ = App.MainWindow is MainWindow window
+                    ? window.ApplyHomePlaybackEngineAsync(value)
+                    : Task.CompletedTask;
+            }
+            else if (row.Action == "theme")
+            {
+                ApplicationData.Current.LocalSettings.Values["Appearance.Theme"] = value;
+                App.MainWindow?.PreviewTheme(value);
+            }
+            else if (row.Action == "accent")
+            {
+                ApplicationData.Current.LocalSettings.Values["Appearance.Accent"] = value;
+                App.MainWindow?.PreviewAccent(value);
+            }
+        };
+
+        return CreateSettingCard(row, combo);
+    }
+
+    private UIElement CreateTextRow(SettingRow row, string categoryId)
+    {
+        var textBox = new TextBox
+        {
+            Text = GetString(categoryId, row),
+            Width = 260,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            PlaceholderText = row.Label
+        };
+        SetAutomationId(textBox, row, categoryId);
+        AutomationProperties.SetName(textBox, row.Label);
+        textBox.TextChanged += (_, _) => SaveSetting(categoryId, row, textBox.Text);
+        return CreateSettingCard(row, textBox);
+    }
+
+    private UIElement CreateButtonRow(SettingRow row, string categoryId)
+    {
+        var button = new HyperlinkButton
+        {
+            Content = row.Value ?? "Open",
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Foreground = row.Danger
+                ? new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 211, 55, 24))
+                : GetBrush("BrandAccentBrush"),
+            Tag = new ButtonAction(row.Action ?? string.Empty, row.Label, categoryId)
+        };
+        SetAutomationId(button, row, categoryId);
+        AutomationProperties.SetName(button, $"{row.Label}: {row.Value}");
+        button.Click += SettingAction_Click;
+        return CreateSettingCard(row, button);
+    }
+
+    private UIElement CreateSliderRow(SettingRow row, string categoryId)
+    {
+        var stack = new StackPanel { Spacing = 6, Width = 320 };
+        var ticks = row.Options ?? Array.Empty<string>();
+        var slider = new Slider
+        {
+            Minimum = 0,
+            Maximum = Math.Max(0, ticks.Count - 1),
+            Value = GetSliderPosition(categoryId, row, row.DefaultNumber ?? Math.Max(0, ticks.Count - 1) / 2.0),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MinWidth = 220
+        };
+        SetAutomationId(slider, row, categoryId);
+        AutomationProperties.SetName(slider, row.Label);
+        slider.ValueChanged += (_, args) =>
+        {
+            var index = (int)Math.Round(args.NewValue);
+            var value = index >= 0 && index < ticks.Count
+                ? ticks[index]
+                : args.NewValue.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            SaveSetting(categoryId, row, value);
+        };
+        stack.Children.Add(slider);
+
+        if (ticks.Count > 0)
+        {
+            var tickGrid = new Grid { ColumnSpacing = 8 };
+            for (var i = 0; i < ticks.Count; i++)
+            {
+                tickGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var tick = new TextBlock
+                {
+                    Text = ticks[i],
+                    FontSize = 12,
+                    Foreground = GetBrush("TextFillColorSecondaryBrush"),
+                    HorizontalAlignment = i == 0
+                        ? HorizontalAlignment.Left
+                        : i == ticks.Count - 1 ? HorizontalAlignment.Right : HorizontalAlignment.Center
+                };
+                Grid.SetColumn(tick, i);
+                tickGrid.Children.Add(tick);
+            }
+            stack.Children.Add(tickGrid);
+        }
+
+        return CreateSettingCard(row, stack);
+    }
+
+    private static SettingsCard CreateSettingCard(SettingRow row, FrameworkElement control)
+    {
+        var card = new SettingsCard
+        {
+            Header = row.Label,
+            Description = row.Description ?? string.Empty,
+            Content = control,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Right
+        };
+
+        AutomationProperties.SetName(card, row.Label);
+        return card;
+    }
+
+    private async void SettingAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is HyperlinkButton { Tag: string linkAction } && linkAction == "advanced")
+        {
+            ToggleAdvancedPanel();
+            return;
+        }
+
+        if (sender is not HyperlinkButton { Tag: ButtonAction action })
+        {
+            return;
+        }
+
+        switch (action.Action)
+        {
+            case "replay-setup":
+                App.MainWindow?.RestartOnboarding();
+                break;
+            case "edit-shortcuts":
+                (App.MainWindow as MainWindow)?.NavigateToPage(typeof(KeyboardShortcutsPage));
+                break;
+            case "reset-all":
+                if (!await ConfirmAsync("Reset all settings", "This clears every PLAY preference, playlist, and library entry, then returns to setup.", "Reset"))
+                {
+                    return;
+                }
+                await ResetAllAsync();
+                await ShowInfoDialogAsync("Settings reset", "PLAY will start with the default settings and setup will be shown again.");
+                break;
+            case "customize-player-bar":
+                await CustomizePlayerBarAsync();
+                break;
+            case "attach-subtitles":
+                await AttachSubtitlesAsync();
+                break;
+            case "clear-history":
+                if (SettingsService.IsOn(SettingsService.GeneralShowDialogs, true)
+                    && !await ConfirmAsync("Clear history", "Recently played items and saved playback positions will be removed. Your library files and playlists stay.", "Clear"))
+                {
+                    return;
+                }
+                await (App.MainWindow?.ClearPlaybackHistoryAsync() ?? Task.CompletedTask);
+                await ShowInfoDialogAsync("History cleared", "Recent items and playback positions have been removed.");
+                break;
+            case "browse":
+                await HandleBrowseAsync(action);
+                break;
+            case "open-config":
+                await LaunchFolderAsync(ApplicationData.Current.LocalFolder);
+                break;
+            case "reset-picture":
+                ResetPictureSettings();
+                await ShowInfoDialogAsync("Picture settings reset", "Hue, brightness, contrast, saturation, and gamma are back at their defaults.");
+                break;
+            case "open-equalizer":
+                await ShowEqualizerDialogAsync();
+                break;
+            case "rescan":
+                await ShowPluginStatusAsync();
+                break;
+            case "reset-shortcuts":
+                if (!SettingsService.IsOn(SettingsService.GeneralShowDialogs, true)
+                    || await ConfirmAsync("Reset shortcuts", "Your custom keyboard bindings will be replaced with the PLAY defaults.", "Reset"))
+                {
+                    ShortcutService.Reset();
+                    App.MainWindow?.ReloadShortcuts();
+                    await ShowInfoDialogAsync("Shortcuts reset", "PLAY is using the default keyboard shortcuts again.");
+                }
+                break;
+            default:
+                await ShowInfoDialogAsync(action.Label, "This action is not available in this build of PLAY.");
+                break;
+        }
+    }
+
+    private async Task HandleBrowseAsync(ButtonAction action)
+    {
+        switch (action.Label)
+        {
+            case "Log file":
+                if (!System.IO.File.Exists(AppLogger.LogFilePath))
+                {
+                    await ShowInfoDialogAsync("Log file", "No log entries have been written yet. Enable 'Save a log' and use PLAY to create one.");
+                    return;
+                }
+                await Windows.System.Launcher.LaunchFileAsync(
+                    await StorageFile.GetFileFromPathAsync(AppLogger.LogFilePath));
+                break;
+            case "Skin file":
+                var skin = await PickFileAsync("Choose a skin", ".json", ".png", ".jpg", ".jpeg", ".zip");
+                if (skin is not null)
+                {
+                    SettingsService.Set(SettingsService.InterfaceSkinPath, skin.Path);
+                    SettingsService.SetOn(SettingsService.InterfaceSkinEnabled, true);
+                    await ShowInfoDialogAsync("Skin file", $"Using {skin.Name} as the custom skin reference.");
+                }
+                break;
+            case "Choose time-shift folder":
+                var bufferFolder = await PickFolderAsync("Choose a time-shift buffer folder");
+                if (bufferFolder is not null)
+                {
+                    SettingsService.Set(SettingsService.PlaybackTimeShiftFolder, bufferFolder.Path);
+                    RenderCategory(_currentCategoryId);
+                    await ShowInfoDialogAsync("Time-shift buffer", $"Buffer folder set to {bufferFolder.Path}.");
+                }
+                break;
+            case "Save to":
+                var snapshotFolder = await PickFolderAsync("Choose where snapshots are saved");
+                if (snapshotFolder is not null)
+                {
+                    SettingsService.Set(SettingsService.VideoSnapshotFolder, snapshotFolder.Path);
+                    await ShowInfoDialogAsync("Snapshots", $"Snapshots will be saved to {snapshotFolder.Path}.");
+                }
+                break;
+            case "Find more extensions":
+                await Windows.System.Launcher.LaunchUriAsync(new Uri("https://addons.videolan.org/"));
+                break;
+            case "Add":
+                var extensionFile = await PickFileAsync("Add an extension", ".dll", ".vlp", ".lua", ".zip");
+                if (extensionFile is not null)
+                {
+                    var paths = SettingsService.GetList("Extensions.Paths").ToList();
+                    if (!paths.Contains(extensionFile.Path, StringComparer.OrdinalIgnoreCase))
+                    {
+                        paths.Add(extensionFile.Path);
+                        SettingsService.Set("Extensions.Paths", string.Join(';', paths));
+                    }
+                    await ShowInfoDialogAsync("Extension added", $"{extensionFile.Name} was added. {paths.Count} extension(s) are registered.");
+                }
+                break;
+            case "Remove":
+                await RemoveExtensionAsync();
+                break;
+            default:
+                await ShowInfoDialogAsync(action.Label, "This browse action is not available in this build of PLAY.");
+                break;
+        }
+    }
+
+    private static async Task RemoveExtensionAsync()
+    {
+        var paths = SettingsService.GetList("Extensions.Paths").ToList();
+        if (paths.Count == 0)
+        {
+            await ShowInfoDialogAsync("Remove extension", "No extensions have been added.");
+            return;
+        }
+
+        var list = new ListView { ItemsSource = paths, SelectionMode = ListViewSelectionMode.Single };
+        list.SelectedIndex = 0;
+        var dialog = new ContentDialog
+        {
+            Title = "Remove extension",
+            Content = list,
+            PrimaryButtonText = "Remove",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = App.MainWindow?.Content is FrameworkElement root ? root.XamlRoot : null
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || list.SelectedItem is not string selected)
+        {
+            return;
+        }
+
+        paths.Remove(selected);
+        SettingsService.Set("Extensions.Paths", string.Join(';', paths));
+        await ShowInfoDialogAsync("Extension removed", $"{selected} was removed.");
+    }
+
+    private async Task CustomizePlayerBarAsync()
+    {
+        var saved = SettingsService.GetList(SettingsService.InterfacePlayerBarLayout);
+        var orderedIds = saved.Concat(PlayerBarControls.Select(control => control.Id).Where(id => !saved.Contains(id))).ToList();
+        var labels = PlayerBarControls.ToDictionary(control => control.Id, control => control.Label);
+
+        var rows = new ObservableCollection<StackPanel>(orderedIds.Select(id =>
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            row.Children.Add(new CheckBox { IsChecked = saved.Count == 0 || saved.Contains(id), MinWidth = 0 });
+            row.Children.Add(new TextBlock
+            {
+                Text = labels.TryGetValue(id, out var label) ? label : id,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            row.Tag = id;
+            return row;
+        }));
+        var list = new ListView
+        {
+            SelectionMode = ListViewSelectionMode.None,
+            CanReorderItems = true,
+            CanDragItems = true,
+            AllowDrop = true,
+            MaxHeight = 360,
+            ItemsSource = rows
+        };
+        AutomationProperties.SetName(list, "Player bar controls");
+
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(new TextBlock
+        {
+            Text = "Drag to reorder. Uncheck a control to hide it from the player bar.",
+            TextWrapping = TextWrapping.Wrap
+        });
+        content.Children.Add(list);
+        var dialog = new ContentDialog
+        {
+            Title = "Customize player bar",
+            Content = content,
+            PrimaryButtonText = "Save",
+            SecondaryButtonText = "Restore defaults",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.None)
+        {
+            return;
+        }
+
+        var layout = result == ContentDialogResult.Secondary
+            ? PlayerBarControls.Select(control => control.Id).ToList()
+            : list.Items
+                .OfType<StackPanel>()
+                .Where(row => row.Children.OfType<CheckBox>().First().IsChecked.GetValueOrDefault())
+                .Select(row => row.Tag?.ToString() ?? string.Empty)
+                .Where(id => id.Length > 0)
+                .ToList();
+
+        var isDefault = layout.SequenceEqual(PlayerBarControls.Select(control => control.Id));
+        if (isDefault)
+        {
+            SettingsService.Remove(SettingsService.InterfacePlayerBarLayout);
+        }
+        else
+        {
+            SettingsService.Set(SettingsService.InterfacePlayerBarLayout, string.Join(';', layout));
+        }
+        App.MainWindow?.ApplySettingChanged(SettingsService.InterfacePlayerBarLayout, string.Join(';', layout));
+    }
+
+    private async Task AttachSubtitlesAsync()
+    {
+        var mediaFolder = await PickFolderAsync("Choose the folder with your media");
+        if (mediaFolder is null)
+        {
+            return;
+        }
+
+        var subtitleFolder = await PickFolderAsync("Choose the folder with your subtitle files");
+        if (subtitleFolder is null)
+        {
+            return;
+        }
+
+        string[] mediaExtensions = { ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".mp3", ".flac", ".wav", ".aac", ".m4a", ".ogg" };
+        string[] subtitleExtensions = { ".srt", ".vtt", ".ass", ".ssa", ".sub" };
+        var mediaFiles = await GetMatchingFilesAsync(mediaFolder, mediaExtensions);
+        var subtitleFiles = await GetMatchingFilesAsync(subtitleFolder, subtitleExtensions);
+        var exactOnly = SettingsService.Get(SettingsService.SubtitlesFileNameMatching, "Title with extra characters")
+            .Equals("Exact", StringComparison.OrdinalIgnoreCase);
+
+        var matches = new List<SubtitleAttachMatch>();
+        foreach (var mediaFile in mediaFiles)
+        {
+            var stem = System.IO.Path.GetFileNameWithoutExtension(mediaFile.Name);
+            var subtitles = subtitleFiles
+                .Where(file => SubtitleNameMatches(file.Name, stem, exactOnly))
+                .OrderBy(file => SubtitleNameMatches(file.Name, stem, exactOnly: true) ? 0 : 1)
+                .ThenBy(file => file.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (subtitles.Count > 0)
+            {
+                matches.Add(new SubtitleAttachMatch { Media = mediaFile, Subtitles = subtitles });
+            }
+        }
+
+        if (matches.Count == 0)
+        {
+            await ShowInfoDialogAsync("Attach subtitles", "No matching subtitle files were found in those folders.");
+            return;
+        }
+
+        var review = new ListView
+        {
+            SelectionMode = ListViewSelectionMode.None,
+            MaxHeight = 360,
+            ItemsSource = matches.Select(match =>
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                row.Children.Add(new CheckBox { IsChecked = match.Include, MinWidth = 0 });
+                row.Children.Add(new TextBlock
+                {
+                    Text = match.Display,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                row.Tag = match;
+                return row;
+            }).ToList()
+        };
+        AutomationProperties.SetName(review, "Subtitle matches to attach");
+
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(new TextBlock
+        {
+            Text = "Review the matches below. Uncheck any pair you do not want to save.",
+            TextWrapping = TextWrapping.Wrap
+        });
+        content.Children.Add(review);
+        var dialog = new ContentDialog
+        {
+            Title = "Attach subtitles",
+            Content = content,
+            PrimaryButtonText = "Save attachments",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var library = await MediaLibraryStore.LoadAsync();
+        var saved = 0;
+        foreach (var row in review.Items.OfType<StackPanel>())
+        {
+            if (row.Tag is not SubtitleAttachMatch match
+                || !row.Children.OfType<CheckBox>().First().IsChecked.GetValueOrDefault())
+            {
+                continue;
+            }
+
+            var record = library.Media.FirstOrDefault(item =>
+                string.Equals(item.Path, match.Media.Path, StringComparison.OrdinalIgnoreCase));
+            if (record is null)
+            {
+                record = new LibraryMediaRecord
+                {
+                    Path = match.Media.Path,
+                    FileType = match.Media.FileType,
+                    Title = System.IO.Path.GetFileNameWithoutExtension(match.Media.Name)
+                };
+                library.Media.Add(record);
+            }
+
+            record.AccessToken = SafeAddToken(match.Media);
+            record.Subtitles.Clear();
+            foreach (var subtitle in match.Subtitles)
+            {
+                record.Subtitles.Add(new SubtitleLinkRecord
+                {
+                    Path = subtitle.Path,
+                    AccessToken = SafeAddToken(subtitle)
+                });
+            }
+            saved++;
+        }
+
+        await MediaLibraryStore.SaveAsync(library);
+        await ShowInfoDialogAsync("Subtitles attached", $"Saved subtitle attachments for {saved} media file(s).");
+    }
+
+    private static string SafeAddToken(IStorageItem item)
+    {
+        try
+        {
+            return StorageApplicationPermissions.FutureAccessList.Add(item);
+        }
+        catch (Exception)
+        {
+            return string.Empty;
+        }
+    }
+
+    private static async Task<List<StorageFile>> GetMatchingFilesAsync(StorageFolder folder, IReadOnlyCollection<string> extensions, int depth = 0)
+    {
+        var files = (await folder.GetFilesAsync())
+            .Where(file => extensions.Contains(file.FileType, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        if (depth < 4)
+        {
+            foreach (var child in await folder.GetFoldersAsync())
+            {
+                files.AddRange(await GetMatchingFilesAsync(child, extensions, depth + 1));
+            }
+        }
+        return files;
+    }
+
+    private static bool SubtitleNameMatches(string subtitleName, string mediaStem, bool exactOnly)
+    {
+        var subtitleStem = System.IO.Path.GetFileNameWithoutExtension(subtitleName);
+        if (string.Equals(subtitleStem, mediaStem, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return !exactOnly && new[] { ".", " ", "_", "-" }.Any(separator =>
+            subtitleStem.StartsWith(mediaStem + separator, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static async Task<StorageFile?> PickFileAsync(string title, params string[] extensions)
+    {
+        var picker = new FileOpenPicker
+        {
+            SuggestedStartLocation = PickerLocationId.ComputerFolder,
+            ViewMode = PickerViewMode.List,
+            CommitButtonText = "Select"
+        };
+        foreach (var extension in extensions)
+        {
+            picker.FileTypeFilter.Add(extension);
+        }
+        if (App.MainWindowHandle != 0)
+        {
+            InitializeWithWindow.Initialize(picker, App.MainWindowHandle);
+        }
+        return await picker.PickSingleFileAsync();
+    }
+
+    private static async Task<StorageFolder?> PickFolderAsync(string title)
+    {
+        var picker = new FolderPicker
+        {
+            SuggestedStartLocation = PickerLocationId.ComputerFolder,
+            ViewMode = PickerViewMode.List,
+            CommitButtonText = "Select"
+        };
+        picker.FileTypeFilter.Add("*");
+        if (App.MainWindowHandle != 0)
+        {
+            InitializeWithWindow.Initialize(picker, App.MainWindowHandle);
+        }
+        return await picker.PickSingleFolderAsync();
+    }
+
+    private static async Task LaunchFolderAsync(StorageFolder folder)
+        => await Windows.System.Launcher.LaunchFolderAsync(folder);
+
+    private static async Task ResetAllAsync()
+    {
+        SettingsService.ClearAll();
+        PlaylistStore.Save(Array.Empty<SavedPlaylist>());
+        try
+        {
+            var library = await ApplicationData.Current.LocalFolder.GetFileAsync("MediaLibrary.json");
+            await library.DeleteAsync();
+        }
+        catch (Exception)
+        {
+            // A missing library file is already a clean state.
+        }
+        App.MainWindow?.RestartOnboarding();
+    }
+
+    private static void ResetPictureSettings()
+    {
+        SettingsService.SetNumber(SettingsService.VideoHue, 0);
+        SettingsService.SetNumber(SettingsService.VideoBrightness, 100);
+        SettingsService.SetNumber(SettingsService.VideoContrast, 100);
+        SettingsService.SetNumber(SettingsService.VideoSaturation, 100);
+        SettingsService.SetNumber(SettingsService.VideoGamma, 100);
+        App.MainWindow?.ApplyVideoPictureSettings();
+    }
+
+    private static async Task ShowPluginStatusAsync()
+    {
+        var folder = System.IO.Path.Combine(AppContext.BaseDirectory, "plugins");
+        int count;
+        try
+        {
+            count = System.IO.Directory.Exists(folder)
+                ? System.IO.Directory.GetFiles(folder, "*.dll", System.IO.SearchOption.AllDirectories).Length
+                : 0;
+        }
+        catch (Exception)
+        {
+            count = 0;
+        }
+        AppLogger.Log("Info", $"Plugin scan found {count} libVLC plugin modules.");
+        await ShowInfoDialogAsync(
+            "Plugin status",
+            $"PLAY found {count} libVLC plugin modules. Plugins are loaded automatically when media is opened.");
+    }
+
+    private static async Task ShowEqualizerDialogAsync()
+    {
+        var presetBox = new ComboBox
+        {
+            ItemsSource = new[] { "None", "Rock", "Jazz", "Classical" },
+            SelectedItem = SettingsService.Get(SettingsService.AudioEqualizerPreset, "None"),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        var enableSwitch = new ToggleSwitch
+        {
+            IsOn = SettingsService.IsOn(SettingsService.AudioEqualizer),
+            OnContent = "On",
+            OffContent = "Off"
+        };
+        var sliders = Enumerable.Range(0, 10)
+            .Select(_ => new Slider
+            {
+                Minimum = -20,
+                Maximum = 20,
+                Header = "Band",
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            })
+            .ToArray();
+
+        var saved = SettingsService.GetList(SettingsService.AudioEqualizerBands).ToArray();
+        void ApplyPreset(string preset)
+        {
+            var values = preset switch
+            {
+                "Rock" => new[] { 4, 3, -2, -4, -2, 2, 4, 5, 5, 4 },
+                "Jazz" => new[] { 4, 3, 2, 1, -1, -1, 1, 2, 3, 4 },
+                "Classical" => new[] { 3, 2, 1, 0, 0, 0, 1, 2, 3, 3 },
+                _ => new[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+            };
+            for (var index = 0; index < sliders.Length; index++)
+            {
+                sliders[index].Value = values[index];
+            }
+        }
+
+        if (saved.Length == sliders.Length)
+        {
+            for (var index = 0; index < sliders.Length; index++)
+            {
+                if (double.TryParse(saved[index], out var value))
+                {
+                    sliders[index].Value = value;
+                }
+            }
+        }
+        else
+        {
+            ApplyPreset(presetBox.SelectedItem?.ToString() ?? "None");
+        }
+
+        presetBox.SelectionChanged += (_, _) => ApplyPreset(presetBox.SelectedItem?.ToString() ?? "None");
+        var content = new StackPanel { Spacing = 12 };
+        content.Children.Add(new TextBlock { Text = "Enable equalizer", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        content.Children.Add(enableSwitch);
+        content.Children.Add(new TextBlock { Text = "Preset", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        content.Children.Add(presetBox);
+        content.Children.Add(new TextBlock
+        {
+            Text = "Bands (dB)",
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+        });
+        foreach (var slider in sliders)
+        {
+            content.Children.Add(slider);
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = "Equalizer",
+            Content = new ScrollViewer { Content = content, MaxHeight = 520 },
+            PrimaryButtonText = "Apply",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = App.MainWindow?.Content is FrameworkElement root ? root.XamlRoot : null
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        SettingsService.SetOn(SettingsService.AudioEqualizer, enableSwitch.IsOn);
+        SettingsService.Set(SettingsService.AudioEqualizerPreset, presetBox.SelectedItem?.ToString() ?? "None");
+        SettingsService.Set(
+            SettingsService.AudioEqualizerBands,
+            string.Join(';', sliders.Select(slider => slider.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))));
+        App.MainWindow?.ApplyEqualizer();
+        await ShowInfoDialogAsync("Equalizer", enableSwitch.IsOn ? "The equalizer settings were applied." : "The equalizer was turned off.");
+    }
+
+    private void ToggleAdvancedPanel()
+    {
+        var panel = SettingsContentHost.Children.OfType<StackPanel>().LastOrDefault();
+        if (panel is null)
+        {
+            return;
+        }
+
+        panel.Visibility = panel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private static async Task<bool> ConfirmAsync(string title, string message, string primary)
+    {
+        if (!SettingsService.IsOn(SettingsService.GeneralShowDialogs, true))
+        {
+            AppLogger.Log("Info", $"{title}: {message}");
+            return true;
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = message,
+            PrimaryButtonText = primary,
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = App.MainWindow?.Content is FrameworkElement root ? root.XamlRoot : null
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    private static async Task ShowInfoDialogAsync(string title, string message)
+    {
+        if (!SettingsService.IsOn(SettingsService.GeneralShowDialogs, true))
+        {
+            AppLogger.Log("Info", $"{title}: {message}");
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = message,
+            CloseButtonText = "Close",
+            XamlRoot = App.MainWindow?.Content is FrameworkElement root ? root.XamlRoot : null
+        };
+        await dialog.ShowAsync();
+    }
+
+    private static void SetAutomationId(FrameworkElement element, SettingRow row, string categoryId)
+        => AutomationProperties.SetAutomationId(
+            element,
+            string.IsNullOrWhiteSpace(row.Key) ? SettingKey(categoryId, row) : row.Key);
+
+    private static Microsoft.UI.Xaml.Media.Brush GetBrush(string key, Microsoft.UI.Xaml.Media.Brush? fallback = null)
+    {
+        if (Application.Current.Resources.TryGetValue(key, out var value) &&
+            value is Microsoft.UI.Xaml.Media.Brush brush)
+        {
+            return brush;
+        }
+        return fallback ?? new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+    }
+
+    private static void SelectComboBoxValue(ComboBox combo, string value, string fallback)
+    {
+        var tagged = combo.Items
+            .OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag?.ToString(), value, StringComparison.OrdinalIgnoreCase));
+        if (tagged is not null)
+        {
+            combo.SelectedItem = tagged;
+            return;
+        }
+
+        var match = combo.Items.FirstOrDefault(item =>
+            string.Equals(item?.ToString(), value, StringComparison.OrdinalIgnoreCase));
+        if (match is not null)
+        {
+            combo.SelectedItem = match;
+            return;
+        }
+
+        var fallbackItem = combo.Items
+            .OfType<ComboBoxItem>()
+            .FirstOrDefault(item => string.Equals(item.Tag?.ToString(), fallback, StringComparison.OrdinalIgnoreCase))
+            ?? combo.Items.FirstOrDefault(item => string.Equals(item?.ToString(), fallback, StringComparison.OrdinalIgnoreCase));
+        combo.SelectedItem = fallbackItem ?? combo.Items.FirstOrDefault();
+    }
+
+    private static string GetComboBoxValue(ComboBox combo)
+    {
+        if (combo.SelectedItem is ComboBoxItem item)
+        {
+            return item.Tag?.ToString() ?? item.Content?.ToString() ?? string.Empty;
+        }
+        return combo.SelectedItem?.ToString() ?? string.Empty;
+    }
+
+    private static string SettingKey(string categoryId, SettingRow row) =>
+        string.IsNullOrWhiteSpace(row.Key)
+            ? $"settings.{categoryId}.{new string(row.Label.Select(c => char.IsLetterOrDigit(c) ? c : '.').ToArray())}"
+            : row.Key;
+
+    private static string GetString(string categoryId, SettingRow row) =>
+        ApplicationData.Current.LocalSettings.Values.TryGetValue(SettingKey(categoryId, row), out var value) && value is string text
+            ? text
+            : row.Value ?? string.Empty;
+
+    private static bool GetBool(string categoryId, SettingRow row) =>
+        ApplicationData.Current.LocalSettings.Values.TryGetValue(SettingKey(categoryId, row), out var value) && value is string text
+            ? text.Equals("ON", StringComparison.OrdinalIgnoreCase)
+            : string.Equals(row.Value, "ON", StringComparison.OrdinalIgnoreCase);
+
+    private static double GetSliderPosition(string categoryId, SettingRow row, double fallback)
+    {
+        var ticks = row.Options ?? Array.Empty<string>();
+        var maximum = Math.Max(0, ticks.Count - 1);
+        if (ApplicationData.Current.LocalSettings.Values.TryGetValue(SettingKey(categoryId, row), out var value)
+            && value is string text)
+        {
+            for (var index = 0; index < ticks.Count; index++)
+            {
+                if (string.Equals(ticks[index], text, StringComparison.OrdinalIgnoreCase))
+                {
+                    return index;
+                }
+            }
+
+            if (double.TryParse(text, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var numeric)
+                && numeric >= 0 && numeric <= maximum)
+            {
+                return numeric;
+            }
+        }
+        return Math.Clamp(fallback, 0, maximum);
+    }
+
+    private void SaveSetting(string categoryId, SettingRow row, string value)
+    {
+        var key = string.IsNullOrWhiteSpace(row.Key) ? SettingKey(categoryId, row) : row.Key;
+        var previous = GetString(categoryId, row);
+        ApplicationData.Current.LocalSettings.Values[key] = value;
+        if (string.Equals(previous, value, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        AppLogger.Log("Debug", $"{key}: {previous} -> {value}");
+        App.MainWindow?.ApplySettingChanged(key, value);
+    }
+}

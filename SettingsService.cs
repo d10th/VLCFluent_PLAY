@@ -1,0 +1,532 @@
+using System.Globalization;
+using Windows.Foundation.Collections;
+using Windows.Storage;
+
+namespace VLCFluent;
+
+/// <summary>
+/// Central access point for preferences that affect app behavior. Keeping the
+/// keys here lets the settings UI, the window and the player agree on them.
+/// </summary>
+public static class SettingsService
+{
+    public const string AppearanceTheme = "Appearance.Theme";
+    public const string AppearanceAccent = "Appearance.Accent";
+    public const string AppearanceLanguage = "Appearance.InterfaceLanguage";
+
+    public const string GeneralShowDialogs = "General.ShowDialogs";
+    public const string GeneralCheckUpdates = "General.CheckUpdates";
+    public const string GeneralDeveloperMode = "General.DeveloperMode";
+    public const string GeneralSaveLog = "General.SaveLog";
+    public const string GeneralLogDetails = "General.LogDetails";
+    public const string GeneralLogFormat = "General.LogFormat";
+    public const string GeneralExtraOptions = "General.ExtraOptions";
+    public const string GeneralShowMinorWarnings = "General.ShowMinorWarnings";
+    public const string GeneralCollectStatistics = "General.CollectPlaybackStatistics";
+
+    public const string InterfaceSkinEnabled = "Interface.UseCustomSkin";
+    public const string InterfaceSkinPath = "Interface.SkinFile";
+    public const string InterfaceRememberWindow = "Interface.RememberWindow";
+    public const string InterfaceAlwaysOnTop = "Interface.KeepWindowAboveOtherWindows";
+    public const string InterfaceShowDecorations = "Interface.ShowWindowDecorations";
+    public const string InterfaceShowFileName = "Interface.ShowFileNameInTitleBar";
+    public const string InterfaceCompactMode = "Interface.StartInCompactMode";
+    public const string InterfaceAutoHide = "Interface.AutoHideControls";
+    public const string InterfaceHideAfter = "Interface.HideAfter";
+    public const string InterfaceShowFullscreenControls = "Interface.ShowControlsInFullscreen";
+    public const string InterfaceTrayIcon = "Interface.ShowSystemTrayIcon";
+    public const string InterfaceStartMinimized = "Interface.StartMinimizedToTray";
+    public const string InterfaceTrackPopup = "Interface.TrackChangePopup";
+    public const string InterfacePopupDuration = "Interface.PopupDuration";
+    public const string InterfacePlaylistTree = "Interface.ShowPlaylistTree";
+    public const string InterfacePlayerBarLayout = "Interface.PlayerBarLayout";
+
+    public const string PrivacySaveRecents = "Privacy.SaveRecentlyPlayed";
+    public const string PrivacyRememberPosition = "Privacy.RememberPlaybackPosition";
+    public const string PrivacyNeverRemember = "Privacy.NeverRememberMatching";
+    public const string PrivacyFetchMetadata = "Privacy.FetchTitlesAndArtwork";
+    public const string PrivacyLastFm = "Privacy.SubmitToLastFm";
+    public const string PrivacyLastFmUser = "Privacy.LastFmUsername";
+    public const string PrivacyLastFmUrl = "Privacy.LastFmSubmissionUrl";
+
+    public const string ControlsVeryShortSkip = "Controls.VeryShortSkip";
+    public const string ControlsShortSkip = "Controls.ShortSkip";
+    public const string ControlsMediumSkip = "Controls.MediumSkip";
+    public const string ControlsLongSkip = "Controls.LongSkip";
+    public const string ControlsVideoSingleClick = "Controls.VideoSingleClick";
+    public const string ControlsVideoDoubleClick = "Controls.VideoDoubleClick";
+    public const string ControlsWheel = "Controls.ScrollWheel";
+    public const string ControlsHorizontalWheel = "Controls.HorizontalScroll";
+    public const string ControlsReverseScroll = "Controls.ReverseScroll";
+    public const string ControlsShortcuts = "Controls.Shortcuts.Json";
+
+    public const string PlaybackEngine = "Playback.Engine";
+    public const string PlaybackContinue = "Playback.ContinueWhereLeftOff";
+    public const string PlaybackAutoplay = "Playback.StartPlayingWhenOpened";
+    public const string PlaybackDefaultRate = "Playback.DefaultPlaybackSpeed";
+    public const string PlaybackRepeat = "Playback.Repeat";
+    public const string PlaybackShuffle = "Playback.Shuffle";
+    public const string PlaybackStopAfterEach = "Playback.StopAfterEachItem";
+    public const string PlaybackWhenFinished = "Playback.WhenFinished";
+    public const string PlaybackSeekPrecise = "Playback.SeekPrecisely";
+    public const string PlaybackSeekThumbnail = "Playback.ShowSeekThumbnail";
+    public const string PlaybackTimeShiftFolder = "Playback.TimeShiftFolder";
+    public const string PlaybackTimeShiftGranularity = "Playback.TimeShiftGranularity";
+
+    public const string VideoEnable = "Video.EnableVideo";
+    public const string VideoStartFullscreen = "Video.StartVideosFullscreen";
+    public const string VideoHue = "Video.Hue";
+    public const string VideoBrightness = "Video.Brightness";
+    public const string VideoContrast = "Video.Contrast";
+    public const string VideoSaturation = "Video.Saturation";
+    public const string VideoGamma = "Video.Gamma";
+    public const string VideoAspectRatio = "Video.AspectRatio";
+    public const string VideoCrop = "Video.Crop";
+    public const string VideoZoom = "Video.Zoom";
+    public const string VideoDeinterlace = "Video.Deinterlacing";
+    public const string VideoSnapshotFolder = "Video.SnapshotFolder";
+    public const string VideoSnapshotPrefix = "Video.SnapshotPrefix";
+    public const string VideoSnapshotFormat = "Video.SnapshotFormat";
+
+    public const string AudioEnable = "Audio.EnableAudio";
+    public const string AudioMaxVolume = "Audio.MaximumVolume";
+    public const string AudioStartupVolume = "Audio.StartupVolume";
+    public const string AudioVolumeStep = "Audio.VolumeStep";
+    public const string AudioEqualizer = "Audio.Equalizer";
+    public const string AudioEqualizerPreset = "Audio.EqualizerPreset";
+    public const string AudioEqualizerBands = "Audio.EqualizerBands";
+
+    public const string SubtitlesRenderer = "Subtitles.Renderer";
+    public const string SubtitlesLoadAutomatically = "Subtitles.LoadAutomatically";
+    public const string SubtitlesFileNameMatching = "Subtitles.FileNameMatching";
+    public const string SubtitlesEnabled = "Subtitles.Enabled";
+    public const string SubtitlesFont = "Subtitles.Font";
+    public const string SubtitlesFontSize = "Subtitles.FontSize";
+    public const string SubtitlesBold = "Subtitles.Bold";
+    public const string SubtitlesTextColor = "Subtitles.TextColor";
+    public const string SubtitlesTextOpacity = "Subtitles.TextOpacity";
+    public const string SubtitlesOutlineColor = "Subtitles.OutlineColor";
+    public const string SubtitlesBackground = "Subtitles.Background";
+    public const string SubtitlesBackgroundColor = "Subtitles.BackgroundColor";
+    public const string SubtitlesBackgroundOpacity = "Subtitles.BackgroundOpacity";
+    public const string SubtitlesVerticalPosition = "Subtitles.VerticalPosition";
+    public const string SubtitlesDelay = "Subtitles.Delay";
+
+    public const string LibraryFolderRecursion = "Library.FolderRecursion";
+    public const string LibraryShowHidden = "Library.ShowHiddenFiles";
+    public const string LibraryFetchArtwork = "Library.FetchArtwork";
+
+    public const string NetworkHttpProxy = "Network.HttpProxy";
+    public const string NetworkHttpProxyAddress = "Network.HttpProxyAddress";
+    public const string NetworkVerifyCertificates = "Network.VerifyCertificates";
+    public const string NetworkBuffering = "Network.Buffering";
+
+    public const string InterfacePlayInMainWindow = "Interface.PlayVideoInsideMainWindow";
+    public const string InterfaceOpenFullscreenOn = "Interface.OpenFullscreenOn";
+
+    public const string LibraryAddToPlaylist = "Library.AddToPlaylistInsteadOfReplacing";
+
+    public const string PerformanceHardwareDecoding = "Performance.HardwareDecoding";
+    public const string PerformanceDecodingThreads = "Performance.DecodingThreads";
+
+    public const string Visualizer = "Audio.Visualizer";
+    public const string AudioLastVolume = "Audio.LastVolume";
+
+    private static IPropertySet Values => ApplicationData.Current.LocalSettings.Values;
+
+    public static string Get(string key, string fallback = "")
+        => Values.TryGetValue(key, out var value) && value is string text ? text : fallback;
+
+    public static void Set(string key, string value) => Values[key] = value;
+
+    public static bool IsOn(string key, bool fallback = false)
+    {
+        var value = Get(key, fallback ? "ON" : "OFF");
+        return value.Equals("ON", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("true", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("1", StringComparison.Ordinal);
+    }
+
+    public static void SetOn(string key, bool value) => Set(key, value ? "ON" : "OFF");
+
+    public static bool IsOff(string key, bool fallback = true) => !IsOn(key, !fallback);
+
+    public static double GetNumber(string key, double fallback)
+        => Values.TryGetValue(key, out var value) && value is string text
+            && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+                ? number
+                : fallback;
+
+    public static void SetNumber(string key, double value)
+        => Set(key, value.ToString("0.##", CultureInfo.InvariantCulture));
+
+    public static IReadOnlyList<string> GetList(string key)
+        => Get(key)
+            .Split(new[] { ';', '\n', ',' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .ToArray();
+
+    public static bool HasValue(string key) => Values.ContainsKey(key);
+
+    public static void Remove(string key) => Values.Remove(key);
+
+    public static void ClearAll() => Values.Clear();
+
+    public static string[] GetExtraLibVlcOptions()
+        => Get(GeneralExtraOptions)
+            .Split(new[] { '\r', '\n' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .ToArray();
+
+    public static double GetRate(string key, double fallback = 1)
+    {
+        var text = Get(key);
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var rate) && rate > 0
+            ? rate
+            : fallback;
+    }
+
+    public static int GetPercent(string key, int fallback)
+    {
+        var text = Get(key);
+        var digits = new string(text.Where(char.IsDigit).ToArray());
+        return int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out var percent)
+            ? Math.Clamp(percent, 0, 300)
+            : fallback;
+    }
+
+    public static long GetSkipMilliseconds(string key, long fallback)
+    {
+        var text = Get(key);
+        var number = new string(text.Where(char.IsDigit).ToArray());
+        if (!double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var amount))
+        {
+            return fallback;
+        }
+
+        return (long)(amount * (text.Contains("min", StringComparison.OrdinalIgnoreCase) ? 60_000 : 1000));
+    }
+
+    public static double GetAutoHideSeconds()
+        => Get(InterfaceHideAfter, "2.5 s") switch
+        {
+            "5 s" => 5,
+            "10 s" => 10,
+            _ => 2.5
+        };
+
+    public static int GetRepeatMode()
+        => Get(PlaybackRepeat, "Off") switch
+        {
+            "One" => 2,
+            "All" => 1,
+            _ => 0
+        };
+
+    public static long GetSubtitleDelayMicroseconds()
+    {
+        var text = Get(SubtitlesDelay, "0 s");
+        var sign = text.StartsWith('-') ? -1 : 1;
+        var digits = new string(text.Where(char.IsDigit).ToArray());
+        return double.TryParse(digits, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
+            ? (long)(sign * seconds * 1_000_000)
+            : 0;
+    }
+
+    public static bool MatchesNeverRemember(string path)
+        => GetList(PrivacyNeverRemember)
+            .Any(pattern => path.Contains(pattern, StringComparison.OrdinalIgnoreCase));
+
+    public static double[] GetEqualizerPresetBands(string preset) => preset switch
+    {
+        "Rock" => new double[] { 4, 3, -2, -4, -2, 2, 4, 5, 5, 4 },
+        "Jazz" => new double[] { 4, 3, 2, 1, -1, -1, 1, 2, 3, 4 },
+        "Classical" => new double[] { 3, 2, 1, 0, 0, 0, 1, 2, 3, 3 },
+        _ => new double[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+    };
+
+    /// <summary>
+    /// Builds the libVLC engine options that come from PLAY settings. Engine
+    /// options are fixed for the lifetime of a LibVLC instance, so changes are
+    /// applied to the next source that uses libVLC.
+    /// </summary>
+    public static string[] GetLibVlcOptions()
+    {
+        var options = new List<string>(GetExtraLibVlcOptions());
+
+        // The subtitle renderer only chooses the caption style source. The media
+        // engine is selected by Playback.Engine; both caption-style paths below
+        // are expressed as libVLC text-renderer options.
+        options.AddRange(Get(SubtitlesRenderer, "Windows").Equals("Windows", StringComparison.OrdinalIgnoreCase)
+            ? GetSystemCaptionOptions()
+            : GetSubtitleLibVlcOptions());
+
+        if (!IsOn(VideoEnable, true))
+        {
+            options.Add("--no-video");
+        }
+        if (!IsOn(AudioEnable, true))
+        {
+            options.Add("--no-audio");
+        }
+        if (!IsOn(SubtitlesEnabled, true))
+        {
+            options.Add("--no-spu");
+        }
+        if (!IsOn(PlaybackSeekPrecise, true))
+        {
+            options.Add("--input-fast-seek");
+        }
+
+        options.Add(Get(NetworkBuffering, "Normal") switch
+        {
+            "Low" => "--network-caching=300",
+            "High" => "--network-caching=3000",
+            _ => "--network-caching=1000"
+        });
+
+        var timeShiftFolder = Get(PlaybackTimeShiftFolder);
+        if (!string.IsNullOrWhiteSpace(timeShiftFolder))
+        {
+            options.Add($"--input-timeshift-path={timeShiftFolder}");
+            options.Add(Get(PlaybackTimeShiftGranularity, "Medium") switch
+            {
+                "Small" => "--input-timeshift-granularity=4000000",
+                "Large" => "--input-timeshift-granularity=64000000",
+                _ => "--input-timeshift-granularity=16000000"
+            });
+        }
+
+        var proxyMode = Get(NetworkHttpProxy, "System proxy");
+        if (proxyMode.Equals("Direct", StringComparison.OrdinalIgnoreCase))
+        {
+            options.Add("--no-http-proxy");
+        }
+        else if (proxyMode.Equals("Manual", StringComparison.OrdinalIgnoreCase))
+        {
+            var address = Get(NetworkHttpProxyAddress);
+            if (!string.IsNullOrWhiteSpace(address))
+            {
+                options.Add($"--http-proxy={address}");
+            }
+        }
+
+        if (!IsOn(NetworkVerifyCertificates, true))
+        {
+            options.Add("--no-gnutls-system-trust");
+        }
+
+        options.AddRange(Get(PerformanceHardwareDecoding, "Automatic") switch
+        {
+            "Off" => new[] { "--avcodec-hw=none" },
+            "On" => new[] { "--avcodec-hw=any" },
+            _ => Array.Empty<string>()
+        });
+
+        var threads = (int)GetNumber(PerformanceDecodingThreads, 0);
+        if (threads > 0)
+        {
+            options.Add($"--avcodec-threads={threads}");
+        }
+
+        return options.ToArray();
+    }
+
+    /// <summary>
+    /// Builds libVLC command-line options from the subtitle appearance settings.
+    /// These are applied when the engine is created, so changes take effect on
+    /// the next source that uses libVLC.
+    /// </summary>
+    public static string[] GetSubtitleLibVlcOptions()
+    {
+        var options = new List<string>();
+        var font = Get(SubtitlesFont, "System, sans-serif");
+        if (!string.IsNullOrWhiteSpace(font) && !font.StartsWith("System", StringComparison.OrdinalIgnoreCase))
+        {
+            options.Add($"--freetype-font={font}");
+        }
+
+        if (IsOn(SubtitlesBold))
+        {
+            options.Add("--freetype-bold");
+        }
+
+        options.Add($"--freetype-color={ToVlcRgb(Get(SubtitlesTextColor, "#FFFFFF"))}");
+        options.Add($"--freetype-opacity={PercentToByte(GetPercent(SubtitlesTextOpacity, 100))}");
+
+        if (Get(SubtitlesBackground, "None").Equals("Box", StringComparison.OrdinalIgnoreCase))
+        {
+            options.Add($"--freetype-background-color={ToVlcRgb(Get(SubtitlesBackgroundColor, "#000000"))}");
+            options.Add($"--freetype-background-opacity={PercentToByte(GetPercent(SubtitlesBackgroundOpacity, 50))}");
+        }
+        else
+        {
+            options.Add("--freetype-background-opacity=0");
+        }
+
+        options.Add($"--freetype-rel-fontsize={Get(SubtitlesFontSize, "Automatic") switch
+        {
+            "Medium" => 19,
+            "Large" => 24,
+            "Small" => 10,
+            _ => 16
+        }}");
+
+        options.Add($"--sub-margin={Get(SubtitlesVerticalPosition, "Bottom") switch
+        {
+            "Top" => 40,
+            "Middle" => 20,
+            _ => 0
+        }}");
+
+        return options.ToArray();
+    }
+
+    /// <summary>
+    /// A renderer-independent caption style. MPV uses this because its subtitle
+    /// properties are set at runtime instead of through engine startup options.
+    /// </summary>
+    public sealed record CaptionStyle(
+        string Font,
+        double FontSize,
+        bool Bold,
+        string TextColor,
+        double TextOpacity,
+        string OutlineColor,
+        string Background,
+        string BackgroundColor,
+        double BackgroundOpacity,
+        double VerticalPosition);
+
+    public static CaptionStyle GetCaptionStyle()
+    {
+        if (!Get(SubtitlesRenderer, "Windows").Equals("Windows", StringComparison.OrdinalIgnoreCase))
+        {
+            return new CaptionStyle(
+                Get(SubtitlesFont, "System, sans-serif"),
+                Get(SubtitlesFontSize, "Automatic") switch
+                {
+                    "Small" => 10,
+                    "Medium" => 19,
+                    "Large" => 24,
+                    _ => 16
+                },
+                IsOn(SubtitlesBold),
+                Get(SubtitlesTextColor, "#FFFFFF"),
+                GetPercent(SubtitlesTextOpacity, 100),
+                Get(SubtitlesOutlineColor, "#000000"),
+                Get(SubtitlesBackground, "None"),
+                Get(SubtitlesBackgroundColor, "#000000"),
+                GetPercent(SubtitlesBackgroundOpacity, 50),
+                Get(SubtitlesVerticalPosition, "Bottom") switch
+                {
+                    "Top" => 110,
+                    "Middle" => 50,
+                    _ => 100
+                });
+        }
+
+        try
+        {
+            var textOpacity = GetCaptionOpacity(Windows.Media.ClosedCaptioning.ClosedCaptionProperties.FontOpacity);
+            var backgroundOpacity = GetCaptionOpacity(Windows.Media.ClosedCaptioning.ClosedCaptionProperties.BackgroundOpacity);
+            return new CaptionStyle(
+                "System, sans-serif",
+                Windows.Media.ClosedCaptioning.ClosedCaptionProperties.FontSize switch
+                {
+                    Windows.Media.ClosedCaptioning.ClosedCaptionSize.FiftyPercent => 10,
+                    Windows.Media.ClosedCaptioning.ClosedCaptionSize.OneHundredFiftyPercent => 19,
+                    Windows.Media.ClosedCaptioning.ClosedCaptionSize.TwoHundredPercent => 24,
+                    _ => 16
+                },
+                false,
+                ToHex(Windows.Media.ClosedCaptioning.ClosedCaptionProperties.ComputedFontColor),
+                textOpacity / 255.0 * 100,
+                "#000000",
+                backgroundOpacity <= 0 ? "None" : "Box",
+                ToHex(Windows.Media.ClosedCaptioning.ClosedCaptionProperties.ComputedBackgroundColor),
+                backgroundOpacity / 255.0 * 100,
+                100);
+        }
+        catch (Exception)
+        {
+            // Some Windows editions do not expose caption preferences to desktop apps.
+            return new CaptionStyle(
+                "System, sans-serif",
+                16,
+                false,
+                "#FFFFFF",
+                100,
+                "#000000",
+                "None",
+                "#000000",
+                0,
+                100);
+        }
+    }
+
+    private static string ToHex(Windows.UI.Color color) =>
+        $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+
+    /// <summary>
+    /// Maps the Windows closed-caption preferences to libVLC's text renderer.
+    /// This keeps the Windows option a caption-style choice; it never becomes
+    /// a media playback engine.
+    /// </summary>
+    private static string[] GetSystemCaptionOptions()
+    {
+        try
+        {
+            var textColor = Windows.Media.ClosedCaptioning.ClosedCaptionProperties.ComputedFontColor;
+            var backgroundColor = Windows.Media.ClosedCaptioning.ClosedCaptionProperties.ComputedBackgroundColor;
+            var textOpacity = GetCaptionOpacity(Windows.Media.ClosedCaptioning.ClosedCaptionProperties.FontOpacity);
+            var backgroundOpacity = GetCaptionOpacity(Windows.Media.ClosedCaptioning.ClosedCaptionProperties.BackgroundOpacity);
+            var fontSize = Windows.Media.ClosedCaptioning.ClosedCaptionProperties.FontSize switch
+            {
+                Windows.Media.ClosedCaptioning.ClosedCaptionSize.FiftyPercent => 10,
+                Windows.Media.ClosedCaptioning.ClosedCaptionSize.OneHundredFiftyPercent => 19,
+                Windows.Media.ClosedCaptioning.ClosedCaptionSize.TwoHundredPercent => 24,
+                _ => 16
+            };
+
+            return new[]
+            {
+                $"--freetype-color={ToVlcRgb(textColor)}",
+                $"--freetype-opacity={textOpacity}",
+                $"--freetype-background-color={ToVlcRgb(backgroundColor)}",
+                $"--freetype-background-opacity={backgroundOpacity}",
+                $"--freetype-rel-fontsize={fontSize}"
+            };
+        }
+        catch (Exception)
+        {
+            // Some Windows editions may not expose caption preferences to desktop apps.
+            return Array.Empty<string>();
+        }
+    }
+
+    private static int ToVlcRgb(Windows.UI.Color color) => (color.R << 16) | (color.G << 8) | color.B;
+
+    private static int GetCaptionOpacity(Windows.Media.ClosedCaptioning.ClosedCaptionOpacity opacity) => opacity switch
+    {
+        Windows.Media.ClosedCaptioning.ClosedCaptionOpacity.SeventyFivePercent => 191,
+        Windows.Media.ClosedCaptioning.ClosedCaptionOpacity.TwentyFivePercent => 64,
+        Windows.Media.ClosedCaptioning.ClosedCaptionOpacity.ZeroPercent => 0,
+        _ => 255
+    };
+
+    private static int PercentToByte(double percent)
+        => (int)Math.Clamp(Math.Round(percent * 2.55), 0, 255);
+
+    private static int ToVlcRgb(string hex)
+    {
+        var value = hex.TrimStart('#');
+        if (value.Length != 6
+            || !byte.TryParse(value[..2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var red)
+            || !byte.TryParse(value[2..4], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var green)
+            || !byte.TryParse(value[4..6], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var blue))
+        {
+            return 0xFFFFFF;
+        }
+
+        return (red << 16) | (green << 8) | blue;
+    }
+}
