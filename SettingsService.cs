@@ -87,14 +87,53 @@ public static class SettingsService
     public const string VideoSnapshotFolder = "Video.SnapshotFolder";
     public const string VideoSnapshotPrefix = "Video.SnapshotPrefix";
     public const string VideoSnapshotFormat = "Video.SnapshotFormat";
+    public const string VideoSnapshotSize = "Video.SnapshotSize";
+    public const string VideoSnapshotSequential = "Video.SnapshotSequential";
+    public const string VideoSnapshotPreview = "Video.SnapshotPreview";
+    public const string VideoDeinterlaceMethod = "Video.DeinterlaceMethod";
+    public const string VideoScaleToWindow = "Video.ScaleToWindow";
+    public const string VideoCustomAspectRatio = "Video.CustomAspectRatio";
+    public const string VideoCustomCrop = "Video.CustomCropRatio";
+    public const string VideoMonitorPixelAspect = "Video.MonitorPixelAspect";
+    public const string VideoResizeToVideo = "Video.ResizeWindowToFit";
+    public const string VideoPauseWhenMinimized = "Video.PauseWhenMinimized";
+    public const string VideoBringToFront = "Video.BringToFront";
+    public const string VideoPreferredQuality = "Video.PreferredQuality";
+    public const string VideoDisableScreensaver = "Video.DisableScreensaver";
+    public const string VideoWallpaper = "Video.Wallpaper";
+    public const string VideoPosition = "Video.Position";
 
     public const string AudioEnable = "Audio.EnableAudio";
+    public const string AudioOutputDevice = "Audio.OutputDevice";
+    public const string AudioOutputDeviceName = "Audio.OutputDeviceName";
+    public const string AudioSpeakerSetup = "Audio.SpeakerSetup";
+    public const string AudioPassthrough = "Audio.Passthrough";
+    public const string AudioDolbySurround = "Audio.DolbySurround";
+    public const string AudioResamplingQuality = "Audio.ResamplingQuality";
+    public const string AudioMediaRole = "Audio.MediaRole";
+    public const string AudioVisualizerSize = "Audio.VisualizerSize";
     public const string AudioMaxVolume = "Audio.MaximumVolume";
     public const string AudioStartupVolume = "Audio.StartupVolume";
     public const string AudioVolumeStep = "Audio.VolumeStep";
     public const string AudioEqualizer = "Audio.Equalizer";
     public const string AudioEqualizerPreset = "Audio.EqualizerPreset";
     public const string AudioEqualizerBands = "Audio.EqualizerBands";
+    public const string AudioEqualizerPreamp = "Audio.EqualizerPreamp";
+    public const string AudioEqualizerTwoPass = "Audio.EqualizerTwoPass";
+    public const string AudioNormalizeLoudness = "Audio.NormalizeLoudness";
+    public const string AudioNormalizeTarget = "Audio.NormalizeTarget";
+    public const string AudioNightMode = "Audio.NightMode";
+    public const string AudioReplayGain = "Audio.ReplayGain";
+    public const string AudioReplayGainPreamp = "Audio.ReplayGainPreamp";
+    public const string AudioSpatial = "Audio.SpatialAudio";
+    public const string AudioSpatialMode = "Audio.SpatialAudioMode";
+    public const string AudioStereoWiden = "Audio.StereoWidening";
+    public const string AudioCompressor = "Audio.Compressor";
+    public const string AudioChorus = "Audio.ChorusFlanger";
+    public const string AudioKaraoke = "Audio.Karaoke";
+    public const string AudioPitchShift = "Audio.PitchShift";
+    public const string AudioPreferredLanguage = "Audio.PreferredLanguage";
+    public const string AudioDelay = "Audio.Delay";
 
     public const string SubtitlesRenderer = "Subtitles.Renderer";
     public const string SubtitlesLoadAutomatically = "Subtitles.LoadAutomatically";
@@ -235,13 +274,159 @@ public static class SettingsService
         => GetList(PrivacyNeverRemember)
             .Any(pattern => path.Contains(pattern, StringComparison.OrdinalIgnoreCase));
 
-    public static double[] GetEqualizerPresetBands(string preset) => preset switch
+    /// <summary>
+    /// The equalizer presets libVLC ships with, using the same ten band
+    /// amplitudes (dB) so a preset sounds the same here as in VLC.
+    /// </summary>
+    public static readonly (string Name, double[] Bands)[] EqualizerPresets =
     {
-        "Rock" => new double[] { 4, 3, -2, -4, -2, 2, 4, 5, 5, 4 },
-        "Jazz" => new double[] { 4, 3, 2, 1, -1, -1, 1, 2, 3, 4 },
-        "Classical" => new double[] { 3, 2, 1, 0, 0, 0, 1, 2, 3, 3 },
-        _ => new double[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+        ("Flat", new double[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }),
+        ("Classical", new double[] { 0, 0, 0, 0, 0, 0, -4, -4, -4, -6 }),
+        ("Club", new double[] { 0, 0, 8, 5, 5, 5, 3, 0, 0, 0 }),
+        ("Dance", new double[] { 9, 7, 2, 0, 0, -5, -7, -7, 0, 0 }),
+        ("Full bass", new double[] { -8, -6, -2, 3, 7, 9, 9, 9, 9, 9 }),
+        ("Full bass and treble", new double[] { 5, 3, -3, -5, -2, 4, 8, 9, 9, 9 }),
+        ("Full treble", new double[] { -9, -9, -9, -4, 2, 11, 16, 16, 16, 16 }),
+        ("Headphones", new double[] { 4, 3, 1, -2, -1, 1, 3, 6, 8, 9 }),
+        ("Large hall", new double[] { 10, 10, 5, 5, 0, -3, -4, -4, -4, 0 }),
+        ("Live", new double[] { -3, 0, 3, 4, 4, 4, 2, 2, 2, 2 }),
+        ("Party", new double[] { 6, 6, 0, 0, 0, 0, 0, 0, 6, 6 }),
+        ("Pop", new double[] { -1, 2, 5, 6, 6, 4, 0, -2, -2, -1 }),
+        ("Reggae", new double[] { 0, 0, 0, -4, 0, 4, 6, 6, 6, 6 }),
+        ("Rock", new double[] { 5, 4, 2, -1, -2, 0, 3, 5, 6, 6 }),
+        ("Ska", new double[] { -1, -3, -3, 0, 3, 5, 6, 6, 5, 2 }),
+        ("Soft", new double[] { 3, 1, 0, -1, 0, 2, 5, 6, 6, 5 }),
+        ("Soft rock", new double[] { 2, 1, 0, -1, -1, 0, 2, 4, 5, 5 }),
+        ("Techno", new double[] { 6, 5, 1, -3, -3, 0, 5, 8, 8, 7 })
     };
+
+    public static readonly string[] EqualizerPresetNames =
+        EqualizerPresets.Select(preset => preset.Name).ToArray();
+
+    /// <summary>Frequencies of the ten libVLC equalizer bands, in Hz.</summary>
+    public static readonly int[] EqualizerFrequencies = { 60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000 };
+
+    public static double[] GetEqualizerPresetBands(string preset)
+    {
+        var match = EqualizerPresets.FirstOrDefault(item =>
+            item.Name.Equals(preset, StringComparison.OrdinalIgnoreCase));
+        return match.Bands ?? EqualizerPresets[0].Bands;
+    }
+
+    /// <summary>
+    /// Builds the libVLC audio filter chain from the Effects and Loudness
+    /// settings. Filters are engine options, so a change restarts the engine.
+    /// </summary>
+    public static string[] GetAudioFilterOptions()
+    {
+        var filters = new List<string>();
+        var options = new List<string>();
+
+        if (IsOn(AudioNormalizeLoudness))
+        {
+            filters.Add("normvol");
+            var target = GetNumber(AudioNormalizeTarget, 1);
+            if (target > 0 && Math.Abs(target - 1) > 0.001)
+            {
+                options.Add($"--norm-max-level={target.ToString("0.##", CultureInfo.InvariantCulture)}");
+            }
+        }
+
+        var replayGain = Get(AudioReplayGain, "Off");
+        options.Add(replayGain.Equals("Track", StringComparison.OrdinalIgnoreCase)
+            ? "--audio-replay-gain-mode=track"
+            : replayGain.Equals("Album", StringComparison.OrdinalIgnoreCase)
+                ? "--audio-replay-gain-mode=album"
+                : "--audio-replay-gain-mode=none");
+
+        var replayGainPreamp = GetNumber(AudioReplayGainPreamp, 0);
+        if (Math.Abs(replayGainPreamp) > 0.001)
+        {
+            options.Add($"--audio-replay-gain-preamp={replayGainPreamp.ToString("0.##", CultureInfo.InvariantCulture)}");
+        }
+
+        if (IsOn(AudioNightMode) || IsOn(AudioCompressor))
+        {
+            filters.Add("compressor");
+        }
+
+        if (IsOn(AudioSpatial))
+        {
+            filters.Add("spatializer");
+            var surround = Get(AudioSpatialMode, "Headphone virtualization")
+                .Equals("Surround", StringComparison.OrdinalIgnoreCase);
+            options.Add(surround ? "--spatializer-wet=1.0" : "--spatializer-wet=0.8");
+            options.Add(surround ? "--spatializer-dry=0.1" : "--spatializer-dry=0.3");
+        }
+
+        if (IsOn(AudioStereoWiden))
+        {
+            filters.Add("stereowiden");
+        }
+
+        if (IsOn(AudioChorus))
+        {
+            filters.Add("chorus");
+        }
+
+        if (IsOn(AudioKaraoke))
+        {
+            filters.Add("karaoke");
+        }
+
+        var pitchShift = GetNumber(AudioPitchShift, 0);
+        if (Math.Abs(pitchShift) > 0.001)
+        {
+            filters.Add("scaletempo_pitch");
+            options.Add($"--pitch-shift={pitchShift.ToString("0.##", CultureInfo.InvariantCulture)}");
+        }
+
+        if (IsOn(AudioEqualizer))
+        {
+            filters.Add("equalizer");
+            if (IsOn(AudioEqualizerTwoPass))
+            {
+                options.Add("--equalizer-2pass");
+            }
+        }
+
+        if (filters.Count > 0)
+        {
+            options.Insert(0, $"--audio-filter={string.Join(':', filters.Distinct())}");
+        }
+
+        return options.ToArray();
+    }
+
+    /// <summary>Audio delay from the Tracks settings, in seconds.</summary>
+    public static double GetAudioDelaySeconds()
+        => GetNumber(AudioDelay, 0);
+
+    /// <summary>
+    /// Resolves the libVLC deinterlace mode from the Deinterlacing and Method
+    /// settings. A null result turns deinterlacing off.
+    /// </summary>
+    public static string? GetDeinterlaceMode()
+    {
+        var mode = Get(VideoDeinterlace, "Automatic");
+        if (mode.Equals("Off", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (mode.Equals("On", StringComparison.OrdinalIgnoreCase))
+        {
+            return Get(VideoDeinterlaceMethod, "Automatic") switch
+            {
+                "Bob" => "bob",
+                "Linear" => "linear",
+                "Yadif" => "yadif",
+                _ => "auto"
+            };
+        }
+
+        return "auto";
+    }
 
     /// <summary>
     /// Builds the libVLC engine options that come from PLAY settings. Engine
@@ -326,6 +511,82 @@ public static class SettingsService
         {
             options.Add($"--avcodec-threads={threads}");
         }
+
+        var audioLanguage = Get(AudioPreferredLanguage, "System language");
+        if (!audioLanguage.Equals("System language", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(audioLanguage))
+        {
+            options.Add($"--audio-language={audioLanguage}");
+        }
+
+        if (!IsOn(VideoDisableScreensaver, true))
+        {
+            options.Add("--no-disable-screensaver");
+        }
+
+        if (IsOn(VideoWallpaper))
+        {
+            options.Add("--video-wallpaper");
+        }
+
+        var speakerSetup = Get(AudioSpeakerSetup, "Automatic");
+        if (!speakerSetup.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
+        {
+            // Speaker layouts are exposed by the DirectSound output. Keeping
+            // mmdevice for the default player would silently ignore the choice.
+            options.Add("--aout=directsound");
+            options.Add($"--directx-audio-speaker={speakerSetup.ToLowerInvariant()}");
+        }
+
+        var passthrough = Get(AudioPassthrough, "Disabled");
+        if (!passthrough.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+        {
+            if (speakerSetup.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
+            {
+                options.Add($"--mmdevice-passthrough={(passthrough.StartsWith("AC3", StringComparison.OrdinalIgnoreCase) ? "1" : "2")}");
+            }
+            else
+            {
+                options.Add("--spdif");
+            }
+        }
+
+        options.Add(Get(AudioDolbySurround, "Automatic") switch
+        {
+            "On" => "--force-dolby-surround=1",
+            "Off" => "--force-dolby-surround=2",
+            _ => "--force-dolby-surround=0"
+        });
+
+        options.Add("--audio-resampler=speex_resampler");
+        options.Add($"--speex-resampler-quality={Get(AudioResamplingQuality, "Balanced") switch
+        {
+            "Low" => 0,
+            "High" => 10,
+            _ => 5
+        }}");
+
+        var mediaRole = Get(AudioMediaRole, "Video");
+        if (!string.IsNullOrWhiteSpace(mediaRole))
+        {
+            options.Add($"--role={mediaRole.ToLowerInvariant()}");
+        }
+
+        var monitorPar = Get(VideoMonitorPixelAspect, "1:1");
+        if (!string.IsNullOrWhiteSpace(monitorPar)
+            && !monitorPar.Equals("1:1", StringComparison.OrdinalIgnoreCase))
+        {
+            options.Add($"--monitor-par={monitorPar}");
+        }
+
+        options.Add(Get(VideoPreferredQuality, "Best available") switch
+        {
+            "High" => "--adaptive-logic=rate",
+            "Normal" => "--adaptive-logic=lowest",
+            _ => "--adaptive-logic=highest"
+        });
+
+        options.AddRange(GetAudioFilterOptions());
 
         return options.ToArray();
     }

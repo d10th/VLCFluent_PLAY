@@ -191,7 +191,7 @@ public sealed partial class SettingsPage : Page
         new SettingsCategory("playback", "Playback", "Playback Preferences", new[]
         {
             Sec("Engine",
-                K(SettingsService.PlaybackEngine, CA("Playback engine", "libVLC", "playback-engine",
+                K(SettingsService.PlaybackEngine, CA("Playback engine", "Windows", "playback-engine",
                     key: SettingsService.PlaybackEngine,
                     options: new[] { "Windows", "libVLC", "Automatic" }) with
                 {
@@ -204,7 +204,7 @@ public sealed partial class SettingsPage : Page
                 K(SettingsService.PlaybackDefaultRate, S("Default playback speed", "0.25", "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2") with { DefaultNumber = 3 }),
                 T("Pause when another app uses audio", true)),
             Sec("Tracks",
-                C("Preferred video quality", "Best available", "Best available", "High", "Normal"),
+                K(SettingsService.VideoPreferredQuality, C("Preferred video quality", "Best available", "Best available", "High", "Normal")),
                 C("Preferred menu language", "English", "English", "System language"),
                 X("Default audio track", "1"),
                 X("Default subtitle track", "1")),
@@ -233,8 +233,8 @@ public sealed partial class SettingsPage : Page
             Sec("Output",
                 K(SettingsService.VideoEnable, T("Enable video", true)),
                 K(SettingsService.VideoStartFullscreen, T("Start videos in fullscreen")),
-                T("Stop the screensaver during playback", true),
-                T("Play video as desktop wallpaper")),
+                K(SettingsService.VideoDisableScreensaver, T("Stop the screensaver during playback", true)),
+                K(SettingsService.VideoWallpaper, T("Play video as desktop wallpaper"))),
             Sec("Picture",
                 K(SettingsService.VideoHue, S("Hue", "0", "180", "360") with { DefaultNumber = 0 }),
                 K(SettingsService.VideoBrightness, S("Brightness", "0", "100", "200") with { DefaultNumber = 1 }),
@@ -244,25 +244,29 @@ public sealed partial class SettingsPage : Page
                 B("Reset picture", "Reset", "reset-picture")),
             Sec("Deinterlacing",
                 K(SettingsService.VideoDeinterlace, C("Deinterlacing", "Automatic", "Automatic", "Off", "On")),
-                C("Method", "Automatic", "Automatic", "Bob", "Linear")),
+                K(SettingsService.VideoDeinterlaceMethod, C("Method", "Automatic", "Automatic", "Bob", "Linear", "Yadif"))),
             Sec("Framing",
-                K(SettingsService.VideoAspectRatio, C("Aspect ratio", "Automatic", "Automatic", "4:3", "16:9")),
-                K(SettingsService.VideoCrop, C("Crop", "None", "None", "16:9", "4:3")),
-                T("Scale video to the window", true),
+                K(SettingsService.VideoAspectRatio, C("Aspect ratio", "Automatic", "Automatic", "4:3", "16:9", "Custom")),
+                K(SettingsService.VideoCrop, C("Crop", "None", "None", "16:9", "4:3", "Custom")),
+                K(SettingsService.VideoScaleToWindow, T("Scale video to the window", true)),
                 K(SettingsService.VideoZoom, C("Zoom", "Fit", "Fit", "Fill", "Stretch")),
-                C("Position in the window", "Center", "Center", "Top", "Bottom")),
+                K(SettingsService.VideoPosition, C("Position in the window", "Center", "Center", "Top", "Bottom"))),
             Sec("Snapshots",
                 B("Save to", "Browse", "browse"),
                 K(SettingsService.VideoSnapshotPrefix, X("File name prefix", "1")),
                 K(SettingsService.VideoSnapshotFormat, C("Format", "PNG", "PNG", "JPEG")),
-                C("Size", "Same as video", "Same as video", "Window"),
-                T("Number files sequentially", true),
-                T("Show a preview after capture", true)),
+                K(SettingsService.VideoSnapshotSize, C("Size", "Same as video", "Same as video", "Window")),
+                K(SettingsService.VideoSnapshotSequential, T("Number files sequentially", true)),
+                K(SettingsService.VideoSnapshotPreview, T("Show a preview after capture", true))),
+            Sec("Window",
+                K(SettingsService.VideoResizeToVideo, C("Resize window to fit video", "Never", "Never", "Always", "On fullscreen")),
+                K(SettingsService.VideoPauseWhenMinimized, T("Pause video when window is minimized")),
+                K(SettingsService.VideoBringToFront, C("Bring PLAY to the front when playback starts", "Never", "Never", "Audio", "Video"))),
             new SettingSection("Advanced Options", new[]
             {
-                X("Custom aspect ratios"),
-                X("Custom crop ratios"),
-                X("Monitor pixel aspect ratio", "1:1")
+                K(SettingsService.VideoCustomAspectRatio, X("Custom aspect ratios")),
+                K(SettingsService.VideoCustomCrop, X("Custom crop ratios")),
+                K(SettingsService.VideoMonitorPixelAspect, X("Monitor pixel aspect ratio", "1:1"))
             }, Advanced: true)
         }),
 
@@ -270,42 +274,49 @@ public sealed partial class SettingsPage : Page
         {
             Sec("Output",
                 K(SettingsService.AudioEnable, T("Enable audio", true)),
-                C("Output device", "System default", "System default", "Default - speakers", "Headphones"),
-                C("Speaker setup", "Automatic", "Automatic", "Stereo", "5.1")),
+                B("Output device", "Choose", "choose-audio-device") with
+                {
+                    Description = DescribeAudioOutputDevice()
+                },
+                K(SettingsService.AudioSpeakerSetup, C("Speaker setup", "Automatic", "Automatic", "Stereo", "5.1", "7.1", "Quad", "Mono")) with
+                {
+                    Description = "Non-default layouts use the DirectSound output so the chosen speaker configuration is honoured."
+                }),
             Sec("Volume",
                 K(SettingsService.AudioMaxVolume, S("Maximum volume", "100%", "200%", "300%") with { DefaultNumber = 0 }),
                 K(SettingsService.AudioStartupVolume, C("Startup volume", "Remember last volume", "Remember last volume", "100%", "150%", "200%")),
                 K(SettingsService.AudioVolumeStep, X("Volume step", "1"))),
             Sec("Loudness",
-                T("Normalize loudness"),
-                X("Target level", "1"),
-                T("Night mode"),
-                C("Replay gain", "Off", "Off", "Track", "Album"),
-                X("Replay gain preamp", "0.0")),
+                K(SettingsService.AudioNormalizeLoudness, T("Normalize loudness")),
+                K(SettingsService.AudioNormalizeTarget, X("Target level", "1")),
+                K(SettingsService.AudioNightMode, T("Night mode")),
+                K(SettingsService.AudioReplayGain, C("Replay gain", "Off", "Off", "Track", "Album")),
+                K(SettingsService.AudioReplayGainPreamp, X("Replay gain preamp", "0.0"))),
             Sec("Effects",
                 K(SettingsService.AudioEqualizer, T("Equalizer")),
-                K(SettingsService.AudioEqualizerPreset, C("Equalizer preset", "None", "None", "Rock", "Jazz", "Classical")),
+                K(SettingsService.AudioEqualizerPreset, C("Equalizer preset", "Flat", SettingsService.EqualizerPresetNames)),
                 B("Open Equalizer", "Open", "open-equalizer"),
-                T("Two-pass"),
-                T("Spatial audio"),
-                C("Spatial audio mode", "Headphone virtualization", "Headphone virtualization", "Surround"),
-                T("Stereo widening"),
-                T("Compressor"),
-                X("Pitch shift", "0.00"),
-                T("Chorus/flanger"),
-                T("Karaoke")),
+                K(SettingsService.AudioEqualizerTwoPass, T("Two-pass")),
+                K(SettingsService.AudioSpatial, T("Spatial audio")),
+                K(SettingsService.AudioSpatialMode, C("Spatial audio mode", "Headphone virtualization", "Headphone virtualization", "Surround")),
+                K(SettingsService.AudioStereoWiden, T("Stereo widening")),
+                K(SettingsService.AudioCompressor, T("Compressor")),
+                K(SettingsService.AudioPitchShift, X("Pitch shift", "0.00")),
+                K(SettingsService.AudioChorus, T("Chorus/flanger")),
+                K(SettingsService.AudioKaraoke, T("Karaoke"))),
             Sec("Tracks",
-                C("Preferred audio language", "System language", "System language", "English"),
-                X("Audio delay", "0.00")),
+                K(SettingsService.AudioPreferredLanguage, C("Preferred audio language", "System language", "System language", "English")),
+                B("Current audio track", "Choose", "choose-audio-track"),
+                K(SettingsService.AudioDelay, X("Audio delay", "0.00"))),
             Sec("Visualization",
                 K(SettingsService.Visualizer, C("Visualizer", "Waveform", "Disabled", "Spectrometer", "Waveform"))),
             new SettingSection("Advanced Options", new[]
             {
-                T("Pass compressed audio to the receiver"),
-                C("Detect Dolby Surround", "Automatic", "Automatic", "Off", "On"),
-                C("Resampling quality", "Balanced", "Balanced", "Low", "High"),
-                C("Media role", "Video", "Video", "Music", "Game"),
-                C("Visualization size", "Match window", "Match window", "Fixed")
+                K(SettingsService.AudioPassthrough, C("Pass compressed audio to the receiver", "Disabled", "Disabled", "AC3 & DTS", "Enabled")),
+                K(SettingsService.AudioDolbySurround, C("Detect Dolby Surround", "Automatic", "Automatic", "Off", "On")),
+                K(SettingsService.AudioResamplingQuality, C("Resampling quality", "Balanced", "Balanced", "Low", "High")),
+                K(SettingsService.AudioMediaRole, C("Media role", "Video", "Video", "Music", "Game", "Communication", "Notification", "Animation", "Production", "Accessibility")),
+                K(SettingsService.AudioVisualizerSize, C("Visualization size", "Medium", "Small", "Medium", "Large"))
             }, Advanced: true)
         }),
 
@@ -350,8 +361,7 @@ public sealed partial class SettingsPage : Page
                 T("Ignore styling in ASS and SSA subtitles"),
                 X("Shadow angle", "0"),
                 C("Text direction", "Automatic", "Automatic", "Left to right", "Right to left"),
-                X("Monospace font", "System monospace"),
-                C("Visualization size", "Match window", "Match window", "Fixed")
+                X("Monospace font", "System monospace")
             }, Advanced: true)
         }),
 
@@ -477,10 +487,7 @@ public sealed partial class SettingsPage : Page
         "Include debug messages in the system log",
         "System log identity",
         "System log facility",
-        "Resize window to fit video",
         "Window opacity",
-        "Pause video when window is minimized",
-        "Bring PLAY to the front when playback starts",
         "Show cover art in the window when playing audio",
         "Show the file browser inside the open dialog",
         "Allow the app icon to change",
@@ -498,46 +505,12 @@ public sealed partial class SettingsPage : Page
         "Web remote control",
         "Port",
         "Pause when another app uses audio",
-        "Preferred video quality",
         "Preferred menu language",
         "Default audio track",
         "Default subtitle track",
         "Default optical drive",
         "Repair damaged AVI files",
         "Load matching .mkv files from the same folder",
-        "Stop the screensaver during playback",
-        "Play video as desktop wallpaper",
-        "Method",
-        "Scale video to the window",
-        "Position in the window",
-        "Size",
-        "Number files sequentially",
-        "Show a preview after capture",
-        "Custom aspect ratios",
-        "Custom crop ratios",
-        "Monitor pixel aspect ratio",
-        "Output device",
-        "Speaker setup",
-        "Normalize loudness",
-        "Target level",
-        "Night mode",
-        "Replay gain",
-        "Replay gain preamp",
-        "Two-pass",
-        "Spatial audio",
-        "Spatial audio mode",
-        "Stereo widening",
-        "Compressor",
-        "Pitch shift",
-        "Chorus/flanger",
-        "Karaoke",
-        "Preferred audio language",
-        "Audio delay",
-        "Pass compressed audio to the receiver",
-        "Detect Dolby Surround",
-        "Resampling quality",
-        "Media role",
-        "Visualization size",
         "Preferred language",
         "Text encoding",
         "Load subtitle files automatically",
@@ -588,6 +561,8 @@ public sealed partial class SettingsPage : Page
     private string _currentCategoryId = "general";
     private bool _suppressSearch;
     private bool _updatingCategoryPicker;
+    private StackPanel? _advancedPanel;
+    private HyperlinkButton? _advancedToggle;
 
     public SettingsPage()
     {
@@ -640,6 +615,11 @@ public sealed partial class SettingsPage : Page
         new(label, RowKind.Color, value, Advanced: advanced);
     private static SettingRow B(string label, string value, string action, bool danger = false, bool advanced = false) =>
         new(label, RowKind.Button, value, Action: action, Advanced: advanced, Danger: danger);
+    private static string DescribeAudioOutputDevice()
+    {
+        var name = SettingsService.Get(SettingsService.AudioOutputDeviceName);
+        return string.IsNullOrWhiteSpace(name) ? "System default" : name;
+    }
     private static SettingRow S(string label, params string[] ticks) =>
         new(label, RowKind.Slider, Options: ticks);
     private static SettingRow I(string label, bool advanced = false) =>
@@ -822,10 +802,107 @@ public sealed partial class SettingsPage : Page
             Margin = new Thickness(0, 28, 0, 8)
         });
 
+        if (CreateEngineNotice(category.Id) is UIElement notice)
+        {
+            SettingsContentHost.Children.Add(notice);
+        }
+
         foreach (var section in category.Sections.Where(item => !item.Advanced))
         {
             SettingsContentHost.Children.Add(CreateSectionCard(section, category.Id));
         }
+
+        RenderAdvancedSections(category);
+    }
+
+    /// <summary>
+    /// The advanced sections exist for every category but used to be filtered
+    /// out of the page, which left their settings unreachable. They now live in
+    /// a collapsed panel behind a "Show advanced settings" link.
+    /// </summary>
+    private void RenderAdvancedSections(SettingsCategory category)
+    {
+        _advancedPanel = null;
+        _advancedToggle = null;
+
+        var advanced = category.Sections.Where(item => item.Advanced).ToList();
+        if (advanced.Count == 0)
+        {
+            return;
+        }
+
+        var panel = new StackPanel { Spacing = 20, Visibility = Visibility.Collapsed };
+        foreach (var section in advanced)
+        {
+            panel.Children.Add(CreateSectionCard(section, category.Id));
+        }
+        _advancedPanel = panel;
+        SettingsContentHost.Children.Add(panel);
+
+        var toggle = new HyperlinkButton
+        {
+            Content = "Show advanced settings",
+            Tag = "advanced",
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 4, 0, 8)
+        };
+        AutomationProperties.SetName(toggle, "Show advanced settings");
+        toggle.Click += SettingAction_Click;
+        _advancedToggle = toggle;
+        SettingsContentHost.Children.Add(toggle);
+    }
+
+    /// <summary>
+    /// libVLC renders filters, the equalizer, speaker layouts, deinterlacing and
+    /// picture controls; the Windows engine has no equivalents. Say so on the
+    /// pages that contain those settings instead of silently ignoring them.
+    /// </summary>
+    private UIElement? CreateEngineNotice(string categoryId)
+    {
+        if (categoryId is not ("audio" or "video"))
+        {
+            return null;
+        }
+
+        var engine = SettingsService.Get(SettingsService.PlaybackEngine, "Windows");
+        if (!engine.Equals("Windows", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var link = new HyperlinkButton
+        {
+            Content = "Switch to libVLC",
+            Tag = "engine-libvlc",
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Foreground = GetBrush("BrandAccentBrush")
+        };
+        AutomationProperties.SetName(link, "Switch to libVLC");
+        link.Click += SettingAction_Click;
+
+        var text = new TextBlock
+        {
+            Text = categoryId == "audio"
+                ? "Audio filters, the equalizer, speaker layout and passthrough are rendered by libVLC. The Windows engine plays the original audio."
+                : "Deinterlacing, aspect and crop, wallpaper mode and picture placement are rendered by libVLC. The Windows engine ignores them.",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.85
+        };
+
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(text);
+        content.Children.Add(link);
+
+        return new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(16, 12, 16, 12),
+            Margin = new Thickness(0, 0, 0, 12),
+            BorderThickness = new Thickness(1),
+            BorderBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(80, 255, 101, 0)),
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(26, 255, 101, 0)),
+            Child = content
+        };
     }
 
     private void RenderSearchResults(string query)
@@ -1166,10 +1243,23 @@ public sealed partial class SettingsPage : Page
 
     private async void SettingAction_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is HyperlinkButton { Tag: string linkAction } && linkAction == "advanced")
+        if (sender is HyperlinkButton { Tag: string linkAction })
         {
-            ToggleAdvancedPanel();
-            return;
+            if (linkAction == "advanced")
+            {
+                ToggleAdvancedPanel();
+                return;
+            }
+
+            if (linkAction == "engine-libvlc")
+            {
+                SettingsService.Set(SettingsService.PlaybackEngine, "libVLC");
+                _ = App.MainWindow is MainWindow engineWindow
+                    ? engineWindow.ApplyHomePlaybackEngineAsync("libVLC")
+                    : Task.CompletedTask;
+                RenderCategory(_currentCategoryId);
+                return;
+            }
         }
 
         if (sender is not HyperlinkButton { Tag: ButtonAction action })
@@ -1220,6 +1310,15 @@ public sealed partial class SettingsPage : Page
                 break;
             case "open-equalizer":
                 await ShowEqualizerDialogAsync();
+                break;
+            case "choose-audio-track":
+                if (App.MainWindow is not null)
+                {
+                    await App.MainWindow.ShowAudioTrackPickerAsync();
+                }
+                break;
+            case "choose-audio-device":
+                await ShowAudioOutputDeviceDialogAsync();
                 break;
             case "rescan":
                 await ShowPluginStatusAsync();
@@ -1656,10 +1755,17 @@ public sealed partial class SettingsPage : Page
 
     private static async Task ShowEqualizerDialogAsync()
     {
+        var presetNames = new List<string>(SettingsService.EqualizerPresetNames) { "Custom" };
+        var savedPreset = SettingsService.Get(SettingsService.AudioEqualizerPreset, "Flat");
+        if (savedPreset.Equals("None", StringComparison.OrdinalIgnoreCase) || !presetNames.Contains(savedPreset))
+        {
+            savedPreset = "Flat";
+        }
+
         var presetBox = new ComboBox
         {
-            ItemsSource = new[] { "None", "Rock", "Jazz", "Classical" },
-            SelectedItem = SettingsService.Get(SettingsService.AudioEqualizerPreset, "None"),
+            ItemsSource = presetNames,
+            SelectedItem = savedPreset,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
         var enableSwitch = new ToggleSwitch
@@ -1668,67 +1774,124 @@ public sealed partial class SettingsPage : Page
             OnContent = "On",
             OffContent = "Off"
         };
-        var sliders = Enumerable.Range(0, 10)
-            .Select(_ => new Slider
+
+        var sliders = new Slider[SettingsService.EqualizerFrequencies.Length];
+        var readouts = new TextBlock[sliders.Length];
+        var bars = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+
+        for (var index = 0; index < sliders.Length; index++)
+        {
+            var column = new StackPanel { Spacing = 4, Width = 46, HorizontalAlignment = HorizontalAlignment.Center };
+            var readout = new TextBlock { Text = "0", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
+            var slider = new Slider
             {
+                Orientation = Orientation.Vertical,
                 Minimum = -20,
                 Maximum = 20,
-                Header = "Band",
-                HorizontalAlignment = HorizontalAlignment.Stretch
-            })
-            .ToArray();
-
-        var saved = SettingsService.GetList(SettingsService.AudioEqualizerBands).ToArray();
-        void ApplyPreset(string preset)
-        {
-            var values = preset switch
-            {
-                "Rock" => new[] { 4, 3, -2, -4, -2, 2, 4, 5, 5, 4 },
-                "Jazz" => new[] { 4, 3, 2, 1, -1, -1, 1, 2, 3, 4 },
-                "Classical" => new[] { 3, 2, 1, 0, 0, 0, 1, 2, 3, 3 },
-                _ => new[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+                StepFrequency = 1,
+                TickFrequency = 5,
+                Height = 150,
+                HorizontalAlignment = HorizontalAlignment.Center
             };
-            for (var index = 0; index < sliders.Length; index++)
+            var frequency = SettingsService.EqualizerFrequencies[index];
+            var label = new TextBlock
             {
-                sliders[index].Value = values[index];
-            }
+                Text = frequency >= 1000
+                    ? (frequency / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "k"
+                    : frequency.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                FontSize = 10,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+
+            readouts[index] = readout;
+            sliders[index] = slider;
+            column.Children.Add(readout);
+            column.Children.Add(slider);
+            column.Children.Add(label);
+            bars.Children.Add(column);
         }
 
+        var preampSlider = new Slider
+        {
+            Minimum = -20,
+            Maximum = 20,
+            StepFrequency = 0.5,
+            TickFrequency = 5,
+            Header = "Preamp (dB)",
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        preampSlider.Value = Math.Clamp(
+            SettingsService.GetNumber(SettingsService.AudioEqualizerPreamp, 0), -20, 20);
+
+        var applyingPreset = false;
+        void ApplyPreset(string preset)
+        {
+            if (preset.Equals("Custom", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            var bands = SettingsService.GetEqualizerPresetBands(preset);
+            applyingPreset = true;
+            for (var index = 0; index < sliders.Length; index++)
+            {
+                sliders[index].Value = Math.Clamp(bands[index], -20, 20);
+            }
+            applyingPreset = false;
+        }
+
+        var saved = SettingsService.GetList(SettingsService.AudioEqualizerBands).ToArray();
         if (saved.Length == sliders.Length)
         {
             for (var index = 0; index < sliders.Length; index++)
             {
-                if (double.TryParse(saved[index], out var value))
+                if (double.TryParse(saved[index], System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var value))
                 {
-                    sliders[index].Value = value;
+                    sliders[index].Value = Math.Clamp(value, -20, 20);
                 }
             }
         }
         else
         {
-            ApplyPreset(presetBox.SelectedItem?.ToString() ?? "None");
+            ApplyPreset(savedPreset);
         }
 
-        presetBox.SelectionChanged += (_, _) => ApplyPreset(presetBox.SelectedItem?.ToString() ?? "None");
+        for (var index = 0; index < sliders.Length; index++)
+        {
+            var captured = index;
+            sliders[index].ValueChanged += (_, args) =>
+            {
+                readouts[captured].Text = args.NewValue.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                if (!applyingPreset && presetBox.SelectedItem is string selected
+                    && !selected.Equals("Custom", StringComparison.OrdinalIgnoreCase))
+                {
+                    presetBox.SelectedItem = "Custom";
+                }
+            };
+            readouts[index].Text = sliders[index].Value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        presetBox.SelectionChanged += (_, _) => ApplyPreset(presetBox.SelectedItem?.ToString() ?? "Flat");
+
         var content = new StackPanel { Spacing = 12 };
         content.Children.Add(new TextBlock { Text = "Enable equalizer", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         content.Children.Add(enableSwitch);
         content.Children.Add(new TextBlock { Text = "Preset", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         content.Children.Add(presetBox);
-        content.Children.Add(new TextBlock
-        {
-            Text = "Bands (dB)",
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
-        });
-        foreach (var slider in sliders)
-        {
-            content.Children.Add(slider);
-        }
+        content.Children.Add(new TextBlock { Text = "Bands (dB)", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        content.Children.Add(bars);
+        content.Children.Add(preampSlider);
 
         var dialog = new ContentDialog
         {
             Title = "Equalizer",
-            Content = new ScrollViewer { Content = content, MaxHeight = 520 },
+            Content = new ScrollViewer { Content = content, MaxHeight = 560 },
             PrimaryButtonText = "Apply",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
@@ -1740,23 +1903,101 @@ public sealed partial class SettingsPage : Page
         }
 
         SettingsService.SetOn(SettingsService.AudioEqualizer, enableSwitch.IsOn);
-        SettingsService.Set(SettingsService.AudioEqualizerPreset, presetBox.SelectedItem?.ToString() ?? "None");
+        SettingsService.Set(SettingsService.AudioEqualizerPreset, presetBox.SelectedItem?.ToString() ?? "Flat");
         SettingsService.Set(
             SettingsService.AudioEqualizerBands,
             string.Join(';', sliders.Select(slider => slider.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))));
+        SettingsService.SetNumber(SettingsService.AudioEqualizerPreamp, preampSlider.Value);
         App.MainWindow?.ApplyEqualizer();
         await ShowInfoDialogAsync("Equalizer", enableSwitch.IsOn ? "The equalizer settings were applied." : "The equalizer was turned off.");
     }
 
-    private void ToggleAdvancedPanel()
+    private async Task ShowAudioOutputDeviceDialogAsync()
     {
-        var panel = SettingsContentHost.Children.OfType<StackPanel>().LastOrDefault();
-        if (panel is null)
+        var devices = App.MainWindow?.EnumerateAudioOutputDevices()
+            ?? Array.Empty<LibVLCSharp.Shared.Structures.AudioOutputDevice>();
+
+        var names = new List<string> { "System default" };
+        names.AddRange(devices.Select(device => string.IsNullOrWhiteSpace(device.Description)
+            ? device.DeviceIdentifier
+            : device.Description));
+
+        var combo = new ComboBox
+        {
+            ItemsSource = names,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            SelectedIndex = 0
+        };
+        var current = SettingsService.Get(SettingsService.AudioOutputDevice);
+        for (var index = 0; index < devices.Count; index++)
+        {
+            if (string.Equals(devices[index].DeviceIdentifier, current, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedIndex = index + 1;
+                break;
+            }
+        }
+
+        var hint = new TextBlock
+        {
+            Text = devices.Count == 0
+                ? "PLAY could not see any audio output devices. The system default will be used."
+                : "Applied immediately while libVLC is playing. The Windows engine always uses the system default.",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.7,
+            Margin = new Thickness(0, 8, 0, 0)
+        };
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(combo);
+        content.Children.Add(hint);
+
+        var dialog = new ContentDialog
+        {
+            Title = "Audio output device",
+            Content = content,
+            PrimaryButtonText = "Apply",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
         {
             return;
         }
 
-        panel.Visibility = panel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        var selected = combo.SelectedIndex;
+        if (selected > 0 && selected <= devices.Count)
+        {
+            var device = devices[selected - 1];
+            SettingsService.Set(SettingsService.AudioOutputDevice, device.DeviceIdentifier);
+            SettingsService.Set(SettingsService.AudioOutputDeviceName, string.IsNullOrWhiteSpace(device.Description)
+                ? device.DeviceIdentifier
+                : device.Description);
+            App.MainWindow?.ApplyAudioOutputDevice(device.DeviceIdentifier);
+        }
+        else
+        {
+            SettingsService.Set(SettingsService.AudioOutputDevice, string.Empty);
+            SettingsService.Set(SettingsService.AudioOutputDeviceName, string.Empty);
+            App.MainWindow?.ApplyAudioOutputDevice(string.Empty);
+        }
+
+        RenderCategory(_currentCategoryId);
+    }
+
+    private void ToggleAdvancedPanel()
+    {
+        if (_advancedPanel is null)
+        {
+            return;
+        }
+
+        var show = _advancedPanel.Visibility != Visibility.Visible;
+        _advancedPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (_advancedToggle is not null)
+        {
+            _advancedToggle.Content = show ? "Hide advanced settings" : "Show advanced settings";
+        }
     }
 
     private static async Task<bool> ConfirmAsync(string title, string message, string primary)
