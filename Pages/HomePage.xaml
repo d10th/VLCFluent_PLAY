@@ -634,7 +634,7 @@
             Style="{StaticResource PlayTransportAcrylicStyle}">
             <Grid RowSpacing="8">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="28" />
+                    <RowDefinition x:Name="WaveformRow" Height="28" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 

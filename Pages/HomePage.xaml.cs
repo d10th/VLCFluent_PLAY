@@ -85,6 +85,7 @@ public sealed partial class HomePage : Page
     private string? _selectedFolderPath;
     private bool _libraryRestored;
     private bool _isAudioPlayback;
+    private bool _pausedForMinimize;
     private bool _isPictureInPicture;
     private bool _isImmersivePlayer;
     private bool _isPlaybackChromeVisible = true;
@@ -141,6 +142,7 @@ public sealed partial class HomePage : Page
         ContentGrid.SizeChanged += ContentGrid_SizeChanged;
         LibraryPreviewHost.SizeChanged += LibraryPreviewHost_SizeChanged;
         PlaybackView.PointerMoved += ContentGrid_PointerMoved;
+        PlaybackView.SizeChanged += (_, _) => ApplyVideoSurfacePlacement();
         // Slider marks pointer events handled on its internal track; listen with
         // handledEventsToo so scrubbing still produces the preview card.
         TimelineSlider.AddHandler(Microsoft.UI.Xaml.UIElement.PointerMovedEvent,
@@ -172,7 +174,7 @@ public sealed partial class HomePage : Page
             var bar = new Rectangle
             {
                 Width = barWidth,
-                Height = WaveformPattern[index % WaveformPattern.Length],
+                Height = WaveformPattern[index % WaveformPattern.Length] * GetVisualizerBarScale(),
                 RadiusX = 1,
                 RadiusY = 1,
                 Fill = _waveformIdleBrush,
@@ -314,7 +316,7 @@ public sealed partial class HomePage : Page
         SettingsService.Get(SettingsService.SubtitlesRenderer, "Windows");
 
     private static string PlaybackEnginePreference =>
-        SettingsService.Get(SettingsService.PlaybackEngine, "libVLC");
+        SettingsService.Get(SettingsService.PlaybackEngine, "Windows");
 
     private bool HasPlaybackSource => _activeEngine switch
     {
@@ -441,6 +443,13 @@ public sealed partial class HomePage : Page
 
     private bool IsWindowsEngineActive => _activeEngine == PlaybackEngineKind.Windows;
     private bool IsLibVlcEngineActive => _activeEngine == PlaybackEngineKind.LibVLC;
+
+    /// <summary>
+    /// The root of whatever page is on screen. Dialogs opened from Settings can
+    /// target the Home page after it has been navigated away from, so its own
+    /// XamlRoot may no longer be live.
+    /// </summary>
+    private XamlRoot? DialogXamlRoot => App.MainWindow?.Content?.XamlRoot ?? XamlRoot;
 
     private void PlayButton_Click(object sender, RoutedEventArgs args)
     {
@@ -1128,8 +1137,89 @@ public sealed partial class HomePage : Page
 
         _mediaPlayer.EncounteredError -= MediaPlayer_EncounteredError;
         _mediaPlayer.EndReached -= MediaPlayer_EndReached;
+        _mediaPlayer.Playing -= MediaPlayer_Playing;
+        _mediaPlayer.Paused -= MediaPlayer_Paused;
+        _mediaPlayer.Stopped -= MediaPlayer_Stopped;
         _mediaPlayer.EncounteredError += MediaPlayer_EncounteredError;
         _mediaPlayer.EndReached += MediaPlayer_EndReached;
+        _mediaPlayer.Playing += MediaPlayer_Playing;
+        _mediaPlayer.Paused += MediaPlayer_Paused;
+        _mediaPlayer.Stopped += MediaPlayer_Stopped;
+    }
+
+    private void MediaPlayer_Playing(object? sender, EventArgs args)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            ApplyVideoWindowPreferences();
+            ApplyVideoSurfacePlacement();
+            ApplyStoredAudioOutputDevice();
+            UpdateScreensaverState(true);
+        });
+    }
+
+    private void MediaPlayer_Paused(object? sender, EventArgs args)
+        => DispatcherQueue.TryEnqueue(() => UpdateScreensaverState(false));
+
+    private void MediaPlayer_Stopped(object? sender, EventArgs args)
+        => DispatcherQueue.TryEnqueue(() => UpdateScreensaverState(false));
+
+    private void ApplyVideoWindowPreferences()
+    {
+        var bring = SettingsService.Get(SettingsService.VideoBringToFront, "Never");
+        if ((bring.Equals("Video", StringComparison.OrdinalIgnoreCase) && !_isAudioPlayback)
+            || (bring.Equals("Audio", StringComparison.OrdinalIgnoreCase) && _isAudioPlayback))
+        {
+            App.MainWindow?.Activate();
+        }
+
+        if (_isAudioPlayback
+            || !SettingsService.Get(SettingsService.VideoResizeToVideo, "Never")
+                .Equals("Always", StringComparison.OrdinalIgnoreCase)
+            || _mediaPlayer is null)
+        {
+            return;
+        }
+
+        try
+        {
+            uint width = 0;
+            uint height = 0;
+            if (_mediaPlayer.Size(0, ref width, ref height) && width > 0 && height > 0)
+            {
+                App.MainWindow?.ResizeForVideo((int)width, (int)height);
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"The window could not be resized for the video: {exception.Message}");
+        }
+    }
+
+    private const uint EsContinuous = 0x80000000;
+    private const uint EsSystemRequired = 0x00000001;
+    private const uint EsDisplayRequired = 0x00000002;
+
+    [DllImport("kernel32.dll")]
+    private static extern uint SetThreadExecutionState(uint executionState);
+
+    private void UpdateScreensaverState(bool playing)
+    {
+        if (!SettingsService.IsOn(SettingsService.VideoDisableScreensaver, true))
+        {
+            return;
+        }
+
+        try
+        {
+            SetThreadExecutionState(playing
+                ? EsContinuous | EsSystemRequired | EsDisplayRequired
+                : EsContinuous);
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"The screensaver state could not be updated: {exception.Message}");
+        }
     }
 
     private void ApplyInitialSettings()
@@ -1138,11 +1228,30 @@ public sealed partial class HomePage : Page
         RefreshAutoHideState();
         ApplyPlaybackStateFromSettings();
         ApplyVolumeSettings();
+        ApplyVisualizerSize();
         WaveformTrack.Visibility = SettingsService.Get(SettingsService.Visualizer, "Waveform")
             .Equals("Disabled", StringComparison.OrdinalIgnoreCase)
                 ? Visibility.Collapsed
                 : Visibility.Visible;
     }
+
+    private void ApplyVisualizerSize()
+    {
+        var scale = GetVisualizerBarScale();
+        var height = Math.Round(28 * scale);
+        WaveformRow.Height = new GridLength(height);
+        WaveformTrack.Height = height;
+        WaveformBackdrop.Height = Math.Max(12, height - 6);
+        BuildWaveform();
+    }
+
+    private static double GetVisualizerBarScale()
+        => SettingsService.Get(SettingsService.AudioVisualizerSize, "Medium") switch
+        {
+            "Small" => 0.65,
+            "Large" => 1.6,
+            _ => 1.0
+        };
 
     private void ApplyPlayerBarLayout()
     {
@@ -1281,6 +1390,9 @@ public sealed partial class HomePage : Page
             case SettingsService.Visualizer:
                 UpdateTransportVisualMode();
                 break;
+            case SettingsService.AudioVisualizerSize:
+                ApplyVisualizerSize();
+                break;
             case SettingsService.AudioMaxVolume:
             case SettingsService.AudioStartupVolume:
             case SettingsService.AudioLastVolume:
@@ -1291,18 +1403,24 @@ public sealed partial class HomePage : Page
             case SettingsService.SubtitlesDelay:
                 ApplySubtitleDelayToEngine();
                 break;
+            case SettingsService.AudioDelay:
+                ApplyAudioDelayToEngine();
+                break;
             case SettingsService.SubtitlesEnabled:
                 if (IsWindowsEngineActive && _windowsPlaybackItem is not null)
                 {
                     ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
                 }
-                {
-                        }
                 break;
             case SettingsService.VideoAspectRatio:
             case SettingsService.VideoCrop:
             case SettingsService.VideoDeinterlace:
+            case SettingsService.VideoDeinterlaceMethod:
             case SettingsService.VideoZoom:
+            case SettingsService.VideoScaleToWindow:
+            case SettingsService.VideoPosition:
+            case SettingsService.VideoCustomAspectRatio:
+            case SettingsService.VideoCustomCrop:
                 ApplyVideoPictureSettings();
                 break;
             case SettingsService.LibraryFolderRecursion:
@@ -1444,7 +1562,20 @@ public sealed partial class HomePage : Page
         or SettingsService.SubtitlesTextColor or SettingsService.SubtitlesTextOpacity
         or SettingsService.SubtitlesOutlineColor or SettingsService.SubtitlesBackground
         or SettingsService.SubtitlesBackgroundColor or SettingsService.SubtitlesBackgroundOpacity
-        or SettingsService.SubtitlesVerticalPosition;
+        or SettingsService.SubtitlesVerticalPosition
+        or SettingsService.AudioEqualizer or SettingsService.AudioEqualizerTwoPass
+        or SettingsService.AudioNormalizeLoudness or SettingsService.AudioNormalizeTarget
+        or SettingsService.AudioNightMode or SettingsService.AudioReplayGain
+        or SettingsService.AudioReplayGainPreamp or SettingsService.AudioSpatial
+        or SettingsService.AudioSpatialMode or SettingsService.AudioStereoWiden
+        or SettingsService.AudioCompressor or SettingsService.AudioChorus
+        or SettingsService.AudioKaraoke or SettingsService.AudioPitchShift
+        or SettingsService.AudioPreferredLanguage
+        or SettingsService.VideoDisableScreensaver or SettingsService.VideoMonitorPixelAspect
+        or SettingsService.VideoPreferredQuality or SettingsService.VideoWallpaper
+        or SettingsService.AudioSpeakerSetup or SettingsService.AudioPassthrough
+        or SettingsService.AudioDolbySurround or SettingsService.AudioResamplingQuality
+        or SettingsService.AudioMediaRole;
 
     private async Task RecreateLibVlcAsync()
     {
@@ -1462,6 +1593,9 @@ public sealed partial class HomePage : Page
         _mediaPlayer.Stop();
         _mediaPlayer.EncounteredError -= MediaPlayer_EncounteredError;
         _mediaPlayer.EndReached -= MediaPlayer_EndReached;
+        _mediaPlayer.Playing -= MediaPlayer_Playing;
+        _mediaPlayer.Paused -= MediaPlayer_Paused;
+        _mediaPlayer.Stopped -= MediaPlayer_Stopped;
         if (_previewPlayer is not null)
         {
             _previewPlayer.MediaPlayer = null;
@@ -1487,6 +1621,8 @@ public sealed partial class HomePage : Page
             AttachMediaPlayerEvents();
             ApplyVideoPictureSettings();
             ApplyEqualizer();
+            ApplyAudioDelayToEngine();
+            ApplyStoredAudioOutputDevice();
             ApplyPlaybackStateFromSettings();
             UpdateTransportAvailability();
 
@@ -1538,22 +1674,124 @@ public sealed partial class HomePage : Page
                 (float)(SettingsService.GetNumber(SettingsService.VideoGamma, 100) / 100.0));
 
             var aspect = SettingsService.Get(SettingsService.VideoAspectRatio, "Automatic");
+            if (aspect.Equals("Custom", StringComparison.OrdinalIgnoreCase))
+            {
+                var custom = SettingsService.Get(SettingsService.VideoCustomAspectRatio);
+                aspect = string.IsNullOrWhiteSpace(custom)
+                    ? "Automatic"
+                    : custom.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .FirstOrDefault() ?? "Automatic";
+            }
             player.AspectRatio = aspect.Equals("Automatic", StringComparison.OrdinalIgnoreCase) ? null : aspect;
+
             var crop = SettingsService.Get(SettingsService.VideoCrop, "None");
+            if (crop.Equals("Custom", StringComparison.OrdinalIgnoreCase))
+            {
+                var custom = SettingsService.Get(SettingsService.VideoCustomCrop);
+                crop = string.IsNullOrWhiteSpace(custom)
+                    ? "None"
+                    : custom.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .FirstOrDefault() ?? "None";
+            }
             player.CropGeometry = crop.Equals("None", StringComparison.OrdinalIgnoreCase)
                 ? string.Empty
                 : crop;
-            var deinterlace = SettingsService.Get(SettingsService.VideoDeinterlace, "Automatic");
-            player.SetDeinterlace(deinterlace.Equals("Automatic", StringComparison.OrdinalIgnoreCase)
-                ? "auto"
-                : deinterlace.Equals("Off", StringComparison.OrdinalIgnoreCase) ? null : deinterlace.ToLowerInvariant());
-            player.Scale = SettingsService.Get(SettingsService.VideoZoom, "Fit")
-                .Equals("Fit", StringComparison.OrdinalIgnoreCase) ? 0f : 1f;
+
+            player.SetDeinterlace(SettingsService.GetDeinterlaceMode());
+
+            var zoom = SettingsService.Get(SettingsService.VideoZoom, "Fit");
+            var scaleToWindow = SettingsService.IsOn(SettingsService.VideoScaleToWindow, true);
+            if (!scaleToWindow)
+            {
+                player.Scale = 1f;
+            }
+            else if (zoom.Equals("Fill", StringComparison.OrdinalIgnoreCase)
+                || zoom.Equals("Stretch", StringComparison.OrdinalIgnoreCase))
+            {
+                // libVLC fits the video by default. Setting the aspect ratio to
+                // the view's shape makes Fill and Stretch cover the window.
+                player.Scale = 0f;
+                var size = App.MainWindow?.AppWindow.Size;
+                if (size is { Width: > 0, Height: > 0 } windowSize)
+                {
+                    player.AspectRatio = $"{windowSize.Width}:{windowSize.Height}";
+                }
+            }
+            else
+            {
+                player.Scale = 0f;
+            }
+
+            ApplyVideoSurfacePlacement();
         }
         catch (Exception exception)
         {
             AppLogger.Log("Warning", $"Picture settings could not be applied: {exception.Message}");
         }
+    }
+
+    /// <summary>
+    /// Sizes the video surface to the source's shape and places it in the
+    /// window. Position in the window has no effect while the video fills the
+    /// window (Fill, Stretch, or scaling disabled).
+    /// </summary>
+    private void ApplyVideoSurfacePlacement()
+    {
+        var host = PreviewPlayerHost;
+        var position = SettingsService.Get(SettingsService.VideoPosition, "Center");
+        var zoom = SettingsService.Get(SettingsService.VideoZoom, "Fit");
+        var fillsWindow = zoom.Equals("Fill", StringComparison.OrdinalIgnoreCase)
+            || zoom.Equals("Stretch", StringComparison.OrdinalIgnoreCase);
+
+        uint videoWidth = 0;
+        uint videoHeight = 0;
+        if (fillsWindow
+            || _mediaPlayer is null
+            || !_mediaPlayer.Size(0, ref videoWidth, ref videoHeight)
+            || videoWidth == 0
+            || videoHeight == 0)
+        {
+            host.Width = double.NaN;
+            host.Height = double.NaN;
+            host.HorizontalAlignment = HorizontalAlignment.Stretch;
+            host.VerticalAlignment = VerticalAlignment.Stretch;
+            return;
+        }
+
+        var availableWidth = PlaybackView.ActualWidth;
+        var availableHeight = PlaybackView.ActualHeight;
+        var aspect = (double)videoWidth / videoHeight;
+        double width;
+        double height;
+
+        if (SettingsService.IsOn(SettingsService.VideoScaleToWindow, true)
+            && availableWidth > 0
+            && availableHeight > 0)
+        {
+            width = availableWidth;
+            height = width / aspect;
+            if (height > availableHeight)
+            {
+                height = availableHeight;
+                width = height * aspect;
+            }
+        }
+        else
+        {
+            var scale = PlaybackView.XamlRoot?.RasterizationScale ?? 1.0;
+            width = videoWidth / scale;
+            height = videoHeight / scale;
+        }
+
+        host.Width = width;
+        host.Height = height;
+        host.HorizontalAlignment = HorizontalAlignment.Center;
+        host.VerticalAlignment = position switch
+        {
+            "Top" => VerticalAlignment.Top,
+            "Bottom" => VerticalAlignment.Bottom,
+            _ => VerticalAlignment.Center
+        };
     }
 
     public void ApplyEqualizer()
@@ -1574,6 +1812,8 @@ public sealed partial class HomePage : Page
         try
         {
             var equalizer = new Equalizer();
+            equalizer.SetPreamp((float)Math.Clamp(
+                SettingsService.GetNumber(SettingsService.AudioEqualizerPreamp, 0), -20, 20));
             var bands = SettingsService.GetList(SettingsService.AudioEqualizerBands).ToArray();
             if (bands.Length == 0)
             {
@@ -1597,6 +1837,172 @@ public sealed partial class HomePage : Page
         {
             AppLogger.Log("Warning", $"Equalizer could not be applied: {exception.Message}");
         }
+    }
+
+    /// <summary>Applies the audio delay from the Tracks settings to the running player.</summary>
+    public void ApplyAudioDelayToEngine()
+    {
+        if (_mediaPlayer is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _mediaPlayer.SetAudioDelay(
+                (long)(SettingsService.GetAudioDelaySeconds() * 1_000_000));
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Audio delay could not be applied: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Lists the audio tracks of the current source and switches to the one the
+    /// user picks. Used by the Tracks settings section.
+    /// </summary>
+    public async Task ShowAudioTrackDialogAsync()
+    {
+        if (!IsLibVlcEngineActive || _mediaPlayer is null)
+        {
+            await ShowActionDialogAsync("Audio track", "Audio track selection is available while libVLC is playing.");
+            return;
+        }
+
+        var tracks = _mediaPlayer.AudioTrackDescription;
+        if (tracks is null || tracks.Length == 0)
+        {
+            await ShowActionDialogAsync("Audio track", "This media has no selectable audio tracks.");
+            return;
+        }
+
+        var combo = new ComboBox
+        {
+            ItemsSource = tracks.Select(track => track.Name).ToArray(),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        var current = _mediaPlayer.AudioTrack;
+        for (var index = 0; index < tracks.Length; index++)
+        {
+            if (tracks[index].Id == current)
+            {
+                combo.SelectedIndex = index;
+                break;
+            }
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = "Audio track",
+            Content = combo,
+            PrimaryButtonText = "Apply",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = DialogXamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var selected = combo.SelectedIndex;
+        if (selected >= 0 && selected < tracks.Length)
+        {
+            _mediaPlayer.SetAudioTrack(tracks[selected].Id);
+        }
+    }
+
+    /// <summary>
+    /// Enumerates the audio output devices libVLC can see. The player's own
+    /// list stays empty until playback has started, so when PLAY is idle a
+    /// short-lived libVLC instance is asked instead. Used by the Output
+    /// settings section so the picker works before playing anything.
+    /// </summary>
+    internal IReadOnlyList<AudioOutputDevice> EnumerateAudioOutputDevices()
+    {
+        if (IsLibVlcEngineActive && _mediaPlayer is not null)
+        {
+            try
+            {
+                var live = _mediaPlayer.AudioOutputDeviceEnum;
+                if (live is { Length: > 0 })
+                {
+                    return live;
+                }
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Log("Warning", $"The active audio output could not be enumerated: {exception.Message}");
+            }
+        }
+
+        try
+        {
+            EnsureLibVlcCoreInitialized();
+            using var probe = new LibVLC(enableDebugLogs: false, SettingsService.GetLibVlcOptions().ToArray());
+            return probe.AudioOutputDevices("mmdevice") ?? Array.Empty<AudioOutputDevice>();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"The audio output devices could not be enumerated: {exception.Message}");
+            return Array.Empty<AudioOutputDevice>();
+        }
+    }
+
+    /// <summary>Applies a stored or newly chosen audio output device to the live player.</summary>
+    internal void ApplyAudioOutputDevice(string deviceId)
+    {
+        if (_mediaPlayer is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _mediaPlayer.SetOutputDevice(deviceId);
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"The audio output device could not be applied: {exception.Message}");
+        }
+    }
+
+    private void ApplyStoredAudioOutputDevice()
+    {
+        var deviceId = SettingsService.Get(SettingsService.AudioOutputDevice);
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return;
+        }
+
+        ApplyAudioOutputDevice(deviceId);
+    }
+
+    /// <summary>Pauses video when the main window is minimized, if enabled.</summary>
+    public void PauseForWindowMinimize()
+    {
+        if (_pausedForMinimize
+            || !SettingsService.IsOn(SettingsService.VideoPauseWhenMinimized)
+            || !IsPlaybackPlaying)
+        {
+            return;
+        }
+
+        _pausedForMinimize = true;
+        PauseCurrentPlayback();
+    }
+
+    /// <summary>Resumes playback that was paused because the window was minimized.</summary>
+    public void ResumeAfterWindowRestore()
+    {
+        if (!_pausedForMinimize)
+        {
+            return;
+        }
+
+        _pausedForMinimize = false;
+        ResumeCurrentPlayback();
     }
 
     private TimeSpan? GetSavedResumePosition(StorageFile file)
@@ -1928,9 +2334,9 @@ public sealed partial class HomePage : Page
 
     private async void TakeSnapshot_Click(object sender, RoutedEventArgs e)
     {
-        if (IsWindowsEngineActive || !IsLibVlcEngineActive || !HasPlaybackSource)
+        if (!HasPlaybackSource)
         {
-            await ShowActionDialogAsync("Snapshot unavailable", "Snapshots are available while libVLC, MPV, or FFmpeg is playing video.");
+            await ShowActionDialogAsync("Snapshot unavailable", "Open a video first, then take a snapshot.");
             return;
         }
 
@@ -1943,29 +2349,158 @@ public sealed partial class HomePage : Page
         }
 
         var prefix = SettingsService.Get(SettingsService.VideoSnapshotPrefix, "play-");
+        if (string.IsNullOrWhiteSpace(prefix))
+        {
+            prefix = "play-";
+        }
         var isJpeg = SettingsService.Get(SettingsService.VideoSnapshotFormat, "PNG")
             .Equals("JPEG", StringComparison.OrdinalIgnoreCase);
         var extension = isJpeg ? ".jpg" : ".png";
-        var path = System.IO.Path.Combine(
-            folder, $"{prefix}{DateTime.Now:yyyyMMdd-HHmmss}{extension}");
+
+        string path;
+        if (SettingsService.IsOn(SettingsService.VideoSnapshotSequential, true))
+        {
+            var index = 1;
+            do
+            {
+                path = System.IO.Path.Combine(folder, $"{prefix}{index:0000}{extension}");
+                index++;
+            }
+            while (System.IO.File.Exists(path) && index < 10000);
+        }
+        else
+        {
+            path = System.IO.Path.Combine(
+                folder, $"{prefix}{DateTime.Now:yyyyMMdd-HHmmss}{extension}");
+        }
+
+        uint width = 0;
+        uint height = 0;
+        if (SettingsService.Get(SettingsService.VideoSnapshotSize, "Same as video")
+            .Equals("Window", StringComparison.OrdinalIgnoreCase))
+        {
+            var scale = PlaybackView.XamlRoot?.RasterizationScale ?? 1.0;
+            width = (uint)Math.Max(0, Math.Round(PlaybackView.ActualWidth * scale));
+            height = (uint)Math.Max(0, Math.Round(PlaybackView.ActualHeight * scale));
+        }
 
         var saved = false;
         if (IsLibVlcEngineActive && _mediaPlayer is not null)
         {
-            saved = _mediaPlayer.TakeSnapshot(0, path, 0, 0);
+            saved = _mediaPlayer.TakeSnapshot(0, path, width, height);
         }
 
-        await ShowActionDialogAsync(
-            saved ? "Snapshot saved" : "Snapshot failed",
-            saved ? path : "PLAY could not capture the current video frame.");
+        // libVLC's hardware-accelerated 3D output cannot always hand back a
+        // frame, and the Windows engine has no capture API of its own. Grabbing
+        // the frame from the file itself works for both.
+        if (!saved)
+        {
+            saved = await SaveSnapshotFromFileAsync(path, isJpeg, width, height);
+        }
+
+        if (!saved)
+        {
+            await ShowActionDialogAsync("Snapshot failed", "PLAY could not capture the current video frame.");
+            return;
+        }
+
+        if (!SettingsService.IsOn(SettingsService.VideoSnapshotPreview, true))
+        {
+            await ShowActionDialogAsync("Snapshot saved", path);
+            return;
+        }
+
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(path);
+            var bitmap = new BitmapImage();
+            using (var stream = await file.OpenReadAsync())
+            {
+                await bitmap.SetSourceAsync(stream);
+            }
+
+            var dialog = new ContentDialog
+            {
+                Title = "Snapshot",
+                Content = new Image
+                {
+                    Source = bitmap,
+                    Stretch = Stretch.Uniform,
+                    MaxHeight = 420
+                },
+                PrimaryButtonText = "Open",
+                CloseButtonText = "Close",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = XamlRoot
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+            {
+                await Windows.System.Launcher.LaunchFileAsync(file);
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"The snapshot preview could not be shown: {exception.Message}");
+            await ShowActionDialogAsync("Snapshot saved", path);
+        }
     }
 
 
-    private Task<ImageSource?> CaptureWindowsPlayerFrameAsync()
+    /// <summary>
+    /// Renders the frame at the current position from the source file. This is
+    /// engine independent, so snapshots also work with the Windows engine and
+    /// when libVLC's accelerated video output refuses to hand back a frame.
+    /// </summary>
+    private async Task<bool> SaveSnapshotFromFileAsync(string path, bool isJpeg, uint width, uint height)
     {
-        // MediaPlayerElement video surfaces are not capturable via RenderTargetBitmap.
-        // Fall back to a MediaComposition thumbnail at the current playback position.
-        return Task.FromResult<ImageSource?>(null);
+        if (_currentFile is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var (frameWidth, frameHeight) = (width, height);
+            if (frameWidth == 0 || frameHeight == 0)
+            {
+                var properties = await _currentFile.Properties.GetVideoPropertiesAsync();
+                frameWidth = properties.Width > 0 ? properties.Width : 1920u;
+                frameHeight = properties.Height > 0 ? properties.Height : 1080u;
+            }
+
+            var clip = await MediaClip.CreateFromFileAsync(_currentFile);
+            var composition = new MediaComposition();
+            composition.Clips.Add(clip);
+
+            var position = TimeSpan.FromMilliseconds(Math.Max(0, CurrentPositionMs));
+            using var thumbnail = await composition.GetThumbnailAsync(
+                position, (int)frameWidth, (int)frameHeight, VideoFramePrecision.NearestFrame);
+
+            var decoder = await BitmapDecoder.CreateAsync(thumbnail);
+            using var bitmap = await decoder.GetSoftwareBitmapAsync(
+                BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+
+            var directory = System.IO.Path.GetDirectoryName(path);
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return false;
+            }
+
+            var folder = await StorageFolder.GetFolderFromPathAsync(directory);
+            var file = await folder.CreateFileAsync(
+                System.IO.Path.GetFileName(path), CreationCollisionOption.ReplaceExisting);
+            using var output = await file.OpenAsync(FileAccessMode.ReadWrite);
+            var encoder = await BitmapEncoder.CreateAsync(
+                isJpeg ? BitmapEncoder.JpegEncoderId : BitmapEncoder.PngEncoderId, output);
+            encoder.SetSoftwareBitmap(bitmap);
+            await encoder.FlushAsync();
+            return true;
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"The frame could not be read from the source file: {exception.Message}");
+            return false;
+        }
     }
 
 
@@ -2260,7 +2795,8 @@ public sealed partial class HomePage : Page
             previewPlayer.MediaPlayer = player;
             previewPlayer.UpdateLayout();
         }
-        PlaybackView.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        PlaybackView.Background = new SolidColorBrush(
+            _isAudioPlayback ? Microsoft.UI.Colors.Transparent : Microsoft.UI.Colors.Black);
         ApplyHomePlayerChrome();
         RestorePlayerButton.Visibility = Visibility.Collapsed;
         MiniControls.Visibility = Visibility.Collapsed;
@@ -3205,6 +3741,8 @@ public sealed partial class HomePage : Page
             AttachMediaPlayerEvents();
             ApplyVideoPictureSettings();
             ApplyEqualizer();
+            ApplyAudioDelayToEngine();
+            ApplyStoredAudioOutputDevice();
             if (_pendingFile is StorageFile pendingFile)
             {
                 _pendingFile = null;
@@ -4384,6 +4922,7 @@ public sealed partial class HomePage : Page
         _mediaPlayer.SetSpuDelay(SettingsService.GetSubtitleDelayMicroseconds());
         ApplyVideoPictureSettings();
         ApplyEqualizer();
+        ApplyAudioDelayToEngine();
         var playResult = _mediaPlayer.Play(media);
         if (!playResult)
         {
@@ -5342,7 +5881,7 @@ public sealed partial class HomePage : Page
                 Content = message,
                 PrimaryButtonText = "Continue",
                 CloseButtonText = "Cancel",
-                XamlRoot = XamlRoot
+                XamlRoot = DialogXamlRoot
             };
             await dialog.ShowAsync();
         }

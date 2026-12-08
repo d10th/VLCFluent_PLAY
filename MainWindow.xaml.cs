@@ -30,6 +30,8 @@ public sealed partial class MainWindow : Window
     private readonly UISettings _uiSettings = new();
     private string? _lastPlaybackTitle;
     private bool _shutdownStateSaveStarted;
+    private OverlappedPresenterState _lastWindowState = OverlappedPresenterState.Restored;
+    private HomePage? _homePage;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _accentTransitionTimer;
     private Windows.UI.Color _accentTransitionStart;
     private Windows.UI.Color _accentTransitionTarget;
@@ -49,6 +51,8 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon("Assets/AppIcon.ico");
+        AppWindow.Changed += AppWindow_Changed;
+        NavFrame.Navigated += NavFrame_Navigated;
         var values = ApplicationData.Current.LocalSettings.Values;
         var completed = values["OnboardingCompleted"] is bool isCompleted && isCompleted;
         if (completed)
@@ -636,19 +640,103 @@ public sealed partial class MainWindow : Window
         {
             ApplyVideoPictureSettings();
         }
-        if (key is SettingsService.AudioEqualizer or SettingsService.AudioEqualizerPreset or SettingsService.AudioEqualizerBands)
+        if (key is SettingsService.AudioEqualizer or SettingsService.AudioEqualizerPreset
+            or SettingsService.AudioEqualizerBands or SettingsService.AudioEqualizerPreamp)
         {
             ApplyEqualizer();
         }
 
-        _ = (NavFrame.Content as HomePage)?.ApplySettingsAsync(key, value);
+        _ = (NavFrame.Content as HomePage ?? _homePage)?.ApplySettingsAsync(key, value);
     }
 
     public void ApplyVideoPictureSettings()
-        => (NavFrame.Content as HomePage)?.ApplyVideoPictureSettings();
+        => (NavFrame.Content as HomePage ?? _homePage)?.ApplyVideoPictureSettings();
 
     public void ApplyEqualizer()
-        => (NavFrame.Content as HomePage)?.ApplyEqualizer();
+        => (NavFrame.Content as HomePage ?? _homePage)?.ApplyEqualizer();
+
+    /// <summary>Opens the audio track picker for the current source.</summary>
+    public Task ShowAudioTrackPickerAsync()
+    {
+        var homePage = NavFrame.Content as HomePage ?? _homePage;
+        return homePage?.ShowAudioTrackDialogAsync() ?? Task.CompletedTask;
+    }
+
+    /// <summary>Enumerates the audio output devices available to libVLC.</summary>
+    public IReadOnlyList<LibVLCSharp.Shared.Structures.AudioOutputDevice> EnumerateAudioOutputDevices()
+    {
+        var homePage = NavFrame.Content as HomePage ?? _homePage;
+        return homePage?.EnumerateAudioOutputDevices()
+            ?? (IReadOnlyList<LibVLCSharp.Shared.Structures.AudioOutputDevice>)
+                Array.Empty<LibVLCSharp.Shared.Structures.AudioOutputDevice>();
+    }
+
+    /// <summary>Switches the live player to an audio output device.</summary>
+    public void ApplyAudioOutputDevice(string deviceId)
+    {
+        var homePage = NavFrame.Content as HomePage ?? _homePage;
+        homePage?.ApplyAudioOutputDevice(deviceId);
+    }
+
+    private void NavFrame_Navigated(object sender, NavigationEventArgs e)
+    {
+        if (e.Content is HomePage page)
+        {
+            _homePage = page;
+        }
+    }
+
+    /// <summary>
+    /// Resizes the window so a video is shown at its native size, keeping the
+    /// result inside the display work area.
+    /// </summary>
+    public void ResizeForVideo(int width, int height)
+    {
+        if (width <= 0 || height <= 0
+            || AppWindow.Presenter is not OverlappedPresenter presenter
+            || presenter.State is OverlappedPresenterState.Maximized or OverlappedPresenterState.Minimized)
+        {
+            return;
+        }
+
+        try
+        {
+            var workArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+            const int titleBarHeight = 48;
+            var targetWidth = Math.Min(width, workArea.Width);
+            var targetHeight = Math.Min(height + titleBarHeight, workArea.Height);
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(targetWidth, targetHeight));
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"The window could not be resized for the video: {exception.Message}");
+        }
+    }
+
+    private void AppWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (AppWindow.Presenter is not OverlappedPresenter presenter)
+        {
+            return;
+        }
+
+        var state = presenter.State;
+        if (state == _lastWindowState)
+        {
+            return;
+        }
+
+        var previous = _lastWindowState;
+        _lastWindowState = state;
+        if (state == OverlappedPresenterState.Minimized)
+        {
+            (NavFrame.Content as HomePage ?? _homePage)?.PauseForWindowMinimize();
+        }
+        else if (previous == OverlappedPresenterState.Minimized)
+        {
+            (NavFrame.Content as HomePage ?? _homePage)?.ResumeAfterWindowRestore();
+        }
+    }
 
     public async Task ClearPlaybackHistoryAsync()
     {
