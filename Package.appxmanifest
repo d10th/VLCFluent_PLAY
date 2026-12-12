@@ -12,7 +12,7 @@
   <Identity
     Name="0D6489B6-D174-4D4F-B72C-8F29A31A8F27"
     Publisher="CN=AppPublisher"
-    Version="1.0.0.1" />
+    Version="1.0.0.2" />
 
   <mp:PhoneIdentity PhoneProductId="0D6489B6-D174-4D4F-B72C-8F29A31A8F27" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
@@ -49,6 +49,15 @@
       </uap:VisualElements>
     </Application>
   </Applications>
+
+  <Extensions>
+    <Extension Category="windows.activatableClass.inProcessServer">
+      <InProcessServer>
+        <Path>WinRT.Host.dll</Path>
+        <ActivatableClass ActivatableClassId="PlayAudioEffects.PlayAudioEffect" ThreadingModel="both" />
+      </InProcessServer>
+    </Extension>
+  </Extensions>
 
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />

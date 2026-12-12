@@ -853,9 +853,10 @@ public sealed partial class SettingsPage : Page
     }
 
     /// <summary>
-    /// libVLC renders filters, the equalizer, speaker layouts, deinterlacing and
-    /// picture controls; the Windows engine has no equivalents. Say so on the
-    /// pages that contain those settings instead of silently ignoring them.
+    /// libVLC renders the audio processing chain, deinterlacing, picture
+    /// adjustments and wallpaper mode; the Windows engine has no equivalents.
+    /// Say so on the pages that contain those settings instead of silently
+    /// ignoring them, and name the settings that work on both engines.
     /// </summary>
     private UIElement? CreateEngineNotice(string categoryId)
     {
@@ -883,8 +884,8 @@ public sealed partial class SettingsPage : Page
         var text = new TextBlock
         {
             Text = categoryId == "audio"
-                ? "Audio filters, the equalizer, speaker layout and passthrough are rendered by libVLC. The Windows engine plays the original audio."
-                : "Deinterlacing, aspect and crop, wallpaper mode and picture placement are rendered by libVLC. The Windows engine ignores them.",
+                ? "Output device selection works on both engines. The equalizer, loudness and audio effects are rendered by libVLC, so the Windows engine plays the original audio."
+                : "Framing (aspect ratio, crop, zoom and position) and snapshots work on both engines. Deinterlacing, picture adjustments and wallpaper mode are rendered by libVLC.",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.85
         };
@@ -1914,13 +1915,14 @@ public sealed partial class SettingsPage : Page
 
     private async Task ShowAudioOutputDeviceDialogAsync()
     {
-        var devices = App.MainWindow?.EnumerateAudioOutputDevices()
-            ?? Array.Empty<LibVLCSharp.Shared.Structures.AudioOutputDevice>();
+        var devices = App.MainWindow is null
+            ? Array.Empty<VLCFluent.Audio.AudioDeviceOption>()
+            : await App.MainWindow.EnumerateAudioOutputDevicesAsync();
 
         var names = new List<string> { "System default" };
-        names.AddRange(devices.Select(device => string.IsNullOrWhiteSpace(device.Description)
-            ? device.DeviceIdentifier
-            : device.Description));
+        names.AddRange(devices.Select(device => string.IsNullOrWhiteSpace(device.Name)
+            ? device.Id
+            : device.Name));
 
         var combo = new ComboBox
         {
@@ -1931,7 +1933,7 @@ public sealed partial class SettingsPage : Page
         var current = SettingsService.Get(SettingsService.AudioOutputDevice);
         for (var index = 0; index < devices.Count; index++)
         {
-            if (string.Equals(devices[index].DeviceIdentifier, current, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(devices[index].Id, current, StringComparison.OrdinalIgnoreCase))
             {
                 combo.SelectedIndex = index + 1;
                 break;
@@ -1942,7 +1944,7 @@ public sealed partial class SettingsPage : Page
         {
             Text = devices.Count == 0
                 ? "PLAY could not see any audio output devices. The system default will be used."
-                : "Applied immediately while libVLC is playing. The Windows engine always uses the system default.",
+                : "Applied immediately to the engine that is playing.",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.7,
             Margin = new Thickness(0, 8, 0, 0)
@@ -1969,11 +1971,11 @@ public sealed partial class SettingsPage : Page
         if (selected > 0 && selected <= devices.Count)
         {
             var device = devices[selected - 1];
-            SettingsService.Set(SettingsService.AudioOutputDevice, device.DeviceIdentifier);
-            SettingsService.Set(SettingsService.AudioOutputDeviceName, string.IsNullOrWhiteSpace(device.Description)
-                ? device.DeviceIdentifier
-                : device.Description);
-            App.MainWindow?.ApplyAudioOutputDevice(device.DeviceIdentifier);
+            SettingsService.Set(SettingsService.AudioOutputDevice, device.Id);
+            SettingsService.Set(SettingsService.AudioOutputDeviceName, string.IsNullOrWhiteSpace(device.Name)
+                ? device.Id
+                : device.Name);
+            App.MainWindow?.ApplyAudioOutputDevice(device.Id);
         }
         else
         {
