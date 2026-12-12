@@ -314,6 +314,30 @@ public static class SettingsService
     }
 
     /// <summary>
+    /// Resolves the ten equalizer band gains in decibels, preferring the custom
+    /// bands the user tuned and falling back to the selected preset. Shared by
+    /// both engines so the curve is identical whichever one plays.
+    /// </summary>
+    public static float[] GetEqualizerBands()
+    {
+        var saved = GetList(AudioEqualizerBands);
+        var source = saved.Count > 0
+            ? saved
+            : GetEqualizerPresetBands(Get(AudioEqualizerPreset, "None"))
+                .Select(value => value.ToString(CultureInfo.InvariantCulture))
+                .ToArray();
+
+        var bands = new float[EqualizerFrequencies.Length];
+        for (var index = 0; index < bands.Length && index < source.Count; index++)
+        {
+            bands[index] = float.TryParse(source[index], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var gain) ? gain : 0f;
+        }
+
+        return bands;
+    }
+
+    /// <summary>
     /// Builds the libVLC audio filter chain from the Effects and Loudness
     /// settings. Filters are engine options, so a change restarts the engine.
     /// </summary>

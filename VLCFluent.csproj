@@ -64,6 +64,19 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" Version="0.8.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="Dsp\PlayAudioDsp\PlayAudioDsp.csproj" />
+    <ProjectReference Include="Dsp\PlayAudioEffects\PlayAudioEffects.csproj" />
+  </ItemGroup>
+
+  <!--
+    The DSP projects are built as their own assemblies. Keep their sources out of
+    the app's default compile glob so the types are not compiled twice.
+  -->
+  <ItemGroup>
+    <Compile Remove="Dsp\**\*.cs" />
+  </ItemGroup>
+
   <!--
     Defining the "HasPackageAndPublishMenuAddedByProject" property here allows the Solution
     Explorer "Package and Publish" context menu entry to be enabled for this project even if
@@ -79,4 +92,20 @@
     <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
     <PublishTrimmed>False</PublishTrimmed>
   </PropertyGroup>
+
+  <!--
+    C#/WinRT writes the in-process host configuration next to the app in normal
+    builds, but the self-contained publish used by the release pipeline leaves it
+    out. Without it WinRT.Host cannot start and the audio effect is silently
+    unavailable, so carry the file into the publish output.
+  -->
+  <Target Name="IncludeWinRTHostRuntimeConfigInPublish" BeforeTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(TargetDir)WinRT.Host.runtimeconfig.json"
+                             Condition="Exists('$(TargetDir)WinRT.Host.runtimeconfig.json')">
+        <RelativePath>WinRT.Host.runtimeconfig.json</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

@@ -662,13 +662,13 @@ public sealed partial class MainWindow : Window
         return homePage?.ShowAudioTrackDialogAsync() ?? Task.CompletedTask;
     }
 
-    /// <summary>Enumerates the audio output devices available to libVLC.</summary>
-    public IReadOnlyList<LibVLCSharp.Shared.Structures.AudioOutputDevice> EnumerateAudioOutputDevices()
+    /// <summary>Enumerates the audio output devices available to the active engine.</summary>
+    public Task<IReadOnlyList<VLCFluent.Audio.AudioDeviceOption>> EnumerateAudioOutputDevicesAsync()
     {
         var homePage = NavFrame.Content as HomePage ?? _homePage;
-        return homePage?.EnumerateAudioOutputDevices()
-            ?? (IReadOnlyList<LibVLCSharp.Shared.Structures.AudioOutputDevice>)
-                Array.Empty<LibVLCSharp.Shared.Structures.AudioOutputDevice>();
+        return homePage?.EnumerateAudioOutputDevicesAsync()
+            ?? Task.FromResult<IReadOnlyList<VLCFluent.Audio.AudioDeviceOption>>(
+                Array.Empty<VLCFluent.Audio.AudioDeviceOption>());
     }
 
     /// <summary>Switches the live player to an audio output device.</summary>

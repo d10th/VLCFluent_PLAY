@@ -52,3 +52,6 @@ _ReSharper*/
 # Generated files
 Generated\ Files/
 *_wpftmp.csproj
+
+# Local reference dumps
+vlc-help.txt

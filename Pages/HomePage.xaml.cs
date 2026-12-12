@@ -14,6 +14,10 @@ using LibVLCSharp.Platforms.Windows;
 using LibVLCSharp.Shared.Structures;
 using Windows.Storage.FileProperties;
 using Windows.Storage.Streams;
+using Windows.Foundation.Collections;
+using DeviceInformation = Windows.Devices.Enumeration.DeviceInformation;
+using MediaDevice = Windows.Media.Devices.MediaDevice;
+using VLCFluent.Audio;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -50,8 +54,10 @@ public sealed partial class HomePage : Page
     private VideoView? _previewPlayer;
     private WinMediaPlayer? _windowsMediaPlayer;
     private MediaPlayerElement? _windowsPlayerElement;
+    private Grid? _windowsPlayerHost;
     private MediaPlaybackItem? _windowsPlaybackItem;
     private MediaSource? _windowsMediaSource;
+    private string? _windowsAudioEffectSettings;
     private readonly List<IRandomAccessStream> _windowsSubtitleStreams = new();
     private PlaybackEngineKind _activeEngine = PlaybackEngineKind.LibVLC;
     private bool _windowsEngineFailedForCurrentSource;
@@ -268,9 +274,12 @@ public sealed partial class HomePage : Page
         }
         else if (IsWindowsEngineActive && _windowsMediaPlayer is not null)
         {
-            _windowsMediaPlayer.IsMuted = _isMuted;
+            _windowsMediaPlayer.IsMuted = _isMuted || !IsAudioEnabled;
         }
     }
+
+    /// <summary>Whether the Audio page's "Enable audio" switch allows sound.</summary>
+    private static bool IsAudioEnabled => SettingsService.IsOn(SettingsService.AudioEnable, true);
 
     private void ApplyPlaybackRate(double rate)
     {
@@ -533,8 +542,9 @@ public sealed partial class HomePage : Page
 
     private void UpdateMuteButtons()
     {
-        var glyph = _isMuted ? "\uE74F" : "\uE767";
-        var name = _isMuted ? "Unmute" : "Mute";
+        var muted = _isMuted || !IsAudioEnabled;
+        var glyph = muted ? "\uE74F" : "\uE767";
+        var name = !IsAudioEnabled ? "Audio is disabled in settings" : muted ? "Unmute" : "Mute";
         MuteButton.Content = glyph;
         CompactMuteButton.Content = glyph;
         AutomationProperties.SetName(MuteButton, name);
@@ -1400,6 +1410,13 @@ public sealed partial class HomePage : Page
                 break;
             case SettingsService.AudioVolumeStep:
                 break;
+            case SettingsService.AudioEnable:
+                ApplyMuteState();
+                UpdateMuteButtons();
+                break;
+            case SettingsService.VideoEnable:
+                ApplyWindowsVideoOnlyMode();
+                break;
             case SettingsService.SubtitlesDelay:
                 ApplySubtitleDelayToEngine();
                 break;
@@ -1448,7 +1465,14 @@ public sealed partial class HomePage : Page
 
         if (IsLibVlcEngineOption(key))
         {
-            await RecreateLibVlcAsync();
+            if (IsWindowsEngineActive && IsAudioDspSetting(key))
+            {
+                ApplyWindowsAudioEffects(_windowsMediaPlayer, force: true);
+            }
+            else
+            {
+                await RecreateLibVlcAsync();
+            }
         }
     }
 
@@ -1550,6 +1574,16 @@ public sealed partial class HomePage : Page
     }
 
     public void TakeSnapshotFromShortcut() => TakeSnapshot_Click(this, new RoutedEventArgs());
+
+    private static bool IsAudioDspSetting(string key) => key is
+        SettingsService.AudioEqualizer or SettingsService.AudioEqualizerPreset
+        or SettingsService.AudioEqualizerBands or SettingsService.AudioEqualizerPreamp
+        or SettingsService.AudioNormalizeLoudness or SettingsService.AudioNormalizeTarget
+        or SettingsService.AudioNightMode or SettingsService.AudioReplayGain
+        or SettingsService.AudioReplayGainPreamp or SettingsService.AudioSpatial
+        or SettingsService.AudioSpatialMode or SettingsService.AudioStereoWiden
+        or SettingsService.AudioCompressor or SettingsService.AudioChorus
+        or SettingsService.AudioKaraoke or SettingsService.AudioPitchShift;
 
     private static bool IsLibVlcEngineOption(string key) => key is
         SettingsService.GeneralExtraOptions or SettingsService.VideoEnable or SettingsService.AudioEnable
@@ -1653,6 +1687,12 @@ public sealed partial class HomePage : Page
 
     public void ApplyVideoPictureSettings()
     {
+        if (IsWindowsEngineActive)
+        {
+            ApplyWindowsVideoSettings();
+            return;
+        }
+
         var player = _mediaPlayer;
         if (player is null)
         {
@@ -1737,6 +1777,7 @@ public sealed partial class HomePage : Page
     /// </summary>
     private void ApplyVideoSurfacePlacement()
     {
+        ApplyWindowsVideoSettings();
         var host = PreviewPlayerHost;
         var position = SettingsService.Get(SettingsService.VideoPosition, "Center");
         var zoom = SettingsService.Get(SettingsService.VideoZoom, "Fit");
@@ -1794,8 +1835,194 @@ public sealed partial class HomePage : Page
         };
     }
 
+    /// <summary>
+    /// Maps the framing preferences onto the Windows engine's
+    /// <see cref="MediaPlayerElement"/>. Aspect ratio and crop reshape the video
+    /// box, zoom decides how the picture fills it, and position moves a box that
+    /// is smaller than the window. Deinterlacing and picture adjustments are not
+    /// exposed by MediaPlayer and stay with libVLC.
+    /// </summary>
+    private void ApplyWindowsVideoSettings()
+    {
+        var element = _windowsPlayerElement;
+        var host = _windowsPlayerHost;
+        if (element is null || host is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var viewWidth = PlaybackView.ActualWidth;
+            var viewHeight = PlaybackView.ActualHeight;
+            if (viewWidth <= 0 || viewHeight <= 0)
+            {
+                return;
+            }
+
+            var session = _windowsMediaPlayer?.PlaybackSession;
+            var naturalWidth = session?.NaturalVideoWidth ?? 0;
+            var naturalHeight = session?.NaturalVideoHeight ?? 0;
+            var naturalRatio = naturalWidth > 0 && naturalHeight > 0
+                ? (double)naturalWidth / naturalHeight
+                : viewWidth / viewHeight;
+
+            var aspect = ResolveVideoRatio(
+                SettingsService.Get(SettingsService.VideoAspectRatio, "Automatic"),
+                SettingsService.Get(SettingsService.VideoCustomAspectRatio));
+            var crop = ResolveVideoRatio(
+                SettingsService.Get(SettingsService.VideoCrop, "None"),
+                SettingsService.Get(SettingsService.VideoCustomCrop));
+            var zoom = SettingsService.Get(SettingsService.VideoZoom, "Fit");
+            var scaleToWindow = SettingsService.IsOn(SettingsService.VideoScaleToWindow, true);
+            var position = SettingsService.Get(SettingsService.VideoPosition, "Center");
+
+            double width;
+            double height;
+            if (!scaleToWindow && naturalWidth > 0 && naturalHeight > 0)
+            {
+                var scale = PlaybackView.XamlRoot?.RasterizationScale ?? 1.0;
+                width = naturalWidth / scale;
+                height = naturalHeight / scale;
+            }
+            else
+            {
+                // Crop wins over the ratio override: it defines the shape the
+                // picture is cropped to. Fill and Stretch cover the window, so
+                // their box takes the viewport's shape; Fit keeps the video's.
+                var boxRatio = crop
+                    ?? aspect
+                    ?? (zoom.Equals("Fill", StringComparison.OrdinalIgnoreCase)
+                        || zoom.Equals("Stretch", StringComparison.OrdinalIgnoreCase)
+                            ? viewWidth / viewHeight
+                            : naturalRatio);
+                width = viewWidth;
+                height = width / boxRatio;
+                if (height > viewHeight)
+                {
+                    height = viewHeight;
+                    width = height * boxRatio;
+                }
+            }
+
+            element.Width = width;
+            element.Height = height;
+            element.HorizontalAlignment = HorizontalAlignment.Center;
+            element.VerticalAlignment = position switch
+            {
+                "Top" => VerticalAlignment.Top,
+                "Bottom" => VerticalAlignment.Bottom,
+                _ => VerticalAlignment.Center
+            };
+
+            element.Stretch = crop is not null
+                ? Microsoft.UI.Xaml.Media.Stretch.UniformToFill
+                : zoom switch
+                {
+                    "Fill" => Microsoft.UI.Xaml.Media.Stretch.UniformToFill,
+                    "Stretch" => Microsoft.UI.Xaml.Media.Stretch.Fill,
+                    _ => Microsoft.UI.Xaml.Media.Stretch.Uniform
+                };
+
+            // Clip oversized pictures (scaling disabled) to the playback area.
+            host.Clip = new RectangleGeometry
+            {
+                Rect = new Windows.Foundation.Rect(0, 0, host.ActualWidth, host.ActualHeight)
+            };
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Windows video framing could not be applied: {exception.Message}");
+        }
+    }
+
+    private void WindowsPlayerHost_SizeChanged(object sender, SizeChangedEventArgs e)
+        => ApplyWindowsVideoSettings();
+
+    /// <summary>
+    /// Honours "Enable video" while media is already playing on the Windows
+    /// engine by swapping the video surface for the audio presentation. libVLC
+    /// rebuilds its player with --no-video from the same setting.
+    /// </summary>
+    private void ApplyWindowsVideoOnlyMode()
+    {
+        if (!IsWindowsEngineActive || _currentFile is null)
+        {
+            return;
+        }
+
+        var item = _mediaItems.FirstOrDefault(media => media.File?.Path == _currentFile.Path);
+        var audioFile = item is not null
+            ? IsAudioItem(item)
+            : IsSupportedAudioType(_currentFile.FileType);
+        var audioOnly = audioFile || !SettingsService.IsOn(SettingsService.VideoEnable, true);
+
+        _isAudioPlayback = audioOnly;
+        AudioPlaybackSurface.Visibility = audioOnly ? Visibility.Visible : Visibility.Collapsed;
+        SetWindowsPlayerVisibility(audioOnly ? Visibility.Collapsed : Visibility.Visible);
+        PlaybackTitle.Visibility = audioOnly ? Visibility.Collapsed : Visibility.Visible;
+        NowPlayingInfo.Visibility = audioOnly ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTransportVisualMode();
+    }
+
+    /// <summary>
+    /// Turns a framing setting ("16:9", "Custom", "None", "Automatic" or a bare
+    /// ratio) into a width/height ratio. Custom values may be a comma-separated
+    /// list; the first entry is used, matching the libVLC engine.
+    /// </summary>
+    private static double? ResolveVideoRatio(string setting, string custom)
+    {
+        var value = setting;
+        if (value.Equals("Custom", StringComparison.OrdinalIgnoreCase))
+        {
+            value = custom
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .FirstOrDefault() ?? string.Empty;
+        }
+
+        if (string.IsNullOrWhiteSpace(value)
+            || value.Equals("Automatic", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("None", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var separator = value.IndexOfAny(new[] { ':', '/', 'x', 'X' });
+        if (separator > 0)
+        {
+            var left = value[..separator];
+            var right = value[(separator + 1)..];
+            var offset = right.IndexOfAny(new[] { '+', '-' });
+            if (offset > 0)
+            {
+                right = right[..offset];
+            }
+
+            if (double.TryParse(left, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var width)
+                && double.TryParse(right, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var height)
+                && width > 0
+                && height > 0)
+            {
+                return width / height;
+            }
+        }
+
+        return double.TryParse(value, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var ratio) && ratio > 0
+            ? ratio
+            : null;
+    }
+
     public void ApplyEqualizer()
     {
+        if (IsWindowsEngineActive)
+        {
+            ApplyWindowsAudioEffects(_windowsMediaPlayer, force: true);
+            return;
+        }
+
         (_equalizer as IDisposable)?.Dispose();
         _equalizer = null;
         if (_mediaPlayer is null)
@@ -1914,13 +2141,29 @@ public sealed partial class HomePage : Page
     }
 
     /// <summary>
-    /// Enumerates the audio output devices libVLC can see. The player's own
-    /// list stays empty until playback has started, so when PLAY is idle a
-    /// short-lived libVLC instance is asked instead. Used by the Output
-    /// settings section so the picker works before playing anything.
+    /// Enumerates the audio output devices for the engine that is currently
+    /// active. libVLC and the Windows engine use different device id formats,
+    /// so each is asked in its own terms; the picker stores the friendly name
+    /// as well, which lets PLAY re-map a choice after an engine switch.
     /// </summary>
-    internal IReadOnlyList<AudioOutputDevice> EnumerateAudioOutputDevices()
+    internal async Task<IReadOnlyList<AudioDeviceOption>> EnumerateAudioOutputDevicesAsync()
     {
+        if (IsWindowsEngineActive)
+        {
+            try
+            {
+                var devices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector());
+                return devices
+                    .Select(device => new AudioDeviceOption(device.Id, device.Name))
+                    .ToArray();
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Log("Warning", $"Windows audio output devices could not be enumerated: {exception.Message}");
+                return Array.Empty<AudioDeviceOption>();
+            }
+        }
+
         if (IsLibVlcEngineActive && _mediaPlayer is not null)
         {
             try
@@ -1928,7 +2171,9 @@ public sealed partial class HomePage : Page
                 var live = _mediaPlayer.AudioOutputDeviceEnum;
                 if (live is { Length: > 0 })
                 {
-                    return live;
+                    return live
+                        .Select(device => new AudioDeviceOption(device.DeviceIdentifier, device.Description))
+                        .ToArray();
                 }
             }
             catch (Exception exception)
@@ -1941,18 +2186,26 @@ public sealed partial class HomePage : Page
         {
             EnsureLibVlcCoreInitialized();
             using var probe = new LibVLC(enableDebugLogs: false, SettingsService.GetLibVlcOptions().ToArray());
-            return probe.AudioOutputDevices("mmdevice") ?? Array.Empty<AudioOutputDevice>();
+            return (probe.AudioOutputDevices("mmdevice") ?? Array.Empty<LibVLCSharp.Shared.Structures.AudioOutputDevice>())
+                .Select(device => new AudioDeviceOption(device.DeviceIdentifier, device.Description))
+                .ToArray();
         }
         catch (Exception exception)
         {
             AppLogger.Log("Warning", $"The audio output devices could not be enumerated: {exception.Message}");
-            return Array.Empty<AudioOutputDevice>();
+            return Array.Empty<AudioDeviceOption>();
         }
     }
 
     /// <summary>Applies a stored or newly chosen audio output device to the live player.</summary>
     internal void ApplyAudioOutputDevice(string deviceId)
     {
+        if (IsWindowsEngineActive)
+        {
+            ApplyWindowsAudioOutputDevice(_windowsMediaPlayer, deviceId);
+            return;
+        }
+
         if (_mediaPlayer is null)
         {
             return;
@@ -1965,6 +2218,102 @@ public sealed partial class HomePage : Page
         catch (Exception exception)
         {
             AppLogger.Log("Warning", $"The audio output device could not be applied: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Points the Windows media player at a specific render endpoint. The
+    /// stored identifier can come from either engine, so an unknown id is
+    /// matched against the saved friendly name before giving up on the system
+    /// default.
+    /// </summary>
+    private void ApplyWindowsAudioOutputDevice(WinMediaPlayer? player, string deviceId)
+    {
+        if (player is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            try
+            {
+                player.AudioDevice = null;
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Log("Warning", $"The Windows audio output could not be reset: {exception.Message}");
+            }
+
+            return;
+        }
+
+        try
+        {
+            var devices = DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector())
+                .AsTask().GetAwaiter().GetResult();
+            var savedName = SettingsService.Get(SettingsService.AudioOutputDeviceName);
+            var match = devices.FirstOrDefault(device =>
+                    device.Id.Equals(deviceId, StringComparison.OrdinalIgnoreCase))
+                ?? devices.FirstOrDefault(device =>
+                    !string.IsNullOrWhiteSpace(savedName)
+                    && device.Name.Equals(savedName, StringComparison.OrdinalIgnoreCase));
+
+            if (match is not null)
+            {
+                player.AudioDevice = match;
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"The Windows audio output device could not be matched: {exception.Message}");
+        }
+    }
+
+    // The Windows-engine DSP effect is still being brought up in the packaged
+    // app: AddAudioEffect succeeds but the media pipeline never instantiates
+    // the component yet. Keep it off so the Windows engine stays reliable and
+    // so libVLC remains the engine that renders audio processing.
+    private const bool WindowsAudioEffectsEnabled = false;
+
+    /// <summary>
+    /// Installs PLAY's DSP effect on the Windows player. The effect itself is
+    /// an in-process WinRT component; settings travel as a JSON snapshot so a
+    /// change only needs the effect to be replaced, not the pipeline rebuilt.
+    /// </summary>
+    private void ApplyWindowsAudioEffects(WinMediaPlayer? player, bool force = false)
+    {
+        if (player is null || !WindowsAudioEffectsEnabled)
+        {
+            return;
+        }
+
+        try
+        {
+            var settings = AudioSettingsBridge.Current();
+            var json = settings.HasProcessing ? settings.ToJson() : string.Empty;
+            if (!force && string.Equals(json, _windowsAudioEffectSettings, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            player.RemoveAllEffects();
+            _windowsAudioEffectSettings = null;
+            if (json.Length == 0)
+            {
+                return;
+            }
+
+            var configuration = new PropertySet
+            {
+                ["settings"] = json
+            };
+            player.AddAudioEffect("PlayAudioEffects.PlayAudioEffect", true, configuration);
+            _windowsAudioEffectSettings = json;
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Error", $"Windows audio effects could not be applied: {exception.Message} (0x{exception.HResult:X8})");
         }
     }
 
@@ -2560,9 +2909,9 @@ public sealed partial class HomePage : Page
 
     private void SetWindowsPlayerVisibility(Visibility visibility)
     {
-        if (_windowsPlayerElement is not null)
+        if (_windowsPlayerHost is not null)
         {
-            _windowsPlayerElement.Visibility = visibility;
+            _windowsPlayerHost.Visibility = visibility;
         }
     }
 
@@ -4770,7 +5119,8 @@ public sealed partial class HomePage : Page
         _currentFile = file;
         EnsureFullPlaybackHost();
         var item = _mediaItems.FirstOrDefault(media => media.File?.Path == file.Path);
-        _isAudioPlayback = item is not null ? IsAudioItem(item) : IsSupportedAudioType(file.FileType);
+        _isAudioPlayback = (item is not null ? IsAudioItem(item) : IsSupportedAudioType(file.FileType))
+            || !SettingsService.IsOn(SettingsService.VideoEnable, true);
         UpdateTransportVisualMode();
         AudioPlaybackSurface.Visibility = _isAudioPlayback ? Visibility.Visible : Visibility.Collapsed;
         SetPreviewPlayerVisibility(Visibility.Collapsed);
@@ -5019,24 +5369,34 @@ public sealed partial class HomePage : Page
                 AreTransportControlsEnabled = false,
                 Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            var host = new Grid
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch,
                 Visibility = Visibility.Collapsed
             };
-            Grid.SetRowSpan(element, 2);
+            host.Children.Add(element);
+            Grid.SetRowSpan(host, 2);
             var previewIndex = PlaybackView.Children.IndexOf(PreviewPlayerHost);
-            PlaybackView.Children.Insert(previewIndex + 1, element);
+            PlaybackView.Children.Insert(previewIndex + 1, host);
+            host.SizeChanged += WindowsPlayerHost_SizeChanged;
             try
             {
                 element.SetMediaPlayer(player);
             }
             catch
             {
-                PlaybackView.Children.Remove(element);
+                PlaybackView.Children.Remove(host);
                 throw;
             }
 
             _windowsMediaPlayer = player;
             _windowsPlayerElement = element;
+            _windowsPlayerHost = host;
+            ApplyWindowsAudioOutputDevice(player, SettingsService.Get(SettingsService.AudioOutputDevice));
+            ApplyWindowsAudioEffects(player);
             return true;
         }
         catch (Exception exception)
@@ -5066,7 +5426,7 @@ public sealed partial class HomePage : Page
             try
             {
                 sender.Volume = VolumeSlider.Value / 100.0;
-                sender.IsMuted = _isMuted;
+                sender.IsMuted = _isMuted || !IsAudioEnabled;
                 sender.PlaybackSession.PlaybackRate = 1;
                 if (_resumePosition is TimeSpan resume)
                 {
@@ -5074,6 +5434,7 @@ public sealed partial class HomePage : Page
                     _resumePosition = null;
                 }
                 ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
+                ApplyWindowsVideoSettings();
             }
             catch (Exception)
             {
@@ -5371,19 +5732,31 @@ public sealed partial class HomePage : Page
         string[] subtitleExtensions = { ".srt", ".vtt", ".ass", ".ssa", ".sub" };
         try
         {
-            var folder = await StorageFolder.GetFolderFromPathAsync(folderPath);
-            var candidates = (await folder.GetFilesAsync())
-                .Where(candidate => subtitleExtensions.Contains(candidate.FileType, StringComparer.OrdinalIgnoreCase))
-                .Where(candidate => SubtitleMatchesMedia(candidate.Name, stem, IsExactSubtitleMatching()))
-                .OrderBy(candidate => SubtitleMatchesMedia(candidate.Name, stem, exactOnly: true) ? 0 : 1)
-                .ThenBy(candidate => candidate.Name, StringComparer.OrdinalIgnoreCase);
+            // Use the plain filesystem view here. The WinRT folder enumerator
+            // intermittently faults inside the native projection for
+            // cloud-backed libraries, while this full-trust app can read the
+            // same directory directly; the matched files are then opened
+            // through StorageFile so playback still gets a brokered handle.
+            var exactOnly = IsExactSubtitleMatching();
+            var candidates = System.IO.Directory.EnumerateFiles(folderPath)
+                .Where(path => subtitleExtensions.Contains(
+                    System.IO.Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+                .Where(path => SubtitleMatchesMedia(
+                    System.IO.Path.GetFileName(path), stem, exactOnly))
+                .OrderBy(path => SubtitleMatchesMedia(
+                    System.IO.Path.GetFileName(path), stem, exactOnly: true) ? 0 : 1)
+                .ThenBy(path => System.IO.Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
 
-            foreach (var candidate in candidates)
+            foreach (var path in candidates)
             {
-                if (!_subtitleFiles.Any(existing => string.Equals(existing.Path, candidate.Path, StringComparison.OrdinalIgnoreCase)))
+                var candidate = await TryGetFileFromPathAsync(path);
+                if (candidate is null
+                    || _subtitleFiles.Any(existing => string.Equals(existing.Path, candidate.Path, StringComparison.OrdinalIgnoreCase)))
                 {
-                    _subtitleFiles.Add(candidate);
+                    continue;
                 }
+
+                _subtitleFiles.Add(candidate);
             }
         }
         catch (Exception)
@@ -5475,9 +5848,11 @@ public sealed partial class HomePage : Page
 
             _windowsPlaybackItem = new MediaPlaybackItem(_windowsMediaSource);
             _windowsPlaybackItem.TimedMetadataTracksChanged += WindowsPlaybackItem_TimedMetadataTracksChanged;
+            ApplyWindowsAudioOutputDevice(_windowsMediaPlayer, SettingsService.Get(SettingsService.AudioOutputDevice));
+            ApplyWindowsAudioEffects(_windowsMediaPlayer);
             _windowsMediaPlayer.Source = _windowsPlaybackItem;
             _windowsMediaPlayer.Volume = VolumeSlider.Value / 100.0;
-            _windowsMediaPlayer.IsMuted = _isMuted;
+            _windowsMediaPlayer.IsMuted = _isMuted || !IsAudioEnabled;
             _windowsMediaPlayer.PlaybackSession.PlaybackRate = 1;
             if (startAt is TimeSpan position)
             {
