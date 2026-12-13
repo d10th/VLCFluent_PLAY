@@ -108,4 +108,85 @@
       </ResolvedFileToPublish>
     </ItemGroup>
   </Target>
+
+  <!--
+    C#/WinRT chooses WinRT.Host.dll from the NuGet package using $(Platform).
+    winapp builds pass Platform=AnyCPU and only set RuntimeIdentifier, so AnyCPU
+    resolves to the x86 host and the in-process audio effect cannot activate on
+    ARM64/x64 (the pipeline then reports the source as unsupported). Pick the
+    host from the RuntimeIdentifier and copy it over the build and publish
+    outputs. Keep the version in sync with Dsp/PlayAudioEffects/PlayAudioEffects.csproj.
+  -->
+  <PropertyGroup>
+    <PlayCsWinRTVersion Condition="'$(PlayCsWinRTVersion)' == ''">2.3.1</PlayCsWinRTVersion>
+    <_PlayWinRtHostArch Condition="'$(RuntimeIdentifier)' == 'win-arm64'">arm64</_PlayWinRtHostArch>
+    <_PlayWinRtHostArch Condition="'$(_PlayWinRtHostArch)' == '' and '$(RuntimeIdentifier)' == 'win-x86'">x86</_PlayWinRtHostArch>
+    <_PlayWinRtHostArch Condition="'$(_PlayWinRtHostArch)' == ''">x64</_PlayWinRtHostArch>
+    <_PlayWinRtHostPackageDir>$(NuGetPackageRoot)microsoft.windows.cswinrt\$(PlayCsWinRTVersion)\hosting\$(_PlayWinRtHostArch)\native</_PlayWinRtHostPackageDir>
+  </PropertyGroup>
+
+  <Target Name="PlayFixWinRtHostInBuildOutput"
+          AfterTargets="CopyFilesToOutputDirectory"
+          Condition="Exists('$(OutDir)WinRT.Host.dll')">
+    <Error Condition="!Exists('$(_PlayWinRtHostPackageDir)\WinRT.Host.dll')"
+           Text="The $(_PlayWinRtHostArch) WinRT.Host.dll was not found under '$(_PlayWinRtHostPackageDir)'. Check PlayCsWinRTVersion." />
+    <Copy SourceFiles="$(_PlayWinRtHostPackageDir)\WinRT.Host.dll"
+          DestinationFolder="$(OutDir)" />
+    <Copy SourceFiles="$(_PlayWinRtHostPackageDir)\en-US\WinRT.Host.dll.mui"
+          DestinationFolder="$(OutDir)"
+          Condition="Exists('$(_PlayWinRtHostPackageDir)\en-US\WinRT.Host.dll.mui')" />
+  </Target>
+
+  <Target Name="PlayFixWinRtHostInPublishOutput"
+          AfterTargets="CopyFilesToPublishDirectory"
+          Condition="'$(PublishDir)' != '' and Exists('$(PublishDir)WinRT.Host.dll')">
+    <Copy SourceFiles="$(_PlayWinRtHostPackageDir)\WinRT.Host.dll"
+          DestinationFolder="$(PublishDir)" />
+    <Copy SourceFiles="$(_PlayWinRtHostPackageDir)\en-US\WinRT.Host.dll.mui"
+          DestinationFolder="$(PublishDir)"
+          Condition="Exists('$(_PlayWinRtHostPackageDir)\en-US\WinRT.Host.dll.mui')" />
+  </Target>
+
+  <!--
+    winapp stages the loose AppX layout from the referenced component's
+    copy-to-output items, which still resolve to the x86 host when the build
+    uses AnyCPU. Overwrite the staged copies with the RuntimeIdentifier's host
+    after the layout target runs.
+  -->
+  <Target Name="PlayFixWinRtHostInLooseLayout"
+          AfterTargets="_WinAppCopyContentToLooseLayout"
+          Condition="'$(WinAppLooseLayoutPath)' != '' and Exists('$(WinAppLooseLayoutPath)')">
+    <Copy SourceFiles="$(_PlayWinRtHostPackageDir)\WinRT.Host.dll"
+          DestinationFolder="$(WinAppLooseLayoutPath)" />
+    <Copy SourceFiles="$(_PlayWinRtHostPackageDir)\en-US\WinRT.Host.dll.mui"
+          DestinationFolder="$(WinAppLooseLayoutPath)"
+          Condition="Exists('$(_PlayWinRtHostPackageDir)\en-US\WinRT.Host.dll.mui')" />
+    <Message Text="[PLAY] Staged $(_PlayWinRtHostArch) WinRT.Host.dll into the AppX layout."
+             Importance="normal" />
+  </Target>
+
+  <!--
+    The MSIX payload can still hold the x86 host from the component's item
+    list. Replace those payload entries so the generated .appxrecipe points at
+    the RuntimeIdentifier's host instead.
+  -->
+  <Target Name="PlayFixWinRtHostAppxPayload"
+          BeforeTargets="BeforeGenerateAppxPackageRecipe"
+          Condition="'$(AppxPackage)' == 'true' and Exists('$(_PlayWinRtHostPackageDir)\WinRT.Host.dll')">
+    <ItemGroup>
+      <_PlayAppxPayloadWithoutWinRtHost Include="@(AppxPackagePayload)"
+                                        Condition="'%(Filename)%(Extension)' != 'WinRT.Host.dll' and '%(Filename)%(Extension)' != 'WinRT.Host.dll.mui'" />
+    </ItemGroup>
+    <ItemGroup>
+      <AppxPackagePayload Remove="@(AppxPackagePayload)" />
+      <AppxPackagePayload Include="@(_PlayAppxPayloadWithoutWinRtHost)" />
+      <AppxPackagePayload Include="$(_PlayWinRtHostPackageDir)\WinRT.Host.dll">
+        <TargetPath>WinRT.Host.dll</TargetPath>
+      </AppxPackagePayload>
+      <AppxPackagePayload Include="$(_PlayWinRtHostPackageDir)\en-US\WinRT.Host.dll.mui"
+                          Condition="Exists('$(_PlayWinRtHostPackageDir)\en-US\WinRT.Host.dll.mui')">
+        <TargetPath>WinRT.Host.dll.mui</TargetPath>
+      </AppxPackagePayload>
+    </ItemGroup>
+  </Target>
 </Project>
