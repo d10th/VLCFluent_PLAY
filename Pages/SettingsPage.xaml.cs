@@ -853,10 +853,10 @@ public sealed partial class SettingsPage : Page
     }
 
     /// <summary>
-    /// libVLC renders the audio processing chain, deinterlacing, picture
-    /// adjustments and wallpaper mode; the Windows engine has no equivalents.
-    /// Say so on the pages that contain those settings instead of silently
-    /// ignoring them, and name the settings that work on both engines.
+    /// libVLC renders some codec-level features that the Windows engine does
+    /// not expose; most audio processing and video framing now works on both.
+    /// Say which settings need libVLC on the pages that contain them instead of
+    /// silently ignoring them.
     /// </summary>
     private UIElement? CreateEngineNotice(string categoryId)
     {
@@ -884,8 +884,8 @@ public sealed partial class SettingsPage : Page
         var text = new TextBlock
         {
             Text = categoryId == "audio"
-                ? "Output device selection works on both engines. The equalizer, loudness and audio effects are rendered by libVLC, so the Windows engine plays the original audio."
-                : "Framing (aspect ratio, crop, zoom and position) and snapshots work on both engines. Deinterlacing, picture adjustments and wallpaper mode are rendered by libVLC.",
+                ? "Output device selection, media role, preferred audio language and the audio processing chain (equalizer, loudness, night mode, replay gain, spatial audio, stereo widening, compressor, chorus, karaoke and pitch) work on both engines. Speaker setup, pass-through, Dolby Surround detection and resampling quality are rendered by libVLC."
+                : "Framing (aspect ratio, crop, zoom and position), snapshots and screensaver blocking work on both engines. Deinterlacing, picture adjustments, monitor pixel aspect, preferred quality and desktop wallpaper are rendered by libVLC.",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.85
         };

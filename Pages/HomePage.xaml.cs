@@ -28,6 +28,7 @@ using Windows.Media.Editing;
 using WinMediaPlayer = Windows.Media.Playback.MediaPlayer;
 using MediaPlaybackItem = Windows.Media.Playback.MediaPlaybackItem;
 using MediaPlaybackState = Windows.Media.Playback.MediaPlaybackState;
+using MediaPlayerAudioCategory = Windows.Media.Playback.MediaPlayerAudioCategory;
 using TimedMetadataTrackPresentationMode = Windows.Media.Playback.TimedMetadataTrackPresentationMode;
 using MediaSource = Windows.Media.Core.MediaSource;
 using TimedTextSource = Windows.Media.Core.TimedTextSource;
@@ -1423,6 +1424,18 @@ public sealed partial class HomePage : Page
             case SettingsService.AudioDelay:
                 ApplyAudioDelayToEngine();
                 break;
+            case SettingsService.AudioMediaRole:
+                if (IsWindowsEngineActive)
+                {
+                    ApplyWindowsMediaRole();
+                }
+                break;
+            case SettingsService.AudioPreferredLanguage:
+                if (IsWindowsEngineActive && _windowsPlaybackItem is not null)
+                {
+                    ApplyWindowsPreferredAudioLanguage(_windowsPlaybackItem);
+                }
+                break;
             case SettingsService.SubtitlesEnabled:
                 if (IsWindowsEngineActive && _windowsPlaybackItem is not null)
                 {
@@ -2270,11 +2283,11 @@ public sealed partial class HomePage : Page
         }
     }
 
-    // The Windows-engine DSP effect is still being brought up in the packaged
-    // app: AddAudioEffect succeeds but the media pipeline never instantiates
-    // the component yet. Keep it off so the Windows engine stays reliable and
-    // so libVLC remains the engine that renders audio processing.
-    private const bool WindowsAudioEffectsEnabled = false;
+    // The effect is an in-process WinRT component (PlayAudioEffects.dll) hosted
+    // by WinRT.Host.dll. VLCFluent.csproj keeps the host's architecture in sync
+    // with the RuntimeIdentifier, which the media pipeline needs in order to
+    // activate it.
+    private const bool WindowsAudioEffectsEnabled = true;
 
     /// <summary>
     /// Installs PLAY's DSP effect on the Windows player. The effect itself is
@@ -2301,6 +2314,7 @@ public sealed partial class HomePage : Page
             _windowsAudioEffectSettings = null;
             if (json.Length == 0)
             {
+                AppLogger.Log("Info", "Windows audio effect skipped: no processing enabled.");
                 return;
             }
 
@@ -2310,10 +2324,86 @@ public sealed partial class HomePage : Page
             };
             player.AddAudioEffect("PlayAudioEffects.PlayAudioEffect", true, configuration);
             _windowsAudioEffectSettings = json;
+            AppLogger.Log("Info", $"Windows audio effect added ({json.Length} bytes).");
         }
         catch (Exception exception)
         {
             AppLogger.Log("Error", $"Windows audio effects could not be applied: {exception.Message} (0x{exception.HResult:X8})");
+        }
+    }
+
+    /// <summary>
+    /// Maps the libVLC role setting onto the closest Windows audio category so
+    /// system ducking and mixing behave the way the chosen role implies.
+    /// </summary>
+    private void ApplyWindowsMediaRole(WinMediaPlayer? player = null)
+    {
+        player ??= _windowsMediaPlayer;
+        if (player is null)
+        {
+            return;
+        }
+
+        var role = SettingsService.Get(SettingsService.AudioMediaRole, "Video");
+        player.AudioCategory = role switch
+        {
+            "Music" => MediaPlayerAudioCategory.Media,
+            "Game" => MediaPlayerAudioCategory.GameMedia,
+            "Communication" => MediaPlayerAudioCategory.Communications,
+            "Notification" => MediaPlayerAudioCategory.Alerts,
+            "Accessibility" => MediaPlayerAudioCategory.Speech,
+            "Production" => MediaPlayerAudioCategory.Other,
+            _ => MediaPlayerAudioCategory.Movie
+        };
+    }
+
+    /// <summary>
+    /// Selects the audio track that matches the preferred language. Windows
+    /// exposes track languages as BCP-47 tags, so the setting's display name is
+    /// reduced to a language code before matching.
+    /// </summary>
+    private static void ApplyWindowsPreferredAudioLanguage(MediaPlaybackItem item)
+    {
+        var preference = SettingsService.Get(SettingsService.AudioPreferredLanguage, "System language");
+        if (string.IsNullOrWhiteSpace(preference)
+            || preference.Equals("System language", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var tracks = item.AudioTracks;
+        if (tracks is null || tracks.Count == 0)
+        {
+            return;
+        }
+
+        var code = preference.Equals("English", StringComparison.OrdinalIgnoreCase) ? "en" : preference;
+        var selected = -1;
+        for (var index = 0; index < tracks.Count; index++)
+        {
+            var language = tracks[index].Language;
+            if (!string.IsNullOrWhiteSpace(language)
+                && (language.Equals(code, StringComparison.OrdinalIgnoreCase)
+                    || language.StartsWith(code + "-", StringComparison.OrdinalIgnoreCase)))
+            {
+                selected = index;
+                break;
+            }
+        }
+
+        for (var index = 0; selected < 0 && index < tracks.Count; index++)
+        {
+            var name = tracks[index].Name;
+            if (!string.IsNullOrWhiteSpace(name)
+                && name.Contains(preference, StringComparison.OrdinalIgnoreCase))
+            {
+                selected = index;
+            }
+        }
+
+        if (selected >= 0)
+        {
+            tracks.SelectedIndex = selected;
         }
     }
 
@@ -5397,6 +5487,7 @@ public sealed partial class HomePage : Page
             _windowsPlayerHost = host;
             ApplyWindowsAudioOutputDevice(player, SettingsService.Get(SettingsService.AudioOutputDevice));
             ApplyWindowsAudioEffects(player);
+            ApplyWindowsMediaRole(player);
             return true;
         }
         catch (Exception exception)
@@ -5434,6 +5525,7 @@ public sealed partial class HomePage : Page
                     _resumePosition = null;
                 }
                 ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
+                ApplyWindowsPreferredAudioLanguage(_windowsPlaybackItem);
                 ApplyWindowsVideoSettings();
             }
             catch (Exception)
@@ -5455,6 +5547,7 @@ public sealed partial class HomePage : Page
         }
 
         var message = args.ErrorMessage;
+        AppLogger.Log("Error", $"Windows media failed: {args.Error} {args.ErrorMessage}");
         DispatcherQueue.TryEnqueue(async () =>
         {
             if (!_windowsEngineFailedForCurrentSource
