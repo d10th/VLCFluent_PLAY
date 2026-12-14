@@ -5063,6 +5063,10 @@ public sealed partial class HomePage : Page
         await OpenFilesAsync();
     }
 
+    // SplitButton's Click uses SplitButtonClickEventArgs, not RoutedEventArgs.
+    private async void OpenFileSplit_Click(SplitButton sender, SplitButtonClickEventArgs e)
+        => await OpenFilesAsync();
+
     /// <summary>
     /// Handles media dropped on the window or opened through a Windows file
     /// association. Folders are expanded, subtitles dropped alongside a video
