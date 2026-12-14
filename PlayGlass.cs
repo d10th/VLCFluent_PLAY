@@ -25,9 +25,62 @@ public static class PlayGlass
 
     private static readonly List<WeakReference<SystemBackdropElement>> BackdropElements = new();
     private static readonly List<WeakReference<Window>> MaterialWindows = new();
+    private static readonly List<WeakReference<FrameworkElement>> ThemedElements = new();
     private static string _material = NormalizeMaterial(DefaultMaterial);
+    private static ElementTheme _theme = ElementTheme.Default;
 
     public static string Material => _material;
+
+    /// <summary>
+    /// Remembers the window's actual theme and pushes it to popup/dialog
+    /// surfaces. Those live in popup islands that do not inherit the window
+    /// root's RequestedTheme, so a dialog would otherwise render (and show
+    /// its backdrop) in Light no matter what the app theme is.
+    /// </summary>
+    public static void SetTheme(ElementTheme theme)
+    {
+        _theme = theme;
+        foreach (var reference in ThemedElements)
+        {
+            if (reference.TryGetTarget(out var element))
+            {
+                try
+                {
+                    element.RequestedTheme = theme;
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        RemoveDead(ThemedElements);
+    }
+
+    private static void SyncTheme(FrameworkElement element)
+    {
+        if (_theme == ElementTheme.Default)
+        {
+            return;
+        }
+
+        try
+        {
+            element.RequestedTheme = _theme;
+        }
+        catch
+        {
+            return;
+        }
+
+        if (!ThemedElements.Any(reference =>
+                reference.TryGetTarget(out var tracked) && ReferenceEquals(tracked, element)))
+        {
+            ThemedElements.Add(new WeakReference<FrameworkElement>(element));
+        }
+
+        RemoveDead(ThemedElements);
+    }
 
     public static string NormalizeMaterial(string? material) =>
         material?.Trim().ToLowerInvariant() switch
@@ -120,6 +173,13 @@ public static class PlayGlass
             typeof(PlayGlass),
             new PropertyMetadata(false, OnAcrylicDropDownChanged));
 
+    public static readonly DependencyProperty SuggestionDropDownProperty =
+        DependencyProperty.RegisterAttached(
+            "SuggestionDropDown",
+            typeof(bool),
+            typeof(PlayGlass),
+            new PropertyMetadata(false, OnSuggestionDropDownChanged));
+
     public static void SetBackdrop(DependencyObject element, PlayBackdropKind value) =>
         element.SetValue(BackdropProperty, value);
 
@@ -131,6 +191,72 @@ public static class PlayGlass
 
     public static bool GetAcrylicDropDown(DependencyObject element) =>
         (bool)element.GetValue(AcrylicDropDownProperty);
+
+    public static void SetSuggestionDropDown(DependencyObject element, bool value) =>
+        element.SetValue(SuggestionDropDownProperty, value);
+
+    public static bool GetSuggestionDropDown(DependencyObject element) =>
+        (bool)element.GetValue(SuggestionDropDownProperty);
+
+    private static void OnSuggestionDropDownChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not AutoSuggestBox box)
+        {
+            return;
+        }
+
+        box.TextChanged -= OnAutoSuggestTextChanged;
+        box.GotFocus -= OnAutoSuggestGotFocus;
+        if (e.NewValue is true)
+        {
+            box.TextChanged += OnAutoSuggestTextChanged;
+            box.GotFocus += OnAutoSuggestGotFocus;
+        }
+    }
+
+    private static void OnAutoSuggestTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) =>
+        ScheduleSuggestionPopupAttach(sender);
+
+    private static void OnAutoSuggestGotFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is AutoSuggestBox box)
+        {
+            ScheduleSuggestionPopupAttach(box);
+        }
+    }
+
+    // AutoSuggestBox exposes no drop-down-opened event, so watch layout
+    // passes after typing/focus until the suggestion popup's surface exists.
+    private static void ScheduleSuggestionPopupAttach(AutoSuggestBox box)
+    {
+        var passes = 12;
+        void TryAttach(object? scrollSender, object scrollArgs)
+        {
+            if (TryAttachSuggestionPopup(box) || --passes <= 0)
+            {
+                box.LayoutUpdated -= TryAttach;
+            }
+        }
+
+        box.LayoutUpdated += TryAttach;
+        box.DispatcherQueue.TryEnqueue(() => TryAttach(box, box));
+    }
+
+    private static bool TryAttachSuggestionPopup(AutoSuggestBox box)
+    {
+        var popup = FindDescendant<Popup>(box);
+        if (popup?.Child is not FrameworkElement popupRoot)
+        {
+            return false;
+        }
+
+        if (GetBackdrop(popupRoot) == PlayBackdropKind.None)
+        {
+            SetBackdrop(popupRoot, PlayBackdropKind.Acrylic);
+        }
+
+        return true;
+    }
 
     private static void OnAcrylicDropDownChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -233,6 +359,10 @@ public static class PlayGlass
 
         var kind = GetBackdrop(element);
 
+        // Popup/dialog islands do not inherit the window root's theme, so
+        // carry the app theme onto the surface (and its backdrop) explicitly.
+        SyncTheme(element);
+
         // A backdrop inside another backdrop falls back to an opaque fill.
         // Nested chrome should inherit the outer surface instead of stacking a
         // second SystemBackdropElement on top of it.
@@ -292,7 +422,50 @@ public static class PlayGlass
                 {
                     SetBackdrop(rootGrid, kind);
                     Apply(rootGrid);
+                    break;
                 }
+
+                // MenuFlyoutPresenter and FlyoutPresenter paint through an
+                // unnamed template-root Border instead of a named surface.
+                // Attach the material to that root border so menus and flyouts
+                // follow the window setting.
+                if (control is MenuFlyoutPresenter or FlyoutPresenter)
+                {
+                    if (FirstVisualChild(control) is Border surfaceBorder)
+                    {
+                        SetBackdrop(surfaceBorder, kind);
+                        Apply(surfaceBorder);
+                    }
+
+                    break;
+                }
+
+                // ToolTip paints through a template-root ContentPresenter
+                // whose single content slot cannot hold a backdrop beside the
+                // text, so wrap the content in a grid with the material behind
+                // it (only when no content template is involved).
+                if (control is ToolTip &&
+                    FindNamedElement(control, "LayoutRoot") is ContentPresenter layoutRoot &&
+                    layoutRoot.ContentTemplate is null &&
+                    layoutRoot.Content is not null)
+                {
+                    // Tooltip text arrives as a plain string which the presenter
+                    // wraps in a generated TextBlock; materialize that text
+                    // ourselves so the backdrop can sit behind it.
+                    var tipContent = layoutRoot.Content as UIElement ??
+                                     new TextBlock
+                                     {
+                                         Text = layoutRoot.Content.ToString(),
+                                         TextWrapping = layoutRoot.TextWrapping
+                                     };
+                    var tipHost = new Grid();
+                    tipHost.Children.Add(CreateBackdrop(layoutRoot.CornerRadius));
+                    tipHost.Children.Add(tipContent);
+                    layoutRoot.Content = tipHost;
+                    layoutRoot.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                    break;
+                }
+
                 break;
 
             case Grid grid:
@@ -352,6 +525,9 @@ public static class PlayGlass
 
     private static void RemoveDead<T>(List<WeakReference<T>> references) where T : class =>
         references.RemoveAll(reference => !reference.TryGetTarget(out _));
+
+    private static DependencyObject? FirstVisualChild(DependencyObject parent) =>
+        VisualTreeHelper.GetChildrenCount(parent) > 0 ? VisualTreeHelper.GetChild(parent, 0) : null;
 
     private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
     {

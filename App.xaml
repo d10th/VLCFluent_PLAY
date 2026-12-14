@@ -280,6 +280,22 @@
                 <Setter Property="local:PlayGlass.AcrylicDropDown" Value="True" />
             </Style>
 
+            <!-- Every remaining popup surface gets the same material treatment:
+                 AutoSuggestBox suggestions, generic flyouts, and tooltips. -->
+            <Style TargetType="AutoSuggestBox" BasedOn="{StaticResource DefaultAutoSuggestBoxStyle}">
+                <Setter Property="local:PlayGlass.SuggestionDropDown" Value="True" />
+            </Style>
+
+            <Style TargetType="FlyoutPresenter" BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="local:PlayGlass.Backdrop" Value="Acrylic" />
+            </Style>
+
+            <Style TargetType="ToolTip" BasedOn="{StaticResource DefaultToolTipStyle}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="local:PlayGlass.Backdrop" Value="Acrylic" />
+            </Style>
+
             <Style x:Key="PlayMenuFlyoutItemStyle" TargetType="MenuFlyoutItem">
                 <Setter Property="MinHeight" Value="48" />
                 <Setter Property="Padding" Value="12,8,12,8" />

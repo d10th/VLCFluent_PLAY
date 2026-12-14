@@ -967,6 +967,30 @@ public sealed partial class MainWindow : Window
             "Dark" => ElementTheme.Dark,
             _ => ElementTheme.Default
         };
+        // Dialogs and menus live in popup islands that do not inherit the
+        // window root's theme, so PlayGlass carries the resolved theme to them.
+        PlayGlass.SetTheme(ResolveActualTheme(WindowRoot.RequestedTheme));
+    }
+
+    private ElementTheme ResolveActualTheme(ElementTheme requested) => requested switch
+    {
+        ElementTheme.Light => ElementTheme.Light,
+        ElementTheme.Dark => ElementTheme.Dark,
+        _ => GetSystemTheme()
+    };
+
+    private ElementTheme GetSystemTheme()
+    {
+        try
+        {
+            var background = _uiSettings.GetColorValue(UIColorType.Background);
+            var luminance = (0.299 * background.R + 0.587 * background.G + 0.114 * background.B) / 255.0;
+            return luminance < 0.5 ? ElementTheme.Dark : ElementTheme.Light;
+        }
+        catch
+        {
+            return ElementTheme.Default;
+        }
     }
 
     public void PreviewMaterial(string material)
@@ -1062,6 +1086,8 @@ public sealed partial class MainWindow : Window
             {
                 PreviewAccent("System");
             }
+
+            PlayGlass.SetTheme(ResolveActualTheme(WindowRoot.RequestedTheme));
         });
     }
 
