@@ -313,9 +313,6 @@ public sealed partial class HomePage : Page
             current.TitleBrush = GetBrandAccentBrush();
         }
 
-        SetTabIndicator(HomeFoldersTab, HomeFoldersIndicator, _activeCategory == "Folders");
-        SetTabIndicator(RecentlyWatchedTab, RecentlyWatchedIndicator, _activeCategory == "Recently watched");
-        SetTabIndicator(UnwatchedTab, UnwatchedIndicator, _activeCategory == "Unwatched");
         SetTabIndicator(VideoFoldersTab, VideoFoldersIndicator, _activeCategory == "Video folders");
         SetTabIndicator(AllVideosTab, AllVideosIndicator, _activeCategory == "All videos");
         SetTabIndicator(MusicFoldersTab, MusicFoldersIndicator, _activeCategory == "Music folders");
@@ -416,7 +413,17 @@ public sealed partial class HomePage : Page
 
     private async void MediaGrid_ItemClick(object sender, ItemClickEventArgs args)
     {
-        if (args.ClickedItem is MediaItem { MetadataGroupType: not null } group)
+        if (args.ClickedItem is MediaItem { IsFolder: true } folder)
+        {
+            _selectedFolderPath = folder.FolderPath;
+            _selectedMetadataGroup = null;
+            _selectedMetadataGroupType = null;
+            PageTitle.Text = folder.Title;
+            MetadataGroupBackButton.Visibility = Visibility.Visible;
+            UpdateLibraryTabs();
+            RefreshMediaView();
+        }
+        else if (args.ClickedItem is MediaItem { MetadataGroupType: not null } group)
         {
             _selectedMetadataGroup = group.MetadataGroupKey;
             _selectedMetadataGroupType = group.MetadataGroupType;
@@ -438,6 +445,12 @@ public sealed partial class HomePage : Page
 
         public string Title { get; init; } = string.Empty;
         public StorageFile? File { get; init; }
+        // Folder entries in the mixed Home library grid: File stays null and
+        // clicks navigate into the folder instead of playing media.
+        public bool IsFolder { get; init; }
+        public string FolderPath { get; init; } = string.Empty;
+        public string FolderMetaText { get; init; } = string.Empty;
+        public string IconGlyph => IsFolder ? "\uE8B7" : "\uE8A5";
         public string FileType { get; init; } = string.Empty;
         public string Artist { get; init; } = string.Empty;
         public string Album { get; init; } = string.Empty;
@@ -484,9 +497,11 @@ public sealed partial class HomePage : Page
             }
         }
 
-        public string MetaText => string.IsNullOrEmpty(_durationText)
-            ? TypeLabel
-            : $"{_durationText}  ·  {TypeLabel}";
+        public string MetaText => IsFolder
+            ? FolderMetaText
+            : string.IsNullOrEmpty(_durationText)
+                ? TypeLabel
+                : $"{_durationText}  ·  {TypeLabel}";
 
         public void SetDurationText(string durationText) => DurationText = durationText;
 
@@ -5338,8 +5353,14 @@ public sealed partial class HomePage : Page
     {
         var query = SearchBox.Text.Trim();
         var audioItems = _libraryItems.Where(IsAudioItem).ToList();
+        // Videos/Music keep separate folder grids; Home shows folders and
+        // files mixed in the one library grid (Home has no category tabs).
         var folderView = _selectedFolderPath is null
-            && (_activeCategory is "Folders" or "Video folders" or "Music folders");
+            && (_activeCategory is "Video folders" or "Music folders");
+        var mixedHomeView = _activeSection == "Home"
+            && _selectedFolderPath is null
+            && _selectedMetadataGroupType is null
+            && _activeCategory == "Folders";
         var selectedFolder = _selectedFolderPath;
         var folderItems = BuildFolderItems(query);
         _folderItems.Clear();
@@ -5391,22 +5412,52 @@ public sealed partial class HomePage : Page
             ? categoryItems.ToArray()
             : categoryItems.Where(item => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
 
-        MediaGrid.ItemsSource = filteredItems;
+        // Home's library mixes folder tiles and file tiles in one grid.
+        // Folder entries are MediaItems with IsFolder set (no File): clicks
+        // navigate into the folder, and the tile shows the folder glyph.
+        MediaItem[] displayItems;
+        if (mixedHomeView)
+        {
+            var brushes = GetTileBrushes();
+            var folderTiles = folderItems.Select(folder =>
+            {
+                var tile = new MediaItem
+                {
+                    Title = folder.Title,
+                    IsFolder = true,
+                    FolderPath = folder.Path,
+                    FolderMetaText = folder.MetaText,
+                    Foreground = brushes.Foreground,
+                    TitleBrush = brushes.Title,
+                    Accent = brushes.Accent
+                };
+                if (folder.Thumbnail is not null)
+                {
+                    tile.SetThumbnail(folder.Thumbnail);
+                }
+
+                return tile;
+            });
+            var files = string.IsNullOrEmpty(query)
+                ? _libraryItems
+                : _libraryItems.Where(item => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
+            displayItems = folderTiles.Concat(files).ToArray();
+        }
+        else
+        {
+            displayItems = filteredItems;
+        }
+
+        MediaGrid.ItemsSource = displayItems;
         MediaGrid.SelectedItem = null;
         MediaGrid.Visibility = folderView ? Visibility.Collapsed : Visibility.Visible;
         FolderGrid.Visibility = folderView ? Visibility.Visible : Visibility.Collapsed;
-        var hasItems = folderView ? _folderItems.Count > 0 : filteredItems.Length > 0;
-        // "Open" stays in the header on every view, like the Xbox top bar.
+        var hasItems = folderView ? _folderItems.Count > 0 : displayItems.Length > 0;
+        // "Open file(s)" stays in the header on every view; adding folders,
+        // streams, discs and capture devices all live in its dropdown.
         TopOpenButton.Visibility = Visibility.Visible;
-        AddFolderButton.Visibility = _selectedFolderPath is null
-            && (_activeCategory is "Folders" or "Video folders" or "Music folders")
-                ? Visibility.Visible
-                : Visibility.Collapsed;
         EmptyStatePanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
         EmptyStateHint.Visibility = _libraryItems.Count == 0 && _libraryData.Folders.Count == 0
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        MediaSourcesPanel.Visibility = _libraryItems.Count == 0 && _libraryData.Folders.Count == 0
             ? Visibility.Visible
             : Visibility.Collapsed;
 
@@ -5524,21 +5575,17 @@ public sealed partial class HomePage : Page
 
     private void UpdateLibraryTabs()
     {
+        // Home has no tabs (its library mixes folders and files); only the
+        // Videos and Music sections keep folder/list tabs.
         var showTabs = _selectedFolderPath is null
             && _selectedMetadataGroupType is null
-            && (_activeSection is "Home" or "Videos" or "Music");
+            && (_activeSection is "Videos" or "Music");
         LibrarySectionTabs.Visibility = showTabs ? Visibility.Visible : Visibility.Collapsed;
-        HomeFoldersTab.Visibility = showTabs && _activeSection == "Home" ? Visibility.Visible : Visibility.Collapsed;
-        RecentlyWatchedTab.Visibility = showTabs && _activeSection == "Home" ? Visibility.Visible : Visibility.Collapsed;
-        UnwatchedTab.Visibility = showTabs && _activeSection == "Home" ? Visibility.Visible : Visibility.Collapsed;
         VideoFoldersTab.Visibility = showTabs && _activeSection == "Videos" ? Visibility.Visible : Visibility.Collapsed;
         AllVideosTab.Visibility = showTabs && _activeSection == "Videos" ? Visibility.Visible : Visibility.Collapsed;
         MusicFoldersTab.Visibility = showTabs && _activeSection == "Music" ? Visibility.Visible : Visibility.Collapsed;
         AllMusicTab.Visibility = showTabs && _activeSection == "Music" ? Visibility.Visible : Visibility.Collapsed;
 
-        SetTabIndicator(HomeFoldersTab, HomeFoldersIndicator, _activeCategory == "Folders");
-        SetTabIndicator(RecentlyWatchedTab, RecentlyWatchedIndicator, _activeCategory == "Recently watched");
-        SetTabIndicator(UnwatchedTab, UnwatchedIndicator, _activeCategory == "Unwatched");
         SetTabIndicator(VideoFoldersTab, VideoFoldersIndicator, _activeCategory == "Video folders");
         SetTabIndicator(AllVideosTab, AllVideosIndicator, _activeCategory == "All videos");
         SetTabIndicator(MusicFoldersTab, MusicFoldersIndicator, _activeCategory == "Music folders");
@@ -7161,6 +7208,13 @@ public sealed partial class HomePage : Page
             return;
         }
 
+        if (media.IsFolder)
+        {
+            // File actions don't apply to folders; an empty flyout shows nothing.
+            flyout.Items.Clear();
+            return;
+        }
+
         foreach (var item in flyout.Items.OfType<MenuFlyoutItem>())
         {
             item.Tag = media;
@@ -7179,7 +7233,7 @@ public sealed partial class HomePage : Page
         }
 
         var media = item.Tag as MediaItem ?? item.DataContext as MediaItem;
-        if (media is null)
+        if (media is null || media.File is null)
         {
             return;
         }
