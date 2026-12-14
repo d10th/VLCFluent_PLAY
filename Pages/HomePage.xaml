@@ -62,7 +62,8 @@
             </Border>
         </Grid>
 
-        <Grid x:Name="LibraryView" Grid.Row="1" Padding="32,4,32,16" RowSpacing="24">
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid x:Name="LibraryView" Padding="32,4,32,16" RowSpacing="20">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
@@ -70,7 +71,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <StackPanel x:Name="LibraryNowPlayingBar" Spacing="8" Margin="0,0,0,2" Visibility="Collapsed">
@@ -170,14 +171,15 @@
                           SelectionMode="None"
                           ItemContainerStyle="{StaticResource PlayGridViewItemStyle}"
                           HorizontalAlignment="Stretch"
-                          Height="232"
                           IsItemClickEnabled="True"
                           ItemClick="MediaGrid_ItemClick"
+                          ScrollViewer.HorizontalScrollMode="Disabled"
+                          ScrollViewer.VerticalScrollMode="Disabled"
                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                           ScrollViewer.VerticalScrollBarVisibility="Disabled">
                     <GridView.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="1"
+                            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1"
                                            ItemWidth="300" ItemHeight="230" />
                         </ItemsPanelTemplate>
                     </GridView.ItemsPanel>
@@ -274,6 +276,8 @@
                 ItemClick="MediaGrid_ItemClick"
                 CanReorderItems="False"
                 AllowDrop="False"
+                ScrollViewer.VerticalScrollMode="Disabled"
+                ScrollViewer.HorizontalScrollMode="Disabled"
                 SizeChanged="LibraryGrid_SizeChanged">
                 <GridView.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -367,7 +371,9 @@
             <GridView x:Name="FolderGrid" Grid.Column="0" AutomationProperties.Name="Media folders"
                       SelectionMode="Single" ItemContainerStyle="{StaticResource PlayGridViewItemStyle}"
                       HorizontalAlignment="Stretch" IsItemClickEnabled="True"
-                      ItemClick="FolderGrid_ItemClick" SizeChanged="LibraryGrid_SizeChanged" Visibility="Collapsed">
+                      ItemClick="FolderGrid_ItemClick" SizeChanged="LibraryGrid_SizeChanged"
+                      ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.HorizontalScrollMode="Disabled"
+                      Visibility="Collapsed">
                 <GridView.ItemsPanel>
                     <ItemsPanelTemplate>
                         <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
@@ -457,6 +463,7 @@
             </Border>
             </Grid>
         </Grid>
+        </ScrollViewer>
 
         <Grid
             x:Name="PlaybackView"

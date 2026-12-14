@@ -16,7 +16,7 @@
           SizeChanged="WindowRoot_SizeChanged"
           DragOver="WindowRoot_DragOver" Drop="WindowRoot_Drop">
         <Grid.RowDefinitions>
-            <RowDefinition Height="64" />
+            <RowDefinition Height="40" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <TitleBar
@@ -130,7 +130,7 @@
             <!-- The pane spans the full window height (one canvas with the
                  title bar), so reserve the title-bar height above its items. -->
             <NavigationView.PaneHeader>
-                <Border Height="64" />
+                <Border Height="40" />
             </NavigationView.PaneHeader>
             <NavigationView.MenuItems>
                 <NavigationViewItem Content="Home" IsSelected="True" Tag="home">
@@ -214,18 +214,13 @@
                         <FontIcon Glyph="&#xE92E;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="About" Tag="about">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE946;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
                 <NavigationViewItem Content="Settings" Tag="settings">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE713;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
-            <Frame x:Name="NavFrame" Margin="0,64,0,0" Background="Transparent" />
+            <Frame x:Name="NavFrame" Margin="0,40,0,0" Background="Transparent" />
         </NavigationView>
     </Grid>
 </Window>

@@ -7,8 +7,18 @@ namespace VLCFluent.Pages;
 public sealed partial class NetworkPage : Page
 {
     private string _category = "Network";
+    private string _searchQuery = string.Empty;
     private MediaLibraryData _library = new();
     private bool _libraryLoaded;
+
+    public string SearchQueryText => _searchQuery;
+
+    /// <summary>Search text lives in the title-bar search box (see MainWindow).</summary>
+    public void ApplySearchQuery(string? query)
+    {
+        _searchQuery = query?.Trim() ?? string.Empty;
+        RefreshStreams();
+    }
 
     public NetworkPage()
     {
@@ -51,10 +61,28 @@ public sealed partial class NetworkPage : Page
     {
         var streams = _library.Streams
             .Where(stream => _category == "Network" || string.Equals(stream.Category, _category, StringComparison.OrdinalIgnoreCase))
+            .Where(stream => string.IsNullOrWhiteSpace(_searchQuery)
+                || stream.Name.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)
+                || stream.Url.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
             .OrderBy(stream => stream.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
         StreamList.ItemsSource = streams;
         EmptyState.Visibility = streams.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (streams.Count == 0 && !string.IsNullOrWhiteSpace(_searchQuery))
+        {
+            EmptyStateTitle.Text = "No streams match your search";
+            EmptyStateDescription.Text = "Try a different search.";
+        }
+        else if (streams.Count == 0)
+        {
+            EmptyStateTitle.Text = $"No {_category.ToLowerInvariant()} streams yet";
+            EmptyStateDescription.Text = _category switch
+            {
+                "Podcasts" => "Add a podcast stream to keep it in your library.",
+                "Radio" => "Add an internet radio stream to get started.",
+                _ => "Add a network stream to keep your media close at hand."
+            };
+        }
     }
 
     private async void AddStream_Click(object sender, RoutedEventArgs e)

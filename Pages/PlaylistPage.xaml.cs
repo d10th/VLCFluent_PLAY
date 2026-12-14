@@ -10,6 +10,16 @@ namespace VLCFluent.Pages;
 public sealed partial class PlaylistPage : Page
 {
     private string? _playlistName;
+    private string _searchQuery = string.Empty;
+
+    public string SearchQueryText => _searchQuery;
+
+    /// <summary>Search text lives in the title-bar search box (see MainWindow).</summary>
+    public void ApplySearchQuery(string? query)
+    {
+        _searchQuery = query?.Trim() ?? string.Empty;
+        LoadContent();
+    }
 
     public PlaylistPage()
     {
@@ -34,8 +44,11 @@ public sealed partial class PlaylistPage : Page
             AddFilesButton.Visibility = Visibility.Collapsed;
             TrackList.Visibility = Visibility.Collapsed;
             PlaylistList.Visibility = Visibility.Visible;
-            PlaylistList.ItemsSource = playlists;
-            EmptyState.Visibility = playlists.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            var visiblePlaylists = string.IsNullOrWhiteSpace(_searchQuery)
+                ? playlists
+                : playlists.Where(playlist => playlist.Name.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)).ToList();
+            PlaylistList.ItemsSource = visiblePlaylists;
+            EmptyState.Visibility = visiblePlaylists.Count == 0 && string.IsNullOrWhiteSpace(_searchQuery) ? Visibility.Visible : Visibility.Collapsed;
             EmptyStateIcon.Glyph = "\uE90B";
             EmptyStateTitle.Text = "You don't have any playlists";
             EmptyStateDescription.Text = "Create a playlist to bring your favorite media together.";
@@ -58,8 +71,12 @@ public sealed partial class PlaylistPage : Page
         AddFilesButton.Visibility = Visibility.Visible;
         PlaylistList.Visibility = Visibility.Collapsed;
         TrackList.Visibility = Visibility.Visible;
-        TrackList.ItemsSource = playlist.Tracks;
-        EmptyState.Visibility = playlist.Tracks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var visibleTracks = string.IsNullOrWhiteSpace(_searchQuery)
+            ? playlist.Tracks
+            : playlist.Tracks.Where(track => track.Name.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)
+                || track.Path.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)).ToList();
+        TrackList.ItemsSource = visibleTracks;
+        EmptyState.Visibility = visibleTracks.Count == 0 && string.IsNullOrWhiteSpace(_searchQuery) ? Visibility.Visible : Visibility.Collapsed;
         EmptyStateIcon.Glyph = "\uE8A5";
         EmptyStateTitle.Text = "This playlist is empty";
         EmptyStateDescription.Text = "Add files to start building this playlist.";

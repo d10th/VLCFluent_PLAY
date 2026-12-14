@@ -88,6 +88,8 @@ public sealed partial class HomePage : Page
     private string _activeSection = "Home";
     private string _activeCategory = "Folders";
     private string _searchQuery = string.Empty; // set from the title-bar search box
+    private bool _recentsExpanded;
+    private int _recentsVisibleCount = 6;
     private MediaLibraryData _libraryData = new();
     private StorageFile? _smartResumeFile;
     private StorageFile? _libraryPreviewFile;
@@ -5077,6 +5079,8 @@ public sealed partial class HomePage : Page
         _mediaSession?.SetPlaybackStatus(HasPlaybackSource, isPlaying);
     }
 
+    public string SearchQueryText => _searchQuery;
+
     /// <summary>The search text lives in the title-bar search box (see
     /// MainWindow); the library page just applies it.</summary>
     public void ApplySearchQuery(string? query)
@@ -5424,6 +5428,13 @@ public sealed partial class HomePage : Page
             }
         }
 
+        // Keep the collapsed Recents row exactly filled to the width.
+        if (!_recentsExpanded && columns != _recentsVisibleCount)
+        {
+            _recentsVisibleCount = columns;
+            RefreshMediaView();
+        }
+
         // Smart Resume/Now Playing card preview shrinks (then hides) as the
         // window narrows so the title and actions always fit.
         var viewWidth = LibraryView.ActualWidth - 64;
@@ -5570,16 +5581,25 @@ public sealed partial class HomePage : Page
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        // Recents row: the most recently played items, hidden until something has been played.
-        var recents = SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
+        // Recents: one filled row of the most recently played items (enough
+        // to fill the width); Show more expands it in place (up to 30) and
+        // becomes Show less. The section never scrolls itself: the page
+        // scroller owns the wheel, so scrolling works over the row too.
+        var allRecents = SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
             ? _libraryItems
                 .Where(item => item.LastPlayed is not null)
                 .OrderByDescending(item => item.LastPlayed)
-                .Take(6)
                 .ToList()
             : new List<MediaItem>();
-        RecentsGrid.ItemsSource = recents;
-        RecentsSection.Visibility = recents.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var visibleRecents = _recentsExpanded
+            ? allRecents.Take(30).ToList()
+            : allRecents.Take(Math.Max(1, _recentsVisibleCount)).ToList();
+        RecentsGrid.ItemsSource = visibleRecents;
+        RecentsSection.Visibility = visibleRecents.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RecentsShowMoreButton.Content = _recentsExpanded ? "Show less" : "Show more";
+        RecentsShowMoreButton.Visibility = allRecents.Count > _recentsVisibleCount
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         // The page title only appears when drilled into a folder or a
         // metadata collection; at the roots the section headings lead, and
@@ -5734,7 +5754,10 @@ public sealed partial class HomePage : Page
     }
 
     private void RecentsShowMoreButton_Click(object sender, RoutedEventArgs e)
-        => SetLibraryCategory(_activeSection, "Recently watched");
+    {
+        _recentsExpanded = !_recentsExpanded;
+        RefreshMediaView();
+    }
 
     private void FolderGrid_ItemClick(object sender, ItemClickEventArgs args)
     {

@@ -483,7 +483,11 @@ public sealed partial class SettingsPage : Page
                 B("Remove", "Remove", "browse"),
                 T("Load add-ons on startup", true)),
             new SettingSection("Advanced Options", new[] { I("No installed add-ons are available.") }, Advanced: true)
-        })
+        }),
+
+        // Rendered specially in RenderCategory (rich content, not rows):
+        // the former standalone About page, now a Settings section.
+        new SettingsCategory("about", "About", "About", Array.Empty<SettingSection>())
     };
 
     private static readonly IReadOnlyDictionary<string, string> CategoryGlyphs = new Dictionary<string, string>
@@ -500,7 +504,8 @@ public sealed partial class SettingsPage : Page
         ["network"] = "\uE968",
         ["performance"] = "\uE86F",
         ["recording"] = "\uE7C8",
-        ["extensions"] = "\uE710"
+        ["extensions"] = "\uE710",
+        ["about"] = "\uE946"
     };
 
     private static readonly Dictionary<string, string> AccentHexByName = new(StringComparer.OrdinalIgnoreCase)
@@ -822,6 +827,7 @@ public sealed partial class SettingsPage : Page
             _suppressSearch = true;
             SettingsSearchBox.Text = string.Empty;
             _suppressSearch = false;
+            App.MainWindow?.ClearTitleBarSearch();
             RenderCategory(categoryId);
         }
     }
@@ -833,8 +839,31 @@ public sealed partial class SettingsPage : Page
             _suppressSearch = true;
             SettingsSearchBox.Text = string.Empty;
             _suppressSearch = false;
+            App.MainWindow?.ClearTitleBarSearch();
             RenderCategory(categoryId);
         }
+    }
+
+    public string SearchQueryText => SettingsSearchBox.Text;
+
+    /// <summary>Search text lives in the title-bar search box (see
+    /// MainWindow); the in-page box is hidden and this forwards into it.</summary>
+    public void ApplySearchQuery(string? query)
+    {
+        var text = query ?? string.Empty;
+        if (!string.Equals(SettingsSearchBox.Text, text, StringComparison.Ordinal))
+        {
+            SettingsSearchBox.Text = text;
+        }
+    }
+
+    public void OpenCategory(string categoryId)
+    {
+        _suppressSearch = true;
+        SettingsSearchBox.Text = string.Empty;
+        _suppressSearch = false;
+        App.MainWindow?.ClearTitleBarSearch();
+        RenderCategory(categoryId);
     }
 
     private void SettingsSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -875,6 +904,12 @@ public sealed partial class SettingsPage : Page
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             Margin = new Thickness(0, 28, 0, 8)
         });
+
+        if (category.Id == "about")
+        {
+            SettingsContentHost.Children.Add(CreateAboutContent());
+            return;
+        }
 
         if (CreateEngineNotice(category.Id) is UIElement notice)
         {
@@ -932,6 +967,78 @@ public sealed partial class SettingsPage : Page
     /// Say which settings need libVLC on the pages that contain them instead of
     /// silently ignoring them.
     /// </summary>
+    /// <summary>The former About page, now a Settings section: app identity
+    /// and credits. Built in code because settings categories render rows.</summary>
+    private UIElement CreateAboutContent()
+    {
+        var content = new StackPanel
+        {
+            Spacing = 16,
+            MaxWidth = 620,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        content.Children.Add(new Image
+        {
+            Width = 96,
+            Height = 96,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
+            Source = new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource
+            {
+                UriSource = new Uri("ms-appx:///Assets/AppIcon.svg")
+            }
+        });
+
+        var titles = new StackPanel { Spacing = 4 };
+        titles.Children.Add(new TextBlock
+        {
+            Text = "PLAY",
+            Style = (Style)Application.Current.Resources["TitleTextBlockStyle"]
+        });
+        titles.Children.Add(new TextBlock
+        {
+            Text = "Media, without boundaries.",
+            Foreground = GetBrush("BrandAccentBrush"),
+            FontSize = 16
+        });
+        titles.Children.Add(new TextBlock
+        {
+            Text = "A modern, native, cross-platform media library and player.",
+            Foreground = GetBrush("TextFillColorSecondaryBrush"),
+            TextWrapping = TextWrapping.Wrap
+        });
+        content.Children.Add(titles);
+
+        var credits = new StackPanel { Spacing = 8 };
+        credits.Children.Add(new TextBlock
+        {
+            Text = "Credits",
+            Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"]
+        });
+        credits.Children.Add(new TextBlock
+        {
+            Text = "Original interface concept by Juxtopposed. Independent native implementation; not affiliated with or endorsed by Juxtopposed or VideoLAN.",
+            Foreground = GetBrush("TextFillColorSecondaryBrush"),
+            TextWrapping = TextWrapping.Wrap
+        });
+        var jxt = new TextBlock
+        {
+            Text = "JXT",
+            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+            FontSize = 12,
+            Foreground = GetBrush("BrandMutedBrush")
+        };
+        ToolTipService.SetToolTip(jxt, "A quiet nod to Juxtopposed.");
+        credits.Children.Add(jxt);
+        content.Children.Add(new Border
+        {
+            Padding = new Thickness(16),
+            Style = (Style)Application.Current.Resources["PlayContainerStyle"],
+            Child = credits
+        });
+        return content;
+    }
+
     private UIElement? CreateEngineNotice(string categoryId)
     {
         if (categoryId is not ("audio" or "video" or "playback"))

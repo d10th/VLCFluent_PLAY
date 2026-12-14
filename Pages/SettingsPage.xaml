@@ -50,6 +50,7 @@
                     Height="32"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Center"
+                    Visibility="Collapsed"
                     PlaceholderText="Find a setting"
                     QueryIcon="Find"
                     TextChanged="SettingsSearchBox_TextChanged"

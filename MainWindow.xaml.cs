@@ -47,6 +47,7 @@ public sealed partial class MainWindow : Window
     private bool _enforcingMinSize;
     private bool _searchNarrow;
     private bool _searchExpanded;
+    private bool _syncingTitleBarSearch;
     private int _statusTick;
     private int _lastBatteryPercent = -1;
     private bool _lastBatteryCharging;
@@ -67,7 +68,7 @@ public sealed partial class MainWindow : Window
         // window material, or a visible band appears above the content.
         AppWindow.TitleBar.BackgroundColor = Microsoft.UI.Colors.Transparent;
         StartStatusIndicators();
-        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
         AppWindow.SetIcon("Assets/AppIcon.ico");
         AppWindow.Changed += AppWindow_Changed;
         NavFrame.Navigated += NavFrame_Navigated;
@@ -238,10 +239,40 @@ public sealed partial class MainWindow : Window
 
     private void TitleBarSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (NavFrame.Content is HomePage homePage)
+        if (_syncingTitleBarSearch)
         {
-            homePage.ApplySearchQuery(sender.Text);
+            return;
         }
+
+        switch (NavFrame.Content)
+        {
+            case HomePage homePage:
+                homePage.ApplySearchQuery(sender.Text);
+                break;
+            case SettingsPage settingsPage:
+                settingsPage.ApplySearchQuery(sender.Text);
+                break;
+            case NetworkPage networkPage:
+                networkPage.ApplySearchQuery(sender.Text);
+                break;
+            case PlaylistPage playlistPage:
+                playlistPage.ApplySearchQuery(sender.Text);
+                break;
+        }
+    }
+
+    /// <summary>Clears the title-bar search without forwarding (used when a
+    /// page resets its own search, e.g. picking a settings category).</summary>
+    public void ClearTitleBarSearch()
+    {
+        if (TitleBarSearchBox.Text.Length == 0)
+        {
+            return;
+        }
+
+        _syncingTitleBarSearch = true;
+        TitleBarSearchBox.Text = string.Empty;
+        _syncingTitleBarSearch = false;
     }
 
     /// <summary>
@@ -251,7 +282,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void UpdateTitleBarSearchVisibility()
     {
-        var libraryVisible = NavFrame.Content is HomePage
+        var libraryVisible = NavFrame.Content is HomePage or SettingsPage or NetworkPage or PlaylistPage
             && string.IsNullOrWhiteSpace(_lastPlaybackTitle);
         var hasQuery = !string.IsNullOrWhiteSpace(TitleBarSearchBox.Text);
         var showBox = libraryVisible && (!_searchNarrow || _searchExpanded || hasQuery);
@@ -313,6 +344,10 @@ public sealed partial class MainWindow : Window
         var total = WindowRoot.ActualWidth;
         RightHeaderPanel.Visibility = total >= 640 ? Visibility.Visible : Visibility.Collapsed;
         NetworkStatusIcon.Visibility = total >= 480 ? Visibility.Visible : Visibility.Collapsed;
+        if (total >= 640 && _lastBatteryPercent >= 0)
+        {
+            BatteryStatusPanel.Visibility = Visibility.Visible;
+        }
 
         var leftLimit = 208.0;
         var titleText = FindTitleTextBlock(AppTitleBar);
@@ -373,7 +408,7 @@ public sealed partial class MainWindow : Window
 
             var origin = titleText.TransformToVisual(WindowRoot)
                 .TransformPoint(new Windows.Foundation.Point(0, 0));
-            NetworkStatusIcon.Margin = new Thickness(origin.X + titleText.ActualWidth + 8, 0, 0, 0);
+            NetworkStatusIcon.Margin = new Thickness(origin.X + titleText.ActualWidth + 12, 0, 0, 0);
         }
         catch (Exception)
         {
@@ -533,7 +568,8 @@ public sealed partial class MainWindow : Window
                     NavFrame.Navigate(typeof(KeyboardShortcutsPage));
                     break;
                 case "about":
-                    NavFrame.Navigate(typeof(AboutPage));
+                    NavFrame.Navigate(typeof(SettingsPage));
+                    (NavFrame.Content as SettingsPage)?.OpenCategory("about");
                     break;
                 case "settings":
                     NavFrame.Navigate(typeof(SettingsPage));
@@ -949,6 +985,9 @@ public sealed partial class MainWindow : Window
             var charging = report.Status == Windows.System.Power.BatteryStatus.Charging;
             if (percent == _lastBatteryPercent && charging == _lastBatteryCharging)
             {
+                // Values unchanged, but visibility may differ after a resize
+                // (the panel is hidden on narrow windows).
+                BatteryStatusPanel.Visibility = WindowRoot.ActualWidth >= 640 ? Visibility.Visible : Visibility.Collapsed;
                 return;
             }
 
@@ -1201,6 +1240,27 @@ public sealed partial class MainWindow : Window
         }
 
         UpdateTitleBarSearchVisibility();
+
+        // Each searchable page keeps its own query; reflect it in the
+        // title bar when arriving (without re-forwarding it as a change).
+        var pageQuery = e.Content switch
+        {
+            HomePage homePage => homePage.SearchQueryText,
+            SettingsPage settingsPage => settingsPage.SearchQueryText,
+            NetworkPage networkPage => networkPage.SearchQueryText,
+            PlaylistPage playlistPage => playlistPage.SearchQueryText,
+            _ => string.Empty
+        };
+        if (!string.Equals(TitleBarSearchBox.Text, pageQuery, StringComparison.Ordinal))
+        {
+            _syncingTitleBarSearch = true;
+            TitleBarSearchBox.Text = pageQuery;
+            _syncingTitleBarSearch = false;
+        }
+
+        // Back-button/title layout shifts on navigation; re-measure the
+        // wifi icon position once the new page has been arranged.
+        DispatcherQueue.TryEnqueue(UpdateNetworkIconPosition);
     }
 
     /// <summary>
@@ -1508,8 +1568,8 @@ public sealed partial class MainWindow : Window
     {
         var hideChrome = _isPlaybackFullScreen || _isImmersivePlayback;
         AppTitleBar.Visibility = hideChrome ? Visibility.Collapsed : Visibility.Visible;
-        WindowRoot.RowDefinitions[0].Height = hideChrome ? new GridLength(0) : new GridLength(64);
-        NavFrame.Margin = hideChrome ? new Thickness(0) : new Thickness(0, 64, 0, 0);
+        WindowRoot.RowDefinitions[0].Height = hideChrome ? new GridLength(0) : new GridLength(40);
+        NavFrame.Margin = hideChrome ? new Thickness(0) : new Thickness(0, 40, 0, 0);
         NavView.IsPaneVisible = !hideChrome && IsOnboardingComplete();
 
         if (hideChrome)
