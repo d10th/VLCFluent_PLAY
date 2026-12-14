@@ -30,6 +30,7 @@ public sealed partial class MainWindow : Window
     private readonly UISettings _uiSettings = new();
     private string? _lastPlaybackTitle;
     private bool _shutdownStateSaveStarted;
+    private bool _updateCheckRunning;
     private OverlappedPresenterState _lastWindowState = OverlappedPresenterState.Restored;
     private HomePage? _homePage;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _accentTransitionTimer;
@@ -71,6 +72,8 @@ public sealed partial class MainWindow : Window
             NavView.IsPaneVisible = false;
             NavFrame.Navigate(typeof(OnboardingPage));
         }
+
+        _ = CheckForUpdatesAsync(interactive: false);
     }
 
     private void AddShortcut(VirtualKey key, VirtualKeyModifiers modifiers,
@@ -602,6 +605,89 @@ public sealed partial class MainWindow : Window
         SettingsService.SetNumber("Window.Height", AppWindow.Size.Height);
     }
 
+    /// <summary>
+    /// Checks the GitHub release feed. Startup checks stay silent unless a newer
+    /// build exists; turning the setting on reports the result either way.
+    /// </summary>
+    public async Task CheckForUpdatesAsync(bool interactive)
+    {
+        if (_updateCheckRunning)
+        {
+            return;
+        }
+
+        if (!interactive && !SettingsService.IsOn(SettingsService.GeneralCheckUpdates, true))
+        {
+            return;
+        }
+
+        _updateCheckRunning = true;
+        try
+        {
+            var info = await UpdateService.CheckAsync();
+            if (info is null)
+            {
+                if (interactive)
+                {
+                    await ShowUpdateDialogAsync(
+                        "Update check failed",
+                        "PLAY could not reach the update feed. Check your connection and try again.",
+                        primaryText: null);
+                }
+                return;
+            }
+
+            if (info.IsNewer)
+            {
+                var result = await ShowUpdateDialogAsync(
+                    "Update available",
+                    $"PLAY {info.Latest} is available. You are running {info.Current}.",
+                    primaryText: "Install update");
+                if (result == ContentDialogResult.Primary)
+                {
+                    await Launcher.LaunchUriAsync(new Uri(UpdateService.FeedUrl));
+                }
+            }
+            else if (interactive)
+            {
+                await ShowUpdateDialogAsync(
+                    "You're up to date",
+                    $"PLAY {info.Current} is the latest version.",
+                    primaryText: null);
+            }
+        }
+        finally
+        {
+            _updateCheckRunning = false;
+        }
+    }
+
+    private async Task<ContentDialogResult> ShowUpdateDialogAsync(string title, string message, string? primaryText)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = message,
+            CloseButtonText = "Close",
+            DefaultButton = primaryText is null ? ContentDialogButton.Close : ContentDialogButton.Primary,
+            XamlRoot = WindowRoot.XamlRoot
+        };
+        if (!string.IsNullOrWhiteSpace(primaryText))
+        {
+            dialog.PrimaryButtonText = primaryText;
+        }
+
+        try
+        {
+            return await dialog.ShowAsync();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Update dialog could not be shown: {exception.Message}");
+            return ContentDialogResult.None;
+        }
+    }
+
     public void ApplySettingChanged(string key, string value)
     {
         switch (key)
@@ -638,6 +724,12 @@ public sealed partial class MainWindow : Window
                 AppLogger.Log("Info", SettingsService.IsOn(key)
                     ? "Developer mode enabled."
                     : "Developer mode disabled.");
+                break;
+            case SettingsService.GeneralCheckUpdates:
+                if (SettingsService.IsOn(key))
+                {
+                    _ = CheckForUpdatesAsync(interactive: true);
+                }
                 break;
         }
 

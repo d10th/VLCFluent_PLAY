@@ -85,7 +85,10 @@ public sealed partial class SettingsPage : Page
                 B("Replay setup", "Replay setup", "replay-setup")),
             Sec("Startup",
                 K(SettingsService.GeneralShowDialogs, T("Show confirmation and error dialogs", true) with { Description = "Show prompts before destructive actions." }),
-                K(SettingsService.GeneralCheckUpdates, T("Check for updates automatically"))),
+                K(SettingsService.GeneralCheckUpdates, T("Check for updates automatically", true) with
+                {
+                    Description = "Checks the PLAY GitHub release feed on launch and offers newer versions."
+                })),
             Sec("Diagnostics",
                 K(SettingsService.GeneralDeveloperMode, T("Developer mode")),
                 K(SettingsService.GeneralSaveLog, T("Save a log", true)),
@@ -512,7 +515,6 @@ public sealed partial class SettingsPage : Page
 
     private static readonly HashSet<string> UnsupportedLabels = new(StringComparer.Ordinal)
     {
-        "Check for updates automatically",
         "Write to the system log",
         "Include debug messages in the system log",
         "System log identity",
