@@ -80,5 +80,33 @@ public partial class App : Application
         _window = MainWindow = new MainWindow();
         MainWindowHandle = WinRT.Interop.WindowNative.GetWindowHandle(_window);
         _window.Activate();
+        _ = HandleLaunchActivationAsync();
+    }
+
+    /// <summary>
+    /// Plays a file when Windows launches PLAY through "Open with" or a file
+    /// association. The window is already activated, so navigation can start.
+    /// </summary>
+    private static async Task HandleLaunchActivationAsync()
+    {
+        try
+        {
+            var activation = Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs();
+            if (activation.Kind != Microsoft.Windows.AppLifecycle.ExtendedActivationKind.File
+                || activation.Data is not Windows.ApplicationModel.Activation.IFileActivatedEventArgs fileArgs)
+            {
+                return;
+            }
+
+            var files = fileArgs.Files.OfType<Windows.Storage.StorageFile>().ToArray();
+            if (files.Length > 0 && MainWindow is not null)
+            {
+                await MainWindow.OpenExternalFilesAsync(files);
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"File activation could not be handled: {exception.Message}");
+        }
     }
 }

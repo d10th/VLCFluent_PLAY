@@ -12,7 +12,8 @@
         <MicaBackdrop Kind="BaseAlt" />
     </Window.SystemBackdrop>
 
-    <Grid x:Name="WindowRoot" IsTabStop="True">
+    <Grid x:Name="WindowRoot" IsTabStop="True" AllowDrop="True"
+          DragOver="WindowRoot_DragOver" Drop="WindowRoot_Drop">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />

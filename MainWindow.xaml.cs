@@ -12,6 +12,7 @@ using Windows.Foundation;
 using Windows.Globalization;
 using Windows.System;
 using Windows.Storage;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.UI.ViewManagement;
 
 // To learn more about WinUI, the WinUI project structure,
@@ -482,6 +483,65 @@ public sealed partial class MainWindow : Window
         await page.OpenSubtitleDownloadAsync();
     }
 
+    private void WindowRoot_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = DataPackageOperation.Copy;
+            e.DragUIOverride.Caption = "Play with PLAY";
+            e.DragUIOverride.IsCaptionVisible = true;
+            e.DragUIOverride.IsContentVisible = true;
+        }
+        else
+        {
+            e.AcceptedOperation = DataPackageOperation.None;
+        }
+    }
+
+    private async void WindowRoot_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            return;
+        }
+
+        var deferral = e.GetDeferral();
+        try
+        {
+            var items = await e.DataView.GetStorageItemsAsync();
+            if (items.Count == 0)
+            {
+                return;
+            }
+
+            var page = await EnsureHomePageAsync();
+            await page.OpenExternalItemsAsync(items);
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Dropped files could not be opened: {exception.Message}");
+        }
+        finally
+        {
+            deferral.Complete();
+        }
+    }
+
+    /// <summary>
+    /// Entry point for Windows file activation ("Open with" and file
+    /// associations); routes into the same library and playback path as drops.
+    /// </summary>
+    public async Task OpenExternalFilesAsync(IReadOnlyList<StorageFile> files)
+    {
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var page = await EnsureHomePageAsync();
+        await page.OpenExternalItemsAsync(files.Cast<IStorageItem>().ToArray());
+    }
+
     public void CompleteOnboarding(string theme, string accent)
     {
         ApplyAppearance(theme, accent);
@@ -574,6 +634,7 @@ public sealed partial class MainWindow : Window
 
         _uiSettings.ColorValuesChanged -= UiSettings_ColorValuesChanged;
         _accentTransitionTimer?.Stop();
+        (NavFrame.Content as HomePage ?? _homePage)?.ShutdownMediaSession();
         PersistWindowPlacement();
     }
 

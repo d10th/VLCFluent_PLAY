@@ -19,6 +19,7 @@ using DeviceInformation = Windows.Devices.Enumeration.DeviceInformation;
 using MediaDevice = Windows.Media.Devices.MediaDevice;
 using VLCFluent.Audio;
 using VLCFluent.Subtitles;
+using VLCFluent.Playback;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -26,6 +27,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Shapes;
 using Windows.Graphics.Imaging;
 using Windows.Media.Editing;
+using Windows.Media;
 using WinMediaPlayer = Windows.Media.Playback.MediaPlayer;
 using MediaPlaybackItem = Windows.Media.Playback.MediaPlaybackItem;
 using MediaPlaybackState = Windows.Media.Playback.MediaPlaybackState;
@@ -119,6 +121,7 @@ public sealed partial class HomePage : Page
     private Equalizer? _equalizer;
     private DispatcherQueueTimer? _singleClickTimer;
     private DispatcherQueueTimer? _otherAudioTimer;
+    private MediaSessionController? _mediaSession;
     private Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager? _mediaSessionManager;
     private bool _mediaSessionRequestInFlight;
     private bool _pausedForOtherAudio;
@@ -4621,6 +4624,7 @@ public sealed partial class HomePage : Page
         _playbackTimer.Start();
         EnsureOtherAudioTimer();
         _otherAudioTimer?.Start();
+        EnsureMediaSession();
         ApplyPlayerBarLayout();
         await RestoreLibraryAsync();
         ApplyPlaybackStateFromSettings();
@@ -4641,6 +4645,134 @@ public sealed partial class HomePage : Page
         }
 
         SetImmersivePlayer(false);
+    }
+
+    private void EnsureMediaSession()
+    {
+        if (_mediaSession is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            _mediaSession = new MediaSessionController(DispatcherQueue);
+            _mediaSession.PlayRequested += () =>
+            {
+                ResumeCurrentPlayback();
+                UpdatePlayButton();
+            };
+            _mediaSession.PauseRequested += () =>
+            {
+                PauseCurrentPlayback();
+                UpdatePlayButton();
+            };
+            _mediaSession.StopRequested += () =>
+            {
+                StopCurrentPlayback();
+                UpdatePlaybackTimeline();
+                UpdatePlayButton();
+            };
+            _mediaSession.NextRequested += PlayNextMedia;
+            _mediaSession.PreviousRequested += () => PreviousButton_Click(this, new RoutedEventArgs());
+            _mediaSession.SeekRequested += position =>
+            {
+                if (!HasPlaybackSource)
+                {
+                    return;
+                }
+
+                if (IsWindowsEngineActive && _windowsMediaPlayer is not null)
+                {
+                    _windowsMediaPlayer.PlaybackSession.Position = position;
+                }
+                else if (_mediaPlayer is not null)
+                {
+                    _mediaPlayer.Time = (long)position.TotalMilliseconds;
+                }
+
+                UpdatePlaybackTimeline();
+            };
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"System media controls are unavailable: {exception.Message}");
+            _mediaSession = null;
+        }
+    }
+
+    /// <summary>
+    /// Removes PLAY from the system media flyout when the window closes.
+    /// </summary>
+    public void ShutdownMediaSession()
+    {
+        _mediaSession?.Dispose();
+        _mediaSession = null;
+    }
+
+    private void PublishMediaSessionMetadata(StorageFile file, MediaItem? item)
+    {
+        if (_mediaSession is null)
+        {
+            return;
+        }
+
+        var isAudio = _isAudioPlayback;
+        var title = NowPlayingTitle.Text;
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            title = item?.Title ?? System.IO.Path.GetFileNameWithoutExtension(file.Name);
+        }
+
+        var subtitle = isAudio
+            ? item?.Artist ?? string.Empty
+            : null;
+        _mediaSession.Show(
+            title,
+            subtitle,
+            isAudio ? MediaPlaybackType.Music : MediaPlaybackType.Video);
+        _ = PublishMediaSessionArtworkAsync(file, isAudio);
+    }
+
+    private void PublishMediaSessionMetadata(string title, string? subtitle)
+    {
+        _mediaSession?.Show(title, subtitle, MediaPlaybackType.Video);
+    }
+
+    private async Task PublishMediaSessionArtworkAsync(StorageFile file, bool isAudio)
+    {
+        var session = _mediaSession;
+        if (session is null)
+        {
+            return;
+        }
+
+        try
+        {
+            using var thumbnail = await file.GetThumbnailAsync(
+                isAudio ? ThumbnailMode.MusicView : ThumbnailMode.VideosView,
+                512,
+                ThumbnailOptions.ResizeThumbnail);
+            if (thumbnail is null || thumbnail.Size == 0 || thumbnail.Type != ThumbnailType.Image)
+            {
+                return;
+            }
+
+            var memory = new InMemoryRandomAccessStream();
+            await RandomAccessStream.CopyAsync(thumbnail, memory);
+            memory.Seek(0);
+            if (!ReferenceEquals(session, _mediaSession)
+                || !string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            session.SetThumbnail(RandomAccessStreamReference.CreateFromStream(memory));
+        }
+        catch (Exception)
+        {
+            // Artwork is decorative; the shell shows the app icon when it is missing.
+        }
     }
 
     private void PlaybackTimer_Tick(DispatcherQueueTimer sender, object args)
@@ -4760,6 +4892,7 @@ public sealed partial class HomePage : Page
 
         var duration = TimeSpan.FromMilliseconds(CurrentDurationMs);
         var position = TimeSpan.FromMilliseconds(CurrentPositionMs);
+        _mediaSession?.UpdateTimeline(position, duration);
         var remaining = duration > position ? duration - position : TimeSpan.Zero;
         SetPlaybackTimeLabels(
             FormatTime(position),
@@ -4866,6 +4999,7 @@ public sealed partial class HomePage : Page
         AutomationProperties.SetName(MiniPlayButton, name);
         AutomationProperties.SetName(CompactPlayButton, name);
         AutomationProperties.SetName(LibraryPlayPauseButton, name);
+        _mediaSession?.SetPlaybackStatus(HasPlaybackSource, isPlaying);
     }
 
     private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -4877,6 +5011,53 @@ public sealed partial class HomePage : Page
     {
         await OpenFilesAsync();
     }
+
+    /// <summary>
+    /// Handles media dropped on the window or opened through a Windows file
+    /// association. Folders are expanded, subtitles dropped alongside a video
+    /// are attached, and playback starts immediately.
+    /// </summary>
+    public async Task OpenExternalItemsAsync(IReadOnlyList<IStorageItem> items)
+    {
+        var mediaFiles = new List<StorageFile>();
+        var subtitleFiles = new List<StorageFile>();
+        var unsupported = 0;
+
+        foreach (var item in items)
+        {
+            switch (item)
+            {
+                case StorageFile file when IsSupportedMediaFile(file):
+                    mediaFiles.Add(file);
+                    break;
+                case StorageFile file when IsSubtitleFile(file):
+                    subtitleFiles.Add(file);
+                    break;
+                case StorageFile:
+                    unsupported++;
+                    break;
+                case StorageFolder folder:
+                    mediaFiles.AddRange(await GetMediaFilesRecursivelyAsync(folder));
+                    break;
+            }
+        }
+
+        if (mediaFiles.Count == 0)
+        {
+            await ShowActionDialogAsync(
+                "Nothing to play",
+                unsupported > 0
+                    ? "PLAY does not support the dropped file types. Drop a video or audio file instead."
+                    : "No supported media files were found in what you dropped.");
+            return;
+        }
+
+        await AddFilesAsync(mediaFiles, playFirst: false);
+        PlayMediaFile(mediaFiles[0], subtitleFiles: subtitleFiles.Count > 0 ? subtitleFiles : null);
+    }
+
+    private static bool IsSubtitleFile(StorageFile file) => file.FileType.ToLowerInvariant() is
+        ".srt" or ".vtt" or ".ass" or ".ssa" or ".sub";
 
     public async Task OpenFilesAsync()
     {
@@ -5634,6 +5815,7 @@ public sealed partial class HomePage : Page
         MiniTrackSubtitle.Text = string.IsNullOrWhiteSpace(audioItem?.Artist) ? "" : audioItem.Artist;
         UpdateLibraryNowPlayingBar();
         UpdatePictureInPictureTitle();
+        PublishMediaSessionMetadata(file, audioItem);
 
         if (item is not null)
         {
@@ -5716,6 +5898,7 @@ public sealed partial class HomePage : Page
         MiniTrackSubtitle.Text = uri.Host;
         UpdateLibraryNowPlayingBar();
         UpdatePictureInPictureTitle();
+        PublishMediaSessionMetadata(title, uri.Host);
 
         var engine = ResolvePlaybackEngine(null, uri);
         if (engine == PlaybackEngineKind.Windows && EnsureWindowsMediaPlayer())
@@ -5839,6 +6022,9 @@ public sealed partial class HomePage : Page
     private WinMediaPlayer CreateWindowsMediaPlayer()
     {
         var player = new WinMediaPlayer();
+        // PLAY owns the system media session (see MediaSessionController), so the
+        // engine player must not register its own transport commands or metadata.
+        player.CommandManager.IsEnabled = false;
         player.MediaOpened += WindowsMediaPlayer_MediaOpened;
         player.MediaFailed += WindowsMediaPlayer_MediaFailed;
         player.MediaEnded += WindowsMediaPlayer_MediaEnded;
@@ -6562,6 +6748,7 @@ public sealed partial class HomePage : Page
         }
 
         UpdateNavigationButtons();
+        _mediaSession?.SetNavigation(PreviousButton.IsEnabled, NextButton.IsEnabled);
     }
 
     private static bool IsSupportedMediaFile(StorageFile file)
