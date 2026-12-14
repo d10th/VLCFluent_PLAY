@@ -72,6 +72,13 @@ public static class SettingsService
     public const string PlaybackSeekThumbnail = "Playback.ShowSeekThumbnail";
     public const string PlaybackTimeShiftFolder = "Playback.TimeShiftFolder";
     public const string PlaybackTimeShiftGranularity = "Playback.TimeShiftGranularity";
+    public const string PlaybackPauseOnOtherAudio = "Playback.PauseWhenOtherAppUsesAudio";
+    public const string PlaybackDefaultAudioTrack = "Playback.DefaultAudioTrack";
+    public const string PlaybackDefaultSubtitleTrack = "Playback.DefaultSubtitleTrack";
+    public const string PlaybackMenuLanguage = "Playback.MenuLanguage";
+    public const string PlaybackOpticalDrive = "Playback.DefaultOpticalDrive";
+    public const string PlaybackRepairAvi = "Playback.RepairDamagedAvi";
+    public const string PlaybackPreloadMkv = "Playback.PreloadMkvInFolder";
 
     public const string VideoEnable = "Video.EnableVideo";
     public const string VideoStartFullscreen = "Video.StartVideosFullscreen";
@@ -541,6 +548,39 @@ public static class SettingsService
             && !string.IsNullOrWhiteSpace(audioLanguage))
         {
             options.Add($"--audio-language={audioLanguage}");
+        }
+
+        // VLC counts streams from zero; the setting counts user-visible tracks.
+        // Track 1 is VLC's own default, so it needs no option.
+        if (int.TryParse(Get(PlaybackDefaultAudioTrack, "1"), out var audioTrackNumber)
+            && audioTrackNumber > 1)
+        {
+            options.Add($"--audio-track={audioTrackNumber - 1}");
+        }
+
+        if (int.TryParse(Get(PlaybackDefaultSubtitleTrack, "1"), out var subtitleTrackNumber)
+            && subtitleTrackNumber > 1)
+        {
+            options.Add($"--sub-track={subtitleTrackNumber - 1}");
+        }
+
+        var menuLanguage = Get(PlaybackMenuLanguage, "English");
+        if (!string.IsNullOrWhiteSpace(menuLanguage)
+            && !menuLanguage.Equals("System language", StringComparison.OrdinalIgnoreCase))
+        {
+            options.Add($"--menu-language={menuLanguage}");
+        }
+
+        options.Add(Get(PlaybackRepairAvi, "When necessary") switch
+        {
+            "Always" => "--avi-index=1",
+            "Never" => "--avi-index=2",
+            _ => "--avi-index=3"
+        });
+
+        if (!IsOn(PlaybackPreloadMkv, true))
+        {
+            options.Add("--no-mkv-preload-local-dir");
         }
 
         if (!IsOn(VideoDisableScreensaver, true))

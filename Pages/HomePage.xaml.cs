@@ -117,6 +117,11 @@ public sealed partial class HomePage : Page
     private int _actionDialogBusy;
     private Equalizer? _equalizer;
     private DispatcherQueueTimer? _singleClickTimer;
+    private DispatcherQueueTimer? _otherAudioTimer;
+    private Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager? _mediaSessionManager;
+    private bool _mediaSessionRequestInFlight;
+    private bool _pausedForOtherAudio;
+    private string? _selfAppUserModelId;
     private readonly List<Rectangle> _waveformBars = new();
     private readonly Brush _waveformIdleBrush = new SolidColorBrush(ParseColor("#404040"));
     private Brush? _waveformPlayedBrush;
@@ -137,6 +142,7 @@ public sealed partial class HomePage : Page
         ApplyInitialSettings();
         WaveformTrack.SizeChanged += WaveformTrack_SizeChanged;
         EnsureOverlayTimer();
+        EnsureOtherAudioTimer();
         MediaGrid.ItemsSource = _libraryItems;
         FolderGrid.ItemsSource = _folderItems;
         UpdateLibraryTabs();
@@ -1431,9 +1437,18 @@ public sealed partial class HomePage : Page
                 }
                 break;
             case SettingsService.AudioPreferredLanguage:
+            case SettingsService.PlaybackDefaultAudioTrack:
                 if (IsWindowsEngineActive && _windowsPlaybackItem is not null)
                 {
-                    ApplyWindowsPreferredAudioLanguage(_windowsPlaybackItem);
+                    ApplyWindowsTrackSelection(_windowsPlaybackItem);
+                }
+                break;
+            case SettingsService.PlaybackDefaultSubtitleTrack:
+                if (IsWindowsEngineActive && _windowsPlaybackItem is not null)
+                {
+                    _selectedWindowsCaptionIndex = null;
+                    _windowsCaptionChoiceMade = false;
+                    ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
                 }
                 break;
             case SettingsService.SubtitlesEnabled:
@@ -1622,7 +1637,10 @@ public sealed partial class HomePage : Page
         or SettingsService.VideoPreferredQuality or SettingsService.VideoWallpaper
         or SettingsService.AudioSpeakerSetup or SettingsService.AudioPassthrough
         or SettingsService.AudioDolbySurround or SettingsService.AudioResamplingQuality
-        or SettingsService.AudioMediaRole;
+        or SettingsService.AudioMediaRole
+        or SettingsService.PlaybackDefaultAudioTrack or SettingsService.PlaybackDefaultSubtitleTrack
+        or SettingsService.PlaybackMenuLanguage or SettingsService.PlaybackRepairAvi
+        or SettingsService.PlaybackPreloadMkv;
 
     private async Task RecreateLibVlcAsync()
     {
@@ -2358,15 +2376,13 @@ public sealed partial class HomePage : Page
     }
 
     /// <summary>
-    /// Selects the audio track that matches the preferred language. Windows
-    /// exposes track languages as BCP-47 tags, so the setting's display name is
-    /// reduced to a language code before matching.
+    /// Applies the track preferences to a freshly opened item: the preferred
+    /// language wins when it matches, otherwise the numbered default track is
+    /// selected.
     /// </summary>
-    private static void ApplyWindowsPreferredAudioLanguage(MediaPlaybackItem item)
+    private static void ApplyWindowsTrackSelection(MediaPlaybackItem item)
     {
-        var preference = SettingsService.Get(SettingsService.AudioPreferredLanguage, "System language");
-        if (string.IsNullOrWhiteSpace(preference)
-            || preference.Equals("System language", StringComparison.OrdinalIgnoreCase))
+        if (ApplyWindowsPreferredAudioLanguage(item))
         {
             return;
         }
@@ -2375,6 +2391,35 @@ public sealed partial class HomePage : Page
         if (tracks is null || tracks.Count == 0)
         {
             return;
+        }
+
+        if (!int.TryParse(SettingsService.Get(SettingsService.PlaybackDefaultAudioTrack, "1"), out var number)
+            || number <= 0)
+        {
+            return;
+        }
+
+        tracks.SelectedIndex = Math.Min(number - 1, tracks.Count - 1);
+    }
+
+    /// <summary>
+    /// Selects the audio track that matches the preferred language. Windows
+    /// exposes track languages as BCP-47 tags, so the setting's display name is
+    /// reduced to a language code before matching.
+    /// </summary>
+    private static bool ApplyWindowsPreferredAudioLanguage(MediaPlaybackItem item)
+    {
+        var preference = SettingsService.Get(SettingsService.AudioPreferredLanguage, "System language");
+        if (string.IsNullOrWhiteSpace(preference)
+            || preference.Equals("System language", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var tracks = item.AudioTracks;
+        if (tracks is null || tracks.Count == 0)
+        {
+            return false;
         }
 
         var code = preference.Equals("English", StringComparison.OrdinalIgnoreCase) ? "en" : preference;
@@ -2401,10 +2446,13 @@ public sealed partial class HomePage : Page
             }
         }
 
-        if (selected >= 0)
+        if (selected < 0)
         {
-            tracks.SelectedIndex = selected;
+            return false;
         }
+
+        tracks.SelectedIndex = selected;
+        return true;
     }
 
     private void ApplyStoredAudioOutputDevice()
@@ -3115,6 +3163,136 @@ public sealed partial class HomePage : Page
             TransportBar.Visibility = Visibility.Collapsed;
             SetPlaybackChromeVisible(false);
         };
+    }
+
+    /// <summary>
+    /// Watches the Windows media sessions so playback can pause when another
+    /// app starts playing audio. The check runs once a second while PLAY is
+    /// playing and is skipped entirely when the preference is off.
+    /// </summary>
+    private void EnsureOtherAudioTimer()
+    {
+        if (_otherAudioTimer is not null)
+        {
+            return;
+        }
+
+        _otherAudioTimer = DispatcherQueue.CreateTimer();
+        _otherAudioTimer.Interval = TimeSpan.FromSeconds(1);
+        _otherAudioTimer.IsRepeating = true;
+        _otherAudioTimer.Tick += OtherAudioTimer_Tick;
+        _otherAudioTimer.Start();
+    }
+
+    private void OtherAudioTimer_Tick(DispatcherQueueTimer sender, object args)
+    {
+        if (!SettingsService.IsOn(SettingsService.PlaybackPauseOnOtherAudio, true))
+        {
+            _pausedForOtherAudio = false;
+            return;
+        }
+
+        if (_mediaSessionManager is null)
+        {
+            if (!_mediaSessionRequestInFlight)
+            {
+                _mediaSessionRequestInFlight = true;
+                _ = InitializeMediaSessionManagerAsync();
+            }
+            return;
+        }
+
+        if (!IsPlaybackPlaying || !IsAudioEnabled)
+        {
+            _pausedForOtherAudio = false;
+            return;
+        }
+
+        try
+        {
+            var otherIsPlaying = false;
+            foreach (var session in _mediaSessionManager.GetSessions())
+            {
+                if (IsOwnMediaSession(session.SourceAppUserModelId))
+                {
+                    continue;
+                }
+
+                var info = session.GetPlaybackInfo();
+                if (info?.PlaybackStatus
+                    == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                {
+                    otherIsPlaying = true;
+                    break;
+                }
+            }
+
+            if (!otherIsPlaying)
+            {
+                _pausedForOtherAudio = false;
+                return;
+            }
+
+            if (_pausedForOtherAudio)
+            {
+                return;
+            }
+
+            _pausedForOtherAudio = true;
+            PauseCurrentPlayback();
+            UpdatePlayButton();
+            AppLogger.Log("Info", "Paused playback because another app started using audio.");
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Media session check failed: {exception.Message}");
+        }
+    }
+
+    private async Task InitializeMediaSessionManagerAsync()
+    {
+        try
+        {
+            _mediaSessionManager =
+                await Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Media sessions are unavailable: {exception.Message}");
+        }
+        finally
+        {
+            _mediaSessionRequestInFlight = false;
+        }
+    }
+
+    private bool IsOwnMediaSession(string? appUserModelId)
+    {
+        if (string.IsNullOrWhiteSpace(appUserModelId))
+        {
+            return false;
+        }
+
+        _selfAppUserModelId ??= GetSelfAppUserModelId();
+        if (string.IsNullOrWhiteSpace(_selfAppUserModelId))
+        {
+            return appUserModelId.Contains("VLCFluent", StringComparison.OrdinalIgnoreCase)
+                || appUserModelId.Contains("PLAY", StringComparison.Ordinal);
+        }
+
+        return appUserModelId.StartsWith(_selfAppUserModelId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string GetSelfAppUserModelId()
+    {
+        try
+        {
+            return Windows.ApplicationModel.Package.Current.Id.FamilyName;
+        }
+        catch (Exception)
+        {
+            return string.Empty;
+        }
     }
 
     private void SetFloatingTransport()
@@ -4221,6 +4399,8 @@ public sealed partial class HomePage : Page
         _playbackTimer.Tick -= PlaybackTimer_Tick;
         _playbackTimer.Tick += PlaybackTimer_Tick;
         _playbackTimer.Start();
+        EnsureOtherAudioTimer();
+        _otherAudioTimer?.Start();
         ApplyPlayerBarLayout();
         await RestoreLibraryAsync();
         ApplyPlaybackStateFromSettings();
@@ -4233,6 +4413,7 @@ public sealed partial class HomePage : Page
         _playbackTimer?.Stop();
         _overlayTimer?.Stop();
         _seekThumbnailTimer?.Stop();
+        _otherAudioTimer?.Stop();
         _windowsMediaPlayer?.Pause();
         if (_isFullScreen)
         {
@@ -5525,7 +5706,7 @@ public sealed partial class HomePage : Page
                     _resumePosition = null;
                 }
                 ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
-                ApplyWindowsPreferredAudioLanguage(_windowsPlaybackItem);
+                ApplyWindowsTrackSelection(_windowsPlaybackItem);
                 ApplyWindowsVideoSettings();
             }
             catch (Exception)
@@ -5649,7 +5830,7 @@ public sealed partial class HomePage : Page
             // Embedded tracks arrive before an external sidecar resolves. Prefer the
             // sidecar once it appears unless the user explicitly chose another track.
             selected = externalIndex ?? (_selectedWindowsCaptionIndex is int remembered
-                && captions.Contains((uint)remembered) ? (uint)remembered : captions[0]);
+                && captions.Contains((uint)remembered) ? (uint)remembered : DefaultWindowsCaptionTrack(captions));
         }
 
         _selectedWindowsCaptionIndex = selected.HasValue ? (int)selected.Value : null;
@@ -5663,11 +5844,35 @@ public sealed partial class HomePage : Page
         }
     }
 
+    /// <summary>
+    /// Chooses the embedded subtitle track used when the user has not picked one.
+    /// The preference counts tracks from one, matching the settings page.
+    /// </summary>
+    private static uint DefaultWindowsCaptionTrack(IReadOnlyList<uint> captions)
+    {
+        if (int.TryParse(SettingsService.Get(SettingsService.PlaybackDefaultSubtitleTrack, "1"), out var number)
+            && number > 0)
+        {
+            return captions[Math.Min(number - 1, captions.Count - 1)];
+        }
+
+        return captions[0];
+    }
+
     private bool ShouldUseWindowsEngine(StorageFile? file, Uri? uri)
     {
         var engine = PlaybackEnginePreference;
         if (!engine.Equals("Windows", StringComparison.OrdinalIgnoreCase)
             && !engine.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // Disc sources use dvd:// and bluray://, which only libVLC understands.
+        // Routing them to libVLC keeps Open disc working with either preference.
+        if (uri is not null
+            && (uri.Scheme.Equals("dvd", StringComparison.OrdinalIgnoreCase)
+                || uri.Scheme.Equals("bluray", StringComparison.OrdinalIgnoreCase)))
         {
             return false;
         }
@@ -6232,6 +6437,17 @@ public sealed partial class HomePage : Page
 
     private async void OpenDisc_Click(object sender, RoutedEventArgs e) => await OpenDiscAsync();
 
+    private static string GetInitialDiscDrive()
+    {
+        var configured = SettingsService.Get(SettingsService.PlaybackOpticalDrive);
+        if (string.IsNullOrWhiteSpace(configured) || configured == "-")
+        {
+            return "D:\\";
+        }
+
+        return configured.TrimEnd('\\', '/') + "\\";
+    }
+
     public async Task OpenDiscAsync()
     {
         var typeBox = new ComboBox { Header = "Disc type", Width = 240, SelectedIndex = 0 };
@@ -6241,7 +6457,7 @@ public sealed partial class HomePage : Page
         {
             Header = "Drive or disc folder",
             PlaceholderText = "D:\\",
-            Text = "D:\\"
+            Text = GetInitialDiscDrive()
         };
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(typeBox);
@@ -6266,6 +6482,13 @@ public sealed partial class HomePage : Page
         {
             await ShowActionDialogAsync("Invalid disc location", "Enter the drive letter or disc folder to open.");
             return;
+        }
+
+        if (drive.Length == 2 && char.IsLetter(drive[0]) && drive[1] == ':')
+        {
+            // Remember the drive so the next Open disc dialog starts there and
+            // the Playback page reflects the choice.
+            SettingsService.Set(SettingsService.PlaybackOpticalDrive, drive.ToUpperInvariant());
         }
 
         var scheme = (typeBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "dvd";

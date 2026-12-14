@@ -202,12 +202,24 @@ public sealed partial class SettingsPage : Page
                 K(SettingsService.PlaybackContinue, C("Continue where you left off", "Always", "Never", "Ask", "Always")),
                 K(SettingsService.PlaybackAutoplay, T("Start playing as soon as a file opens", true)),
                 K(SettingsService.PlaybackDefaultRate, S("Default playback speed", "0.25", "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2") with { DefaultNumber = 3 }),
-                T("Pause when another app uses audio", true)),
+                K(SettingsService.PlaybackPauseOnOtherAudio, T("Pause when another app uses audio", true) with
+                {
+                    Description = "Stops playback when another app starts playing audio that Windows reports as a media session."
+                })),
             Sec("Tracks",
                 K(SettingsService.VideoPreferredQuality, C("Preferred video quality", "Best available", "Best available", "High", "Normal")),
-                C("Preferred menu language", "English", "English", "System language"),
-                X("Default audio track", "1"),
-                X("Default subtitle track", "1")),
+                K(SettingsService.PlaybackMenuLanguage, C("Preferred menu language", "English", "English", "System language") with
+                {
+                    Description = "Language used by disc menus. Rendered by libVLC."
+                }),
+                K(SettingsService.PlaybackDefaultAudioTrack, X("Default audio track", "1") with
+                {
+                    Description = "Track number to select when playback starts. 1 is the first track."
+                }),
+                K(SettingsService.PlaybackDefaultSubtitleTrack, X("Default subtitle track", "1") with
+                {
+                    Description = "Track number to select when playback starts. 1 is the first track."
+                })),
             Sec("Order",
                 K(SettingsService.PlaybackRepeat, C("Repeat", "Off", "Off", "One", "All")),
                 K(SettingsService.PlaybackShuffle, T("Shuffle")),
@@ -217,9 +229,18 @@ public sealed partial class SettingsPage : Page
                 K(SettingsService.PlaybackSeekPrecise, T("Seek precisely", true)),
                 K(SettingsService.PlaybackSeekThumbnail, T("Show thumbnail while scrubbing", true))),
             Sec("Files & Discs",
-                C("Default optical drive", "-", "-", "D:", "E:"),
-                C("Repair damaged AVI files", "Ask", "Never", "Ask", "Always"),
-                T("Load matching .mkv files from the same folder", true)),
+                K(SettingsService.PlaybackOpticalDrive, C("Default optical drive", DescribeOpticalDrive(), GetOpticalDriveOptions()) with
+                {
+                    Description = "Drive pre-filled in the Open disc dialog. Choose \"-\" to enter one each time."
+                }),
+                K(SettingsService.PlaybackRepairAvi, C("Repair damaged AVI files", "When necessary", "When necessary", "Always", "Never") with
+                {
+                    Description = "Rebuilds broken AVI indexes. Rendered by libVLC."
+                }),
+                K(SettingsService.PlaybackPreloadMkv, T("Load matching .mkv files from the same folder", true) with
+                {
+                    Description = "Lets Matroska files play segments stored beside them. Rendered by libVLC."
+                })),
             new SettingSection("Advanced Options", new[]
             {
                 K(SettingsService.PlaybackTimeShiftFolder, X("Time-shift buffer folder") with { Description = "Where PLAY stores the live time-shift buffer." }),
@@ -504,13 +525,6 @@ public sealed partial class SettingsPage : Page
         "Last.fm submission URL",
         "Web remote control",
         "Port",
-        "Pause when another app uses audio",
-        "Preferred menu language",
-        "Default audio track",
-        "Default subtitle track",
-        "Default optical drive",
-        "Repair damaged AVI files",
-        "Load matching .mkv files from the same folder",
         "Preferred language",
         "Text encoding",
         "Load subtitle files automatically",
@@ -619,6 +633,52 @@ public sealed partial class SettingsPage : Page
     {
         var name = SettingsService.Get(SettingsService.AudioOutputDeviceName);
         return string.IsNullOrWhiteSpace(name) ? "System default" : name;
+    }
+
+    /// <summary>
+    /// Lists the optical drives a disc can be opened from. The configured drive
+    /// is kept in the list even when no medium is present so the choice never
+    /// silently disappears from the drop-down.
+    /// </summary>
+    private static string[] GetOpticalDriveOptions()
+    {
+        var options = new List<string> { "-" };
+        try
+        {
+            foreach (var drive in System.IO.DriveInfo.GetDrives())
+            {
+                if (drive.DriveType != System.IO.DriveType.CDRom)
+                {
+                    continue;
+                }
+
+                var name = drive.Name.TrimEnd('\\', '/');
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    options.Add(name);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // A drive can disappear between enumeration and inspection; manual
+            // entry in the Open disc dialog still works.
+        }
+
+        var configured = SettingsService.Get(SettingsService.PlaybackOpticalDrive);
+        if (!string.IsNullOrWhiteSpace(configured)
+            && !options.Contains(configured, StringComparer.OrdinalIgnoreCase))
+        {
+            options.Add(configured);
+        }
+
+        return options.ToArray();
+    }
+
+    private static string DescribeOpticalDrive()
+    {
+        var configured = SettingsService.Get(SettingsService.PlaybackOpticalDrive);
+        return string.IsNullOrWhiteSpace(configured) ? "-" : configured;
     }
     private static SettingRow S(string label, params string[] ticks) =>
         new(label, RowKind.Slider, Options: ticks);
@@ -860,7 +920,7 @@ public sealed partial class SettingsPage : Page
     /// </summary>
     private UIElement? CreateEngineNotice(string categoryId)
     {
-        if (categoryId is not ("audio" or "video"))
+        if (categoryId is not ("audio" or "video" or "playback"))
         {
             return null;
         }
@@ -883,9 +943,12 @@ public sealed partial class SettingsPage : Page
 
         var text = new TextBlock
         {
-            Text = categoryId == "audio"
-                ? "Output device selection, media role, preferred audio language and the audio processing chain (equalizer, loudness, night mode, replay gain, spatial audio, stereo widening, compressor, chorus, karaoke and pitch) work on both engines. Speaker setup, pass-through, Dolby Surround detection and resampling quality are rendered by libVLC."
-                : "Framing (aspect ratio, crop, zoom and position), snapshots and screensaver blocking work on both engines. Deinterlacing, picture adjustments, monitor pixel aspect, preferred quality and desktop wallpaper are rendered by libVLC.",
+            Text = categoryId switch
+            {
+                "audio" => "Output device selection, media role, preferred audio language and the audio processing chain (equalizer, loudness, night mode, replay gain, spatial audio, stereo widening, compressor, chorus, karaoke and pitch) work on both engines. Speaker setup, pass-through, Dolby Surround detection and resampling quality are rendered by libVLC.",
+                "video" => "Framing (aspect ratio, crop, zoom and position), snapshots and screensaver blocking work on both engines. Deinterlacing, picture adjustments, monitor pixel aspect, preferred quality and desktop wallpaper are rendered by libVLC.",
+                _ => "Pausing when another app plays audio, default audio and subtitle track selection and the default optical drive work on both engines. Disc menu language, AVI repair and preloading matching .mkv files are rendered by libVLC."
+            },
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.85
         };
