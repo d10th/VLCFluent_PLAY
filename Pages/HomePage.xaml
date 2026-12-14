@@ -209,7 +209,7 @@
                         AutomationProperties.Name="Show all recently played" />
             </StackPanel>
 
-            <Grid Grid.Row="2" ColumnSpacing="24">
+            <Grid x:Name="LibraryHeadingRow" Grid.Row="2" ColumnSpacing="24">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />

@@ -5595,7 +5595,11 @@ public sealed partial class HomePage : Page
             ? allRecents.Take(30).ToList()
             : allRecents.Take(Math.Max(1, _recentsVisibleCount)).ToList();
         RecentsGrid.ItemsSource = visibleRecents;
-        RecentsSection.Visibility = visibleRecents.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RecentsSection.Visibility = visibleRecents.Count > 0
+            && _selectedFolderPath is null
+            && _selectedMetadataGroupType is null
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         RecentsShowMoreButton.Content = _recentsExpanded ? "Show less" : "Show more";
         RecentsShowMoreButton.Visibility = allRecents.Count > _recentsVisibleCount
             ? Visibility.Visible
@@ -5606,6 +5610,7 @@ public sealed partial class HomePage : Page
         // the Open button docks beside the topmost one.
         var drilledIn = _selectedFolderPath is not null || _selectedMetadataGroupType is not null;
         HeaderBar.Visibility = drilledIn ? Visibility.Visible : Visibility.Collapsed;
+        LibraryHeadingRow.Visibility = drilledIn ? Visibility.Collapsed : Visibility.Visible;
         LibraryHeading.Text = _activeSection == "Home" ? "Library" : _activeSection;
         PlaceTopOpenButton();
 
