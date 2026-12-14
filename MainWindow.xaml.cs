@@ -42,6 +42,11 @@ public sealed partial class MainWindow : Window
     private long _accentTransitionStarted;
     private string _activeAccentSetting = App.DefaultAccent;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _statusTimer;
+    private const int MinWindowWidth = 420;
+    private const int MinWindowHeight = 480;
+    private bool _enforcingMinSize;
+    private bool _searchNarrow;
+    private bool _searchExpanded;
     private int _statusTick;
     private int _lastBatteryPercent = -1;
     private bool _lastBatteryCharging;
@@ -227,6 +232,7 @@ public sealed partial class MainWindow : Window
         var displayTitle = !showFileName || string.IsNullOrWhiteSpace(title) ? "PLAY" : title;
         Title = displayTitle;
         AppTitleBar.Title = displayTitle;
+        DispatcherQueue.TryEnqueue(UpdateNetworkIconPosition);
         UpdateTitleBarSearchVisibility();
     }
 
@@ -245,9 +251,174 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void UpdateTitleBarSearchVisibility()
     {
-        var show = NavFrame.Content is HomePage
+        var libraryVisible = NavFrame.Content is HomePage
             && string.IsNullOrWhiteSpace(_lastPlaybackTitle);
-        TitleBarSearchBox.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        var hasQuery = !string.IsNullOrWhiteSpace(TitleBarSearchBox.Text);
+        var showBox = libraryVisible && (!_searchNarrow || _searchExpanded || hasQuery);
+        TitleBarSearchBox.Visibility = showBox ? Visibility.Visible : Visibility.Collapsed;
+        TitleBarSearchButton.Visibility = libraryVisible && _searchNarrow && !showBox
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void TitleBarSearchButton_Click(object sender, RoutedEventArgs e)
+    {
+        _searchExpanded = true;
+        UpdateTitleBarSearchVisibility();
+        TitleBarSearchBox.Focus(FocusState.Programmatic);
+    }
+
+    private void TitleBarSearchBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_searchNarrow && string.IsNullOrWhiteSpace(TitleBarSearchBox.Text))
+        {
+            _searchExpanded = false;
+            UpdateTitleBarSearchVisibility();
+        }
+    }
+
+    private void WindowRoot_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Minimum window size: below this the title-bar groups and section
+        // headings physically collide, so clamp the window back up.
+        if (!_enforcingMinSize
+            && AppWindow.Presenter is OverlappedPresenter
+            && (e.NewSize.Width < MinWindowWidth || e.NewSize.Height < MinWindowHeight))
+        {
+            _enforcingMinSize = true;
+            try
+            {
+                AppWindow.Resize(new Windows.Graphics.SizeInt32(
+                    Math.Max(MinWindowWidth, (int)e.NewSize.Width),
+                    Math.Max(MinWindowHeight, (int)e.NewSize.Height)));
+            }
+            catch (Exception)
+            {
+                // Resize can race presenter changes; the next resize retries.
+            }
+            finally
+            {
+                _enforcingMinSize = false;
+            }
+
+            return;
+        }
+
+        UpdateNetworkIconPosition();
+        // between the left PLAY/wifi group and the right clock/battery
+        // cluster (both measured at their rendered positions), so it shrinks
+        // on narrow windows instead of disappearing or overlapping. At very
+        // narrow widths the glanceable icons give way first: clock/battery
+        // below 640px, then wifi below 480px.
+        var total = WindowRoot.ActualWidth;
+        RightHeaderPanel.Visibility = total >= 640 ? Visibility.Visible : Visibility.Collapsed;
+        NetworkStatusIcon.Visibility = total >= 480 ? Visibility.Visible : Visibility.Collapsed;
+
+        var leftLimit = 208.0;
+        var titleText = FindTitleTextBlock(AppTitleBar);
+        if (titleText is not null)
+        {
+            // Title end + (wifi icon + gaps) or just a gap when wifi is hidden.
+            leftLimit = GetVisualLeft(titleText) + titleText.ActualWidth
+                + (NetworkStatusIcon.Visibility == Visibility.Visible ? 34 : 12);
+        }
+
+        var rightLimit = total - 188;
+        if (RightHeaderPanel.Visibility == Visibility.Visible && RightHeaderPanel.ActualWidth > 0)
+        {
+            rightLimit = GetVisualLeft(RightHeaderPanel) - 12;
+        }
+
+        var free = rightLimit - leftLimit;
+        _searchNarrow = free < 460;
+        if (!_searchNarrow)
+        {
+            _searchExpanded = false;
+        }
+
+        var available = Math.Max(96, free);
+        var width = Math.Clamp(available, 96, 480);
+        TitleBarSearchBox.Width = width;
+        TitleBarSearchBox.Margin = new Thickness(leftLimit + (available - width) / 2, 0, 0, 0);
+        TitleBarSearchButton.Margin = new Thickness(leftLimit + Math.Max(0, (free - 36) / 2), 0, 0, 0);
+        UpdateNetworkIconPosition();
+        UpdateTitleBarSearchVisibility();
+    }
+
+    private double GetVisualLeft(UIElement element)
+    {
+        try
+        {
+            return element.TransformToVisual(WindowRoot)
+                .TransformPoint(new Windows.Foundation.Point(0, 0)).X;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>Places the network icon immediately after the rendered
+    /// PLAY/title text in the title bar, whatever buttons (pane toggle,
+    /// back) are currently visible and however long the title is.</summary>
+    private void UpdateNetworkIconPosition()
+    {
+        try
+        {
+            var titleText = FindTitleTextBlock(AppTitleBar);
+            if (titleText is null)
+            {
+                return;
+            }
+
+            var origin = titleText.TransformToVisual(WindowRoot)
+                .TransformPoint(new Windows.Foundation.Point(0, 0));
+            NetworkStatusIcon.Margin = new Thickness(origin.X + titleText.ActualWidth + 8, 0, 0, 0);
+        }
+        catch (Exception)
+        {
+            // Template layout not ready yet; the next resize/title change retries.
+        }
+    }
+
+    private TextBlock? FindTitleTextBlock(DependencyObject root)
+    {
+        try
+        {
+            // Breadth-first with a visited set: shared template nodes must
+            // not be re-queued endlessly (that hangs the resize handler).
+            var visited = new HashSet<DependencyObject>();
+            var queue = new Queue<DependencyObject>();
+            queue.Enqueue(root);
+            var iterations = 0;
+            while (queue.Count > 0 && iterations++ < 1000)
+            {
+                var current = queue.Dequeue();
+                if (!visited.Add(current))
+                {
+                    continue;
+                }
+
+                if (current is TextBlock textBlock
+                    && string.Equals(textBlock.Text, AppTitleBar.Title, StringComparison.Ordinal)
+                    && !string.IsNullOrWhiteSpace(textBlock.Text))
+                {
+                    return textBlock;
+                }
+
+                var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(current);
+                for (var i = 0; i < count; i++)
+                {
+                    queue.Enqueue(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(current, i));
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Visual-tree shape changed under us; callers fall back to defaults.
+        }
+
+        return null;
     }
 
     private static NavigationViewItem? FindNavigationItem(NavigationViewItem parent, string tag)
@@ -696,6 +867,7 @@ public sealed partial class MainWindow : Window
         if (TitleBarClock is not null)
         {
             TitleBarClock.Text = DateTime.Now.ToString("HH:mm", CultureInfo.CurrentCulture);
+            _homePage?.SetImmersiveClock(TitleBarClock.Text);
         }
     }
 
@@ -729,6 +901,29 @@ public sealed partial class MainWindow : Window
         {
             // Connectivity can fail transiently; keep the last known state.
         }
+        finally
+        {
+            _homePage?.SetImmersiveNetwork(NetworkStatusIcon.Glyph,
+                NetworkStatusIcon.Opacity,
+                ToolTipService.GetToolTip(NetworkStatusIcon) as string);
+        }
+    }
+
+    /// <summary>Pushes the current main-window battery values into the
+    /// immersive/fullscreen player's larger status cluster.</summary>
+    private void SyncImmersiveBattery()
+    {
+        if (_homePage is null || BatteryStatusPanel is null)
+        {
+            return;
+        }
+
+        _homePage.SetImmersiveBattery(
+            BatteryStatusPanel.Visibility == Visibility.Visible,
+            BatteryStatusText.Text ?? string.Empty,
+            _lastBatteryPercent,
+            _lastBatteryCharging,
+            ToolTipService.GetToolTip(BatteryStatusPanel) as string);
     }
 
     private void UpdateBatteryStatus()
@@ -759,7 +954,7 @@ public sealed partial class MainWindow : Window
 
             _lastBatteryPercent = percent;
             _lastBatteryCharging = charging;
-            BatteryStatusPanel.Visibility = Visibility.Visible;
+            BatteryStatusPanel.Visibility = WindowRoot.ActualWidth >= 640 ? Visibility.Visible : Visibility.Collapsed;
             BatteryStatusText.Text = $"{percent}%";
             // The outline is 24 wide with 1px walls and a 2px inset.
             BatteryStatusFill.Width = Math.Max(2, 18.0 * percent / 100.0);
@@ -770,6 +965,10 @@ public sealed partial class MainWindow : Window
         catch
         {
             BatteryStatusPanel.Visibility = Visibility.Collapsed;
+        }
+        finally
+        {
+            SyncImmersiveBattery();
         }
     }
 

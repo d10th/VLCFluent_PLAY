@@ -3290,18 +3290,25 @@ public sealed partial class HomePage : Page
     private void ApplyHomePlayerChrome()
     {
         var showLibraryHeader = !_isImmersivePlayer && !_isFullScreen;
-        HeaderBar.Visibility = showLibraryHeader ? Visibility.Visible : Visibility.Collapsed;
-        ContentGrid.RowDefinitions[0].Height = showLibraryHeader ? GridLength.Auto : new GridLength(0);
+        // At the roots the section headings lead; the header row (back +
+        // folder/collection name) only appears when drilled in.
+        var drilledIn = _selectedFolderPath is not null || _selectedMetadataGroupType is not null;
+        var showHeader = showLibraryHeader && drilledIn;
+        HeaderBar.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
+        ContentGrid.RowDefinitions[0].Height = showHeader ? GridLength.Auto : new GridLength(0);
         UpdatePlaybackHeaderVisibility();
         UpdateTransportVisualMode();
     }
 
     private void UpdatePlaybackHeaderVisibility()
     {
-        var windowedImmersive = _isImmersivePlayer && !_isFullScreen && !_isPictureInPicture;
-        PlaybackHeaderBar.Visibility = windowedImmersive ? Visibility.Visible : Visibility.Collapsed;
+        // The header (with the status icons) shows over immersive and
+        // fullscreen playback whenever the playback chrome is shown
+        // (mouse hover, pause, touch); collapsed otherwise.
+        var showHeader = (_isImmersivePlayer || _isFullScreen) && !_isPictureInPicture;
+        PlaybackHeaderBar.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
         PlaybackHeaderBar.Opacity = _isPlaybackChromeVisible ? 1 : 0;
-        PlaybackHeaderBar.IsHitTestVisible = windowedImmersive && _isPlaybackChromeVisible;
+        PlaybackHeaderBar.IsHitTestVisible = showHeader && _isPlaybackChromeVisible;
     }
 
     private void SetPlaybackChromeVisible(bool visible)
@@ -5394,6 +5401,61 @@ public sealed partial class HomePage : Page
         }
 
         host.Child = TopOpenButton;
+    }
+
+    private void LibraryGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var width = MediaGrid.ActualWidth > 0 ? MediaGrid.ActualWidth : FolderGrid.ActualWidth;
+        if (width < 320)
+        {
+            return;
+        }
+
+        // Size the columns to fill the available width instead of leaving
+        // the remainder as whitespace on the right.
+        var columns = Math.Max(1, (int)(width / 300));
+        var itemWidth = width / columns;
+        foreach (var grid in new[] { MediaGrid, FolderGrid })
+        {
+            if (grid.ItemsPanelRoot is ItemsWrapGrid wrap)
+            {
+                wrap.ItemWidth = itemWidth;
+                wrap.ItemHeight = Math.Max(248, 248 * itemWidth / 300);
+            }
+        }
+
+        // Smart Resume/Now Playing card preview shrinks (then hides) as the
+        // window narrows so the title and actions always fit.
+        var viewWidth = LibraryView.ActualWidth - 64;
+        if (viewWidth > 200)
+        {
+            var previewWidth = viewWidth >= 980 ? 288.0 : viewWidth >= 640 ? 216.0 : 0.0;
+            LibraryPreviewColumn.Width = new GridLength(previewWidth);
+            LibraryPreviewHost.Width = previewWidth;
+            LibraryPreviewHost.Height = previewWidth * 9.0 / 16.0;
+            LibraryPreviewHost.Visibility = previewWidth > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    // The immersive/fullscreen header carries its own copy of the title-bar
+    // status icons at a larger size (part of the digital-wellbeing chrome
+    // shown on hover/pause/touch); MainWindow's status timer feeds both.
+    public void SetImmersiveClock(string text) => ImmersiveTitleBarClock.Text = text;
+
+    public void SetImmersiveNetwork(string glyph, double opacity, string? toolTip)
+    {
+        ImmersiveNetworkStatusIcon.Glyph = glyph;
+        ImmersiveNetworkStatusIcon.Opacity = opacity;
+        ToolTipService.SetToolTip(ImmersiveNetworkStatusIcon, toolTip);
+    }
+
+    public void SetImmersiveBattery(bool show, string text, int percent, bool charging, string? toolTip)
+    {
+        ImmersiveBatteryPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ImmersiveBatteryText.Text = text;
+        ImmersiveBatteryFill.Width = Math.Max(2, 26.0 * Math.Clamp(percent, 0, 100) / 100.0);
+        ImmersiveBatteryFill.Opacity = charging ? 1 : 0.85;
+        ToolTipService.SetToolTip(ImmersiveBatteryPanel, toolTip);
     }
 
     private void RefreshMediaView()

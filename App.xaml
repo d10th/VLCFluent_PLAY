@@ -155,7 +155,7 @@
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="Padding" Value="0" />
-                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
                 <Setter Property="VerticalContentAlignment" Value="Stretch" />
             </Style>
 
@@ -305,6 +305,18 @@
                 <Setter Property="FontSize" Value="14" />
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Setter Property="CornerRadius" Value="6" />
+            </Style>
+
+            <!-- Compact dropdown for the Open split buttons (Screenbox-style):
+                 narrower presenter and shorter rows. -->
+            <Style x:Key="PlayCompactMenuFlyoutPresenterStyle" TargetType="MenuFlyoutPresenter" BasedOn="{StaticResource PlayMenuFlyoutPresenterStyle}">
+                <Setter Property="MinWidth" Value="180" />
+                <Setter Property="Padding" Value="4" />
+            </Style>
+
+            <Style x:Key="PlayCompactMenuFlyoutItemStyle" TargetType="MenuFlyoutItem" BasedOn="{StaticResource PlayMenuFlyoutItemStyle}">
+                <Setter Property="MinHeight" Value="36" />
+                <Setter Property="Padding" Value="10,6,10,6" />
             </Style>
 
             <Style x:Key="PlayMenuFlyoutSeparatorStyle" TargetType="MenuFlyoutSeparator">
