@@ -1,3 +1,4 @@
+using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -6,20 +7,98 @@ using Microsoft.UI.Xaml.Media;
 namespace VLCFluent;
 
 /// <summary>
-/// Applies a system backdrop to independent surfaces that live outside the
-/// window's XAML tree, such as dialogs, menus, and ComboBox popups. Transient
-/// surfaces use Acrylic; the floating transport keeps standard Mica. In-window
-/// cards deliberately use the Fluent card layer over the window's Mica Alt.
+/// Applies the selected window material to independent surfaces that live
+/// outside the window's XAML tree, such as dialogs, menus, and ComboBox popups.
+/// The window itself uses the same material through <see cref="ApplyWindowBackdrop"/>.
 /// </summary>
 public enum PlayBackdropKind
 {
     None,
     Mica,
+    MicaAlt,
     Acrylic
 }
 
 public static class PlayGlass
 {
+    public const string DefaultMaterial = "Mica Alt";
+
+    private static readonly List<WeakReference<SystemBackdropElement>> BackdropElements = new();
+    private static readonly List<WeakReference<Window>> MaterialWindows = new();
+    private static string _material = NormalizeMaterial(DefaultMaterial);
+
+    public static string Material => _material;
+
+    public static string NormalizeMaterial(string? material) =>
+        material?.Trim().ToLowerInvariant() switch
+        {
+            "acrylic" => "Acrylic",
+            "mica" => "Mica",
+            _ => "Mica Alt"
+        };
+
+    /// <summary>
+    /// Switches every surface that is already showing a backdrop to the chosen
+    /// material. New surfaces pick it up when they are realized.
+    /// </summary>
+    public static void ApplyMaterial(string? material)
+    {
+        var normalized = NormalizeMaterial(material);
+        if (string.Equals(normalized, _material, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _material = normalized;
+
+        foreach (var reference in BackdropElements)
+        {
+            if (reference.TryGetTarget(out var element))
+            {
+                try
+                {
+                    element.SystemBackdrop = CreateMaterialBackdrop();
+                }
+                catch
+                {
+                    // The element may have been unloaded while its popup closed.
+                }
+            }
+        }
+        RemoveDead(BackdropElements);
+
+        foreach (var reference in MaterialWindows)
+        {
+            if (reference.TryGetTarget(out var window))
+            {
+                try
+                {
+                    window.SystemBackdrop = CreateMaterialBackdrop();
+                }
+                catch
+                {
+                    // The window may already be closed.
+                }
+            }
+        }
+        RemoveDead(MaterialWindows);
+    }
+
+    /// <summary>
+    /// Applies the current material to a window and keeps it in sync when the
+    /// setting changes. Used by the main window and the picture-in-picture host.
+    /// </summary>
+    public static void ApplyWindowBackdrop(Window window)
+    {
+        window.SystemBackdrop = CreateMaterialBackdrop();
+        if (!MaterialWindows.Any(reference =>
+                reference.TryGetTarget(out var tracked) && ReferenceEquals(tracked, window)))
+        {
+            MaterialWindows.Add(new WeakReference<Window>(window));
+        }
+        RemoveDead(MaterialWindows);
+    }
+
     public static readonly DependencyProperty BackdropProperty =
         DependencyProperty.RegisterAttached(
             "Backdrop",
@@ -180,7 +259,7 @@ public static class PlayGlass
                 border.Child = null;
 
                 var host = new Grid();
-                var borderBackdrop = CreateBackdrop(border.CornerRadius, kind);
+                var borderBackdrop = CreateBackdrop(border.CornerRadius);
                 var padding = border.Padding;
                 borderBackdrop.Margin = new Thickness(-padding.Left, -padding.Top, -padding.Right, -padding.Bottom);
                 host.Children.Add(borderBackdrop);
@@ -194,6 +273,16 @@ public static class PlayGlass
                 break;
 
             case Control control:
+                // ContentDialog paints its rounded surface through the
+                // BackgroundElement border. Attach the material there so the
+                // dialog, like menus and popups, follows the window setting.
+                if (FindNamedElement(control, "BackgroundElement") is Border dialogSurface)
+                {
+                    SetBackdrop(dialogSurface, kind);
+                    Apply(dialogSurface);
+                    break;
+                }
+
                 // Toolkit SettingsCard (and similar controls) expose their rounded
                 // backing surface as PART_RootGrid. Attach the material there
                 // without replacing the templated visual tree.
@@ -207,21 +296,21 @@ public static class PlayGlass
                 break;
 
             case Grid grid:
-                AddPanelBackdrop(grid, grid, kind);
+                AddPanelBackdrop(grid, grid);
                 break;
 
             // ComboBox popup roots realize as Canvas, not Grid. Treat any other
             // panel as a backdrop host so those independent surfaces get the
             // material instead of being silently marked as applied.
             case Panel panel:
-                AddPanelBackdrop(panel, null, kind);
+                AddPanelBackdrop(panel, null);
                 break;
         }
 
         element.SetValue(AppliedProperty, true);
     }
 
-    private static void AddPanelBackdrop(Panel panel, Grid? grid, PlayBackdropKind kind)
+    private static void AddPanelBackdrop(Panel panel, Grid? grid)
     {
         if (ContainsBackdrop(panel))
         {
@@ -229,7 +318,7 @@ public static class PlayGlass
             return;
         }
 
-        var backdrop = CreateBackdrop(new CornerRadius(0), kind);
+        var backdrop = CreateBackdrop(new CornerRadius(0));
         if (grid is not null)
         {
             Grid.SetRowSpan(backdrop, int.MaxValue);
@@ -240,16 +329,29 @@ public static class PlayGlass
         panel.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
     }
 
-    private static SystemBackdropElement CreateBackdrop(CornerRadius cornerRadius, PlayBackdropKind kind) => new()
+    private static SystemBackdropElement CreateBackdrop(CornerRadius cornerRadius)
     {
-        CornerRadius = cornerRadius,
-        IsHitTestVisible = false,
-        SystemBackdrop = kind == PlayBackdropKind.Acrylic
-            ? new DesktopAcrylicBackdrop()
-            : new MicaBackdrop(),
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        VerticalAlignment = VerticalAlignment.Stretch
+        var backdrop = new SystemBackdropElement
+        {
+            CornerRadius = cornerRadius,
+            IsHitTestVisible = false,
+            SystemBackdrop = CreateMaterialBackdrop(),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        BackdropElements.Add(new WeakReference<SystemBackdropElement>(backdrop));
+        return backdrop;
+    }
+
+    private static SystemBackdrop CreateMaterialBackdrop() => _material switch
+    {
+        "Acrylic" => new DesktopAcrylicBackdrop(),
+        "Mica" => new MicaBackdrop { Kind = MicaKind.Base },
+        _ => new MicaBackdrop { Kind = MicaKind.BaseAlt }
     };
+
+    private static void RemoveDead<T>(List<WeakReference<T>> references) where T : class =>
+        references.RemoveAll(reference => !reference.TryGetTarget(out _));
 
     private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
     {

@@ -3690,7 +3690,7 @@ public sealed partial class HomePage : Page
         }
 
         var window = new Window { Title = NowPlayingTitle.Text };
-        window.SystemBackdrop = new MicaBackdrop();
+        PlayGlass.ApplyWindowBackdrop(window);
         var host = new Grid();
         window.Content = host;
         _pictureInPictureWindow = window;

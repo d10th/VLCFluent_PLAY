@@ -14,6 +14,7 @@ public sealed partial class OnboardingPage : Page
     private int _step;
     private string _theme = "Dark";
     private string _accent = DefaultAccent;
+    private string _material = PlayGlass.DefaultMaterial;
     private StorageFolder? _mediaFolder;
 
     public OnboardingPage()
@@ -23,6 +24,7 @@ public sealed partial class OnboardingPage : Page
         var values = ApplicationData.Current.LocalSettings.Values;
         _theme = values["Appearance.Theme"] as string ?? "Dark";
         _accent = App.NormalizeAccent(values["Appearance.Accent"] as string);
+        _material = PlayGlass.NormalizeMaterial(values[SettingsService.AppearanceMaterial] as string);
 
         var savedFolder = values["Library.FolderPath"] as string;
         if (!string.IsNullOrWhiteSpace(savedFolder))
@@ -33,6 +35,7 @@ public sealed partial class OnboardingPage : Page
         SystemAccentSwatch.Fill = new SolidColorBrush(MainWindow.GetSystemAccentColor());
         SelectTheme(_theme);
         SelectAccent(_accent);
+        SelectMaterial(_material);
         UpdateStep();
     }
 
@@ -83,6 +86,7 @@ public sealed partial class OnboardingPage : Page
         var values = ApplicationData.Current.LocalSettings.Values;
         values["Appearance.Theme"] = _theme;
         values["Appearance.Accent"] = _accent;
+        values[SettingsService.AppearanceMaterial] = _material;
 
         if (_mediaFolder is not null)
         {
@@ -93,7 +97,7 @@ public sealed partial class OnboardingPage : Page
         }
 
         values["OnboardingCompleted"] = true;
-        App.MainWindow?.CompleteOnboarding(_theme, _accent);
+        App.MainWindow?.CompleteOnboarding(_theme, _accent, _material);
     }
 
     private void Theme_Checked(object sender, RoutedEventArgs e)
@@ -111,6 +115,15 @@ public sealed partial class OnboardingPage : Page
         {
             _accent = accent;
             App.MainWindow?.PreviewAccent(accent);
+        }
+    }
+
+    private void Material_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton { Tag: string material })
+        {
+            _material = material;
+            App.MainWindow?.PreviewMaterial(material);
         }
     }
 
@@ -142,5 +155,13 @@ public sealed partial class OnboardingPage : Page
         }
 
         App.MainWindow?.PreviewAccent(accent);
+    }
+
+    private void SelectMaterial(string material)
+    {
+        AcrylicMaterialOption.IsChecked = material == "Acrylic";
+        MicaMaterialOption.IsChecked = material == "Mica";
+        MicaAltMaterialOption.IsChecked = material == "Mica Alt";
+        App.MainWindow?.PreviewMaterial(material);
     }
 }

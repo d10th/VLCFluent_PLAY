@@ -85,6 +85,22 @@
 
                         <Border Padding="20" Style="{StaticResource PlayContainerStyle}">
                             <StackPanel Spacing="12">
+                                <TextBlock Text="Window material" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock Text="Used by the window, menus, and dialogs."
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <StackPanel Orientation="Horizontal" Spacing="24" Margin="0,4,0,0">
+                                    <RadioButton x:Name="AcrylicMaterialOption" Content="Acrylic" Tag="Acrylic"
+                                                 GroupName="MaterialChoice" Checked="Material_Checked" />
+                                    <RadioButton x:Name="MicaMaterialOption" Content="Mica" Tag="Mica"
+                                                 GroupName="MaterialChoice" Checked="Material_Checked" />
+                                    <RadioButton x:Name="MicaAltMaterialOption" Content="Mica Alt" Tag="Mica Alt"
+                                                 GroupName="MaterialChoice" Checked="Material_Checked" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Padding="20" Style="{StaticResource PlayContainerStyle}">
+                            <StackPanel Spacing="12">
                                 <TextBlock Text="Accent color" Style="{StaticResource SubtitleTextBlockStyle}" />
                                 <TextBlock Text="System follows your Windows accent color."
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

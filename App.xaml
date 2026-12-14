@@ -109,9 +109,8 @@
             </Style>
 
             <!-- Transport floats over video and library content, so a translucent
-                 card fill turns light over bright frames. Give it its own standard
-                 Mica layer instead; nested inside the window's Mica Alt it resolves
-                 to the dark, opaque material Windows uses for elevated surfaces. -->
+                 card fill turns light over bright frames. Give it its own material
+                 layer instead; it follows the window material setting. -->
             <Style x:Key="PlayTransportStyle" TargetType="Border" BasedOn="{StaticResource PlayOutlineStyle}">
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
@@ -249,12 +248,15 @@
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
             </Style>
 
-            <!-- Keep dialog content opaque and legible over the window backdrop. -->
+            <!-- Dialogs get the same material as the window. PlayGlass attaches
+                 it to the dialog's BackgroundElement so the rounded edge and the
+                 card tint stay intact. -->
             <Style TargetType="ContentDialog" BasedOn="{StaticResource DefaultContentDialogStyle}">
                 <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="local:PlayGlass.Backdrop" Value="Acrylic" />
             </Style>
 
-            <!-- Context menus: rounded Acrylic, 48px rows, muted shortcuts. -->
+            <!-- Context menus: rounded material surface, 48px rows, muted shortcuts. -->
             <SolidColorBrush x:Key="MenuFlyoutItemKeyboardAcceleratorTextForeground" Color="#6B6B6B" />
 
             <Style x:Key="PlayMenuFlyoutPresenterStyle" TargetType="MenuFlyoutPresenter" BasedOn="{StaticResource DefaultMenuFlyoutPresenterStyle}">
@@ -268,12 +270,12 @@
             </Style>
 
             <!-- Every presenter, including dynamically created flyouts and submenus,
-                 gets the same Acrylic-backed menu surface. -->
+                 gets the same material-backed menu surface. -->
             <Style TargetType="MenuFlyoutPresenter" BasedOn="{StaticResource PlayMenuFlyoutPresenterStyle}" />
 
             <!-- ComboBox popups are separate from the window's XAML tree and WinUI does
                  not expose a SystemBackdrop on them. The attached behavior inserts a
-                 DesktopAcrylicBackdrop-backed element into the open popup instead. -->
+                 material-backed element into the open popup instead. -->
             <Style TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
                 <Setter Property="local:PlayGlass.AcrylicDropDown" Value="True" />
             </Style>

@@ -78,6 +78,10 @@ public sealed partial class SettingsPage : Page
                 K(SettingsService.AppearanceTheme, CA("Theme", "Dark", "theme",
                     key: SettingsService.AppearanceTheme,
                     options: new[] { "Light", "Dark", "System" }) with { Description = "Use a light, dark, or system-matched appearance." }),
+                K(SettingsService.AppearanceMaterial, C("Window material", "Mica Alt", "Acrylic", "Mica", "Mica Alt") with
+                {
+                    Description = "Choose the material used by the window, menus, and dialogs."
+                }),
                 K(SettingsService.AppearanceAccent, CA("Accent color", App.DefaultAccent, "accent",
                     key: SettingsService.AppearanceAccent,
                     options: new[] { "System", "Orange", "Red", "Yellow", "Green", "Cyan", "Blue", "Purple", "Magenta", "Gray" }) with { Description = "Applies to buttons, sliders, and playback controls." })),

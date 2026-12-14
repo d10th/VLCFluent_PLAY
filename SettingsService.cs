@@ -12,6 +12,7 @@ public static class SettingsService
 {
     public const string AppearanceTheme = "Appearance.Theme";
     public const string AppearanceAccent = "Appearance.Accent";
+    public const string AppearanceMaterial = "Appearance.Material";
     public const string AppearanceLanguage = "Appearance.InterfaceLanguage";
 
     public const string GeneralShowDialogs = "General.ShowDialogs";

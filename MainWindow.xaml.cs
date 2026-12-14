@@ -56,6 +56,9 @@ public sealed partial class MainWindow : Window
         AppWindow.Changed += AppWindow_Changed;
         NavFrame.Navigated += NavFrame_Navigated;
         var values = ApplicationData.Current.LocalSettings.Values;
+        var material = PlayGlass.NormalizeMaterial(values[SettingsService.AppearanceMaterial] as string);
+        values[SettingsService.AppearanceMaterial] = material;
+        PreviewMaterial(material);
         var completed = values["OnboardingCompleted"] is bool isCompleted && isCompleted;
         if (completed)
         {
@@ -542,9 +545,10 @@ public sealed partial class MainWindow : Window
         await page.OpenExternalItemsAsync(files.Cast<IStorageItem>().ToArray());
     }
 
-    public void CompleteOnboarding(string theme, string accent)
+    public void CompleteOnboarding(string theme, string accent, string material)
     {
         ApplyAppearance(theme, accent);
+        PreviewMaterial(material);
         ApplyCustomSkin();
         ApplyWindowPreferences();
         RestoreWindowPlacement();
@@ -759,6 +763,9 @@ public sealed partial class MainWindow : Window
             case SettingsService.AppearanceAccent:
                 PreviewAccent(value);
                 break;
+            case SettingsService.AppearanceMaterial:
+                PreviewMaterial(value);
+                break;
             case SettingsService.AppearanceLanguage:
                 ApplyInterfaceLanguage();
                 break;
@@ -960,6 +967,12 @@ public sealed partial class MainWindow : Window
             "Dark" => ElementTheme.Dark,
             _ => ElementTheme.Default
         };
+    }
+
+    public void PreviewMaterial(string material)
+    {
+        PlayGlass.ApplyMaterial(material);
+        PlayGlass.ApplyWindowBackdrop(this);
     }
 
     public void PreviewAccent(string accent)
