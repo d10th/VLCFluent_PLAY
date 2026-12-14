@@ -347,12 +347,21 @@ public sealed partial class SettingsPage : Page
                 K(SettingsService.SubtitlesRenderer, CA("Subtitle renderer", "Windows", "subtitle-renderer", options: new[] { "Windows", "libVLC" }) with { Description = "Choose which caption style is used. Media playback uses the Playback engine setting." }),
                 I("Windows uses the system caption style. libVLC uses the subtitle appearance settings below."),
                 K(SettingsService.SubtitlesEnabled, T("Enable subtitles", true)),
-                C("Preferred language", "System language", "System language", "English"),
+                K(SettingsService.SubtitlesPreferredLanguage, C("Preferred language", "System language", "System language",
+                    "English", "Spanish", "French", "German", "Italian", "Portuguese", "Dutch", "Polish",
+                    "Russian", "Turkish", "Arabic", "Chinese", "Japanese", "Korean", "Hindi", "Ukrainian") with
+                {
+                    Description = "Language PLAY looks for when downloading subtitles online."
+                }),
                 C("Text encoding", "Automatic", "Automatic", "UTF-8")),
             Sec("Loading Subtitles",
                 K(SettingsService.SubtitlesLoadAutomatically, T("Load subtitle files automatically", true)),
                 K(SettingsService.SubtitlesFileNameMatching, C("File name matching", "Title with extra characters", "Title with extra characters", "Exact")),
-                B("Attach subtitle files…", "Attach…", "attach-subtitles")),
+                B("Attach subtitle files…", "Attach…", "attach-subtitles"),
+                B("Download subtitles from the internet…", "Search…", "download-subtitles") with
+                {
+                    Description = "Searches OpenSubtitles for the playing video and attaches the subtitle you choose."
+                }),
             Sec("Appearance",
                 K(SettingsService.SubtitlesFont, X("Font", "System, sans-serif")),
                 U(C("Size values", "Relative", "Relative", "Pixels")),
@@ -525,7 +534,6 @@ public sealed partial class SettingsPage : Page
         "Last.fm submission URL",
         "Web remote control",
         "Port",
-        "Preferred language",
         "Text encoding",
         "Load subtitle files automatically",
         "Outline thickness",
@@ -1352,6 +1360,12 @@ public sealed partial class SettingsPage : Page
                 break;
             case "attach-subtitles":
                 await AttachSubtitlesAsync();
+                break;
+            case "download-subtitles":
+                if (App.MainWindow is MainWindow window)
+                {
+                    await window.OpenSubtitleDownloadAsync();
+                }
                 break;
             case "clear-history":
                 if (SettingsService.IsOn(SettingsService.GeneralShowDialogs, true)

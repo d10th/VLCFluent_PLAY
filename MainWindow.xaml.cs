@@ -473,6 +473,12 @@ public sealed partial class MainWindow : Window
         page.PlayNetworkStream(uri, title);
     }
 
+    public async Task OpenSubtitleDownloadAsync()
+    {
+        var page = await EnsureHomePageAsync();
+        await page.OpenSubtitleDownloadAsync();
+    }
+
     public void CompleteOnboarding(string theme, string accent)
     {
         ApplyAppearance(theme, accent);

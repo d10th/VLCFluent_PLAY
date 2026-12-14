@@ -18,6 +18,7 @@ using Windows.Foundation.Collections;
 using DeviceInformation = Windows.Devices.Enumeration.DeviceInformation;
 using MediaDevice = Windows.Media.Devices.MediaDevice;
 using VLCFluent.Audio;
+using VLCFluent.Subtitles;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -731,6 +732,7 @@ public sealed partial class HomePage : Page
         }
         flyout.Items.Add(tracks);
         flyout.Items.Add(CreateMenuItem("Open subtitle file…", OpenSubtitleFile_Click));
+        flyout.Items.Add(CreateMenuItem("Download subtitles from the internet…", DownloadSubtitles_Click));
         flyout.Items.Add(new MenuFlyoutSeparator());
         flyout.Items.Add(CreateMenuItem("Subtitle delay −0.5 s", -500000L, SubtitleDelay_Click));
         flyout.Items.Add(CreateMenuItem("Subtitle delay +0.5 s", 500000L, SubtitleDelay_Click));
@@ -781,6 +783,11 @@ public sealed partial class HomePage : Page
         }
     }
 
+    private async void DownloadSubtitles_Click(object sender, RoutedEventArgs e)
+    {
+        await OpenSubtitleDownloadAsync();
+    }
+
     private async void OpenSubtitleFile_Click(object sender, RoutedEventArgs e)
     {
         if (!HasPlaybackSource)
@@ -801,17 +808,7 @@ public sealed partial class HomePage : Page
 
         try
         {
-            var attached = false;
-            if (IsLibVlcEngineActive && _mediaPlayer is not null)
-            {
-                var subtitleUri = new Uri(file.Path).AbsoluteUri;
-                attached = _mediaPlayer.AddSlave(MediaSlaveType.Subtitle, subtitleUri, true);
-            }
-            else if (IsWindowsEngineActive)
-            {
-                attached = await AttachWindowsSubtitleFileAsync(file);
-            }
-            else
+            if (!IsLibVlcEngineActive && !IsWindowsEngineActive)
             {
                 await ShowActionDialogAsync(
                     "Subtitles unavailable",
@@ -819,26 +816,249 @@ public sealed partial class HomePage : Page
                 return;
             }
 
+            var attached = await AttachSubtitleFileAsync(file);
             if (!attached)
             {
                 await ShowActionDialogAsync("Subtitle could not be loaded", "PLAY could not attach this subtitle file to the current media.");
-                return;
-            }
-
-            if (!_subtitleFiles.Any(existing => string.Equals(existing.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
-            {
-                _subtitleFiles.Add(file);
-            }
-
-            if (IsLibVlcEngineActive)
-            {
-                await SelectAttachedSubtitleAsync();
             }
         }
         catch (Exception exception)
         {
             await ShowActionDialogAsync("Subtitle could not be loaded", exception.Message);
         }
+    }
+
+    private async Task<bool> AttachSubtitleFileAsync(StorageFile file)
+    {
+        var attached = false;
+        if (IsLibVlcEngineActive && _mediaPlayer is not null)
+        {
+            var subtitleUri = new Uri(file.Path).AbsoluteUri;
+            attached = _mediaPlayer.AddSlave(MediaSlaveType.Subtitle, subtitleUri, true);
+            if (attached)
+            {
+                await SelectAttachedSubtitleAsync();
+            }
+        }
+        else if (IsWindowsEngineActive)
+        {
+            attached = await AttachWindowsSubtitleFileAsync(file);
+        }
+
+        if (attached
+            && !_subtitleFiles.Any(existing => string.Equals(existing.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
+        {
+            _subtitleFiles.Add(file);
+        }
+
+        return attached;
+    }
+
+    /// <summary>
+    /// Searches OpenSubtitles for the media that is playing and attaches the
+    /// subtitle the viewer picks. Reachable from the subtitle menu and the
+    /// Subtitles settings page.
+    /// </summary>
+    public async Task OpenSubtitleDownloadAsync()
+    {
+        if (!HasPlaybackSource)
+        {
+            await ShowActionDialogAsync(
+                "Nothing is playing",
+                "Start a video first, then PLAY can search for a matching subtitle.");
+            return;
+        }
+
+        var defaultQuery = OnlineSubtitleService.BuildQuery(_currentFile?.Name ?? NowPlayingTitle.Text);
+        if (string.IsNullOrWhiteSpace(defaultQuery))
+        {
+            defaultQuery = NowPlayingTitle.Text;
+        }
+
+        var currentLanguage = SettingsService.Get(SettingsService.SubtitlesPreferredLanguage, "System language");
+        var languageNames = OnlineSubtitleService.LanguageNames;
+        var selectedLanguage = languageNames.FirstOrDefault(
+            name => name.Equals(currentLanguage, StringComparison.OrdinalIgnoreCase));
+
+        var queryBox = new TextBox
+        {
+            Header = "Search",
+            Text = defaultQuery,
+            PlaceholderText = "Movie or episode title"
+        };
+        var languageBox = new ComboBox
+        {
+            Header = "Language",
+            ItemsSource = languageNames,
+            SelectedItem = selectedLanguage,
+            PlaceholderText = "System language",
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        var searchButton = new Button
+        {
+            Content = "Search again",
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var statusText = new TextBlock
+        {
+            Text = "Searching OpenSubtitles…",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.75
+        };
+        var ring = new ProgressRing { IsActive = true, Width = 20, Height = 20 };
+        var statusRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { ring, statusText }
+        };
+        var resultsList = new ListView
+        {
+            Height = 300,
+            SelectionMode = ListViewSelectionMode.Single,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
+
+        var optionsRow = new StackPanel { Spacing = 8 };
+        optionsRow.Children.Add(queryBox);
+        optionsRow.Children.Add(searchButton);
+
+        var layout = new StackPanel { Spacing = 12, MinWidth = 460 };
+        layout.Children.Add(optionsRow);
+        layout.Children.Add(languageBox);
+        layout.Children.Add(statusRow);
+        layout.Children.Add(resultsList);
+
+        var dialog = new ContentDialog
+        {
+            Title = "Download subtitles",
+            Content = layout,
+            PrimaryButtonText = "Download",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = false,
+            XamlRoot = DialogXamlRoot
+        };
+
+        var isSearching = false;
+
+        async Task RunSearchAsync()
+        {
+            if (isSearching)
+            {
+                return;
+            }
+
+            var query = queryBox.Text.Trim();
+            if (query.Length == 0)
+            {
+                statusText.Text = "Type a title to search for.";
+                return;
+            }
+
+            isSearching = true;
+            searchButton.IsEnabled = false;
+            dialog.IsPrimaryButtonEnabled = false;
+            resultsList.Items.Clear();
+            ring.IsActive = true;
+            ring.Visibility = Visibility.Visible;
+            statusText.Text = $"Searching for \u201c{query}\u201d…";
+
+            try
+            {
+                var language = languageBox.SelectedItem as string ?? "System language";
+                var results = await OnlineSubtitleService.SearchAsync(query, language);
+                if (results.Count == 0)
+                {
+                    statusText.Text = "No subtitles matched. Try a shorter title or another language.";
+                    return;
+                }
+
+                foreach (var result in results)
+                {
+                    var title = new TextBlock { Text = result.Name, TextTrimming = TextTrimming.CharacterEllipsis };
+                    var detail = new TextBlock
+                    {
+                        Text = $"{OnlineSubtitleService.LanguageDisplayName(result.LanguageId)} · {result.Format.ToUpperInvariant()} · {result.Downloads:N0} downloads",
+                        Opacity = 0.7,
+                        FontSize = 12
+                    };
+                    resultsList.Items.Add(new ListViewItem
+                    {
+                        Tag = result,
+                        Content = new StackPanel { Spacing = 2, Children = { title, detail } }
+                    });
+                }
+
+                statusText.Text = $"{results.Count} subtitle{(results.Count == 1 ? string.Empty : "s")} found.";
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Log("Warning", $"Subtitle search failed: {exception.Message}");
+                statusText.Text = "The subtitle service could not be reached. Check your connection and try again.";
+            }
+            finally
+            {
+                isSearching = false;
+                ring.IsActive = false;
+                ring.Visibility = Visibility.Collapsed;
+                searchButton.IsEnabled = true;
+            }
+        }
+
+        searchButton.Click += async (_, _) => await RunSearchAsync();
+        queryBox.KeyDown += async (_, args) =>
+        {
+            if (args.Key == Windows.System.VirtualKey.Enter)
+            {
+                args.Handled = true;
+                await RunSearchAsync();
+            }
+        };
+        resultsList.SelectionChanged += (_, _) =>
+        {
+            dialog.IsPrimaryButtonEnabled = resultsList.SelectedItem is ListViewItem { Tag: OnlineSubtitle };
+        };
+        dialog.Opened += async (_, _) => await RunSearchAsync();
+        dialog.PrimaryButtonClick += async (_, args) =>
+        {
+            if (resultsList.SelectedItem is not ListViewItem { Tag: OnlineSubtitle selected })
+            {
+                return;
+            }
+
+            var deferral = args.GetDeferral();
+            try
+            {
+                dialog.IsPrimaryButtonEnabled = false;
+                searchButton.IsEnabled = false;
+                statusText.Text = $"Downloading {selected.Name}…";
+                ring.IsActive = true;
+                ring.Visibility = Visibility.Visible;
+
+                var file = await OnlineSubtitleService.DownloadAsync(selected);
+                var attached = await AttachSubtitleFileAsync(file);
+                if (!attached)
+                {
+                    dialog.Hide();
+                    await ShowActionDialogAsync(
+                        "Subtitle could not be loaded",
+                        "PLAY downloaded the subtitle but could not attach it to the current media.");
+                }
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Log("Warning", $"Subtitle download failed: {exception.Message}");
+                dialog.Hide();
+                await ShowActionDialogAsync("Subtitle download failed", exception.Message);
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        };
+
+        await dialog.ShowAsync();
     }
 
     private async Task<bool> AttachWindowsSubtitleFileAsync(StorageFile file)

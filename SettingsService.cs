@@ -144,6 +144,7 @@ public static class SettingsService
 
     public const string SubtitlesRenderer = "Subtitles.Renderer";
     public const string SubtitlesLoadAutomatically = "Subtitles.LoadAutomatically";
+    public const string SubtitlesPreferredLanguage = "Subtitles.PreferredLanguage";
     public const string SubtitlesFileNameMatching = "Subtitles.FileNameMatching";
     public const string SubtitlesEnabled = "Subtitles.Enabled";
     public const string SubtitlesFont = "Subtitles.Font";
