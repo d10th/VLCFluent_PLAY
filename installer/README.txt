@@ -46,7 +46,7 @@ Install-PLAY.cmd -KeepDownload
 
 By default the installer uses the latest published release. To pin a version:
 
-    Install-PLAY.cmd -Tag v1.0.0.1-test
+    Install-PLAY.cmd -Tag v0.1.0.0-test
 
 
 Updating
