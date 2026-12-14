@@ -87,6 +87,7 @@ public sealed partial class HomePage : Page
     private DispatcherQueueTimer? _sleepTimer;
     private string _activeSection = "Home";
     private string _activeCategory = "Folders";
+    private string _searchQuery = string.Empty; // set from the title-bar search box
     private MediaLibraryData _libraryData = new();
     private StorageFile? _smartResumeFile;
     private StorageFile? _libraryPreviewFile;
@@ -3895,6 +3896,7 @@ public sealed partial class HomePage : Page
             && LibraryView.Visibility == Visibility.Visible
             && !_isFullScreen;
         LibraryNowPlayingBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        PlaceTopOpenButton();
         // Keep transport material in sync when returning from immersive/fullscreen.
         UpdateTransportVisualMode();
         if (!show)
@@ -3918,7 +3920,7 @@ public sealed partial class HomePage : Page
             HidePlaybackViewInLibraryPreview();
             LibraryResumePreview.Visibility = Visibility.Visible;
             SetLibraryPreviewFallback(_smartResumeFile);
-            LibraryPreviewEyebrow.Text = "CONTINUE WATCHING";
+            LibraryPreviewEyebrow.Text = "Smart Resume";
             LibraryNowPlayingTitle.Text = string.IsNullOrWhiteSpace(resume.Title) ? _smartResumeFile.Name : resume.Title;
             var metadata = string.Join(" · ", new[] { resume.Artist, resume.Album }
                 .Where(value => !string.IsNullOrWhiteSpace(value)));
@@ -3931,7 +3933,7 @@ public sealed partial class HomePage : Page
             return;
         }
 
-        LibraryPreviewEyebrow.Text = "NOW PLAYING";
+        LibraryPreviewEyebrow.Text = "Now Playing";
         LibraryNowPlayingTitle.Text = NowPlayingTitle.Text;
         LibraryNowPlayingSubtitle.Text = _isAudioPlayback
             ? GetLibraryMediaSubtitle(_currentFile, NowPlayingDetails.Text)
@@ -5068,8 +5070,11 @@ public sealed partial class HomePage : Page
         _mediaSession?.SetPlaybackStatus(HasPlaybackSource, isPlaying);
     }
 
-    private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    /// <summary>The search text lives in the title-bar search box (see
+    /// MainWindow); the library page just applies it.</summary>
+    public void ApplySearchQuery(string? query)
     {
+        _searchQuery = query?.Trim() ?? string.Empty;
         RefreshMediaView();
     }
 
@@ -5349,9 +5354,51 @@ public sealed partial class HomePage : Page
         RefreshMediaView();
     }
 
+    /// <summary>
+    /// The Open button docks beside the topmost section heading, as drawn:
+    /// Smart Resume/Now Playing first, then Recents, then Library — or the
+    /// drilled-in header (folder/collection) when inside one.
+    /// </summary>
+    private void PlaceTopOpenButton()
+    {
+        Border host;
+        if (_selectedFolderPath is not null || _selectedMetadataGroupType is not null)
+        {
+            host = HeaderOpenHost;
+        }
+        else if (LibraryNowPlayingBar.Visibility == Visibility.Visible)
+        {
+            host = NowPlayingOpenHost;
+        }
+        else if (RecentsSection.Visibility == Visibility.Visible)
+        {
+            host = RecentsOpenHost;
+        }
+        else
+        {
+            host = LibraryOpenHost;
+        }
+
+        if (TopOpenButton.Parent == host)
+        {
+            return;
+        }
+
+        if (TopOpenButton.Parent is Panel panel)
+        {
+            panel.Children.Remove(TopOpenButton);
+        }
+        else if (TopOpenButton.Parent is Border border)
+        {
+            border.Child = null;
+        }
+
+        host.Child = TopOpenButton;
+    }
+
     private void RefreshMediaView()
     {
-        var query = SearchBox.Text.Trim();
+        var query = _searchQuery;
         var audioItems = _libraryItems.Where(IsAudioItem).ToList();
         // Videos/Music keep separate folder grids; Home shows folders and
         // files mixed in the one library grid (Home has no category tabs).
@@ -5471,6 +5518,14 @@ public sealed partial class HomePage : Page
             : new List<MediaItem>();
         RecentsGrid.ItemsSource = recents;
         RecentsSection.Visibility = recents.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // The page title only appears when drilled into a folder or a
+        // metadata collection; at the roots the section headings lead, and
+        // the Open button docks beside the topmost one.
+        var drilledIn = _selectedFolderPath is not null || _selectedMetadataGroupType is not null;
+        HeaderBar.Visibility = drilledIn ? Visibility.Visible : Visibility.Collapsed;
+        LibraryHeading.Text = _activeSection == "Home" ? "Library" : _activeSection;
+        PlaceTopOpenButton();
 
         if (folderView)
         {

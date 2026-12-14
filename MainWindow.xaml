@@ -15,12 +15,14 @@
     <Grid x:Name="WindowRoot" IsTabStop="True" AllowDrop="True"
           DragOver="WindowRoot_DragOver" Drop="WindowRoot_Drop">
         <Grid.RowDefinitions>
-            <RowDefinition Height="48" />
+            <RowDefinition Height="64" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <TitleBar
             x:Name="AppTitleBar"
+            Canvas.ZIndex="10"
             Title="PLAY"
+            Background="Transparent"
             BackRequested="TitleBar_BackRequested"
             IsBackButtonVisible="{x:Bind NavFrame.CanGoBack, Mode=OneWay}"
             IsPaneToggleButtonVisible="True"
@@ -28,6 +30,19 @@
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="Assets/AppIcon.png" />
             </TitleBar.IconSource>
+            <TitleBar.Content>
+                <AutoSuggestBox
+                    x:Name="TitleBarSearchBox"
+                    Width="400"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    CornerRadius="20"
+                    PlaceholderText="Search"
+                    QueryIcon="Find"
+                    TextChanged="TitleBarSearchBox_TextChanged"
+                    Visibility="Collapsed"
+                    AutomationProperties.Name="Search media" />
+            </TitleBar.Content>
             <TitleBar.RightHeader>
                 <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center"
                             Margin="0,0,12,0">
@@ -60,13 +75,19 @@
 
         <NavigationView
             x:Name="NavView"
-            Grid.Row="1"
+            Grid.Row="0" Grid.RowSpan="2"
+            Background="Transparent"
             PaneDisplayMode="LeftMinimal"
             IsPaneOpen="False"
             IsBackButtonVisible="Collapsed"
             IsPaneToggleButtonVisible="False"
             IsSettingsVisible="False"
             SelectionChanged="NavView_SelectionChanged">
+            <!-- The pane spans the full window height (one canvas with the
+                 title bar), so reserve the title-bar height above its items. -->
+            <NavigationView.PaneHeader>
+                <Border Height="64" />
+            </NavigationView.PaneHeader>
             <NavigationView.MenuItems>
                 <NavigationViewItem Content="Home" IsSelected="True" Tag="home">
                     <NavigationViewItem.Icon>
@@ -160,7 +181,7 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
-            <Frame x:Name="NavFrame" />
+            <Frame x:Name="NavFrame" Margin="0,64,0,0" Background="Transparent" />
         </NavigationView>
     </Grid>
 </Window>

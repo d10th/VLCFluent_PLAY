@@ -58,6 +58,9 @@ public sealed partial class MainWindow : Window
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
+        // One canvas: the title bar must not paint its own surface over the
+        // window material, or a visible band appears above the content.
+        AppWindow.TitleBar.BackgroundColor = Microsoft.UI.Colors.Transparent;
         StartStatusIndicators();
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon("Assets/AppIcon.ico");
@@ -224,6 +227,27 @@ public sealed partial class MainWindow : Window
         var displayTitle = !showFileName || string.IsNullOrWhiteSpace(title) ? "PLAY" : title;
         Title = displayTitle;
         AppTitleBar.Title = displayTitle;
+        UpdateTitleBarSearchVisibility();
+    }
+
+    private void TitleBarSearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (NavFrame.Content is HomePage homePage)
+        {
+            homePage.ApplySearchQuery(sender.Text);
+        }
+    }
+
+    /// <summary>
+    /// The title-bar search bar belongs to the library screens (Home,
+    /// Videos, Music), and only while nothing is playing — the player and
+    /// other pages keep their own chrome.
+    /// </summary>
+    private void UpdateTitleBarSearchVisibility()
+    {
+        var show = NavFrame.Content is HomePage
+            && string.IsNullOrWhiteSpace(_lastPlaybackTitle);
+        TitleBarSearchBox.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static NavigationViewItem? FindNavigationItem(NavigationViewItem parent, string tag)
@@ -976,6 +1000,8 @@ public sealed partial class MainWindow : Window
         {
             _homePage = page;
         }
+
+        UpdateTitleBarSearchVisibility();
     }
 
     /// <summary>
@@ -1283,7 +1309,8 @@ public sealed partial class MainWindow : Window
     {
         var hideChrome = _isPlaybackFullScreen || _isImmersivePlayback;
         AppTitleBar.Visibility = hideChrome ? Visibility.Collapsed : Visibility.Visible;
-        WindowRoot.RowDefinitions[0].Height = hideChrome ? new GridLength(0) : new GridLength(48);
+        WindowRoot.RowDefinitions[0].Height = hideChrome ? new GridLength(0) : new GridLength(64);
+        NavFrame.Margin = hideChrome ? new Thickness(0) : new Thickness(0, 64, 0, 0);
         NavView.IsPaneVisible = !hideChrome && IsOnboardingComplete();
 
         if (hideChrome)
