@@ -5392,12 +5392,30 @@ public sealed partial class HomePage : Page
         MediaGrid.Visibility = folderView ? Visibility.Collapsed : Visibility.Visible;
         FolderGrid.Visibility = folderView ? Visibility.Visible : Visibility.Collapsed;
         var hasItems = folderView ? _folderItems.Count > 0 : filteredItems.Length > 0;
-        TopOpenButton.Visibility = hasItems && !folderView ? Visibility.Visible : Visibility.Collapsed;
+        // "Open" stays in the header on every view, like the Xbox top bar.
+        TopOpenButton.Visibility = Visibility.Visible;
         AddFolderButton.Visibility = _selectedFolderPath is null
             && (_activeCategory is "Folders" or "Video folders" or "Music folders")
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         EmptyStatePanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
+        EmptyStateHint.Visibility = _libraryItems.Count == 0 && _libraryData.Folders.Count == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        MediaSourcesPanel.Visibility = _libraryItems.Count == 0 && _libraryData.Folders.Count == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        // Recents row: the most recently played items, hidden until something has been played.
+        var recents = SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
+            ? _libraryItems
+                .Where(item => item.LastPlayed is not null)
+                .OrderByDescending(item => item.LastPlayed)
+                .Take(6)
+                .ToList()
+            : new List<MediaItem>();
+        RecentsGrid.ItemsSource = recents;
+        RecentsSection.Visibility = recents.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         if (folderView)
         {
@@ -5547,6 +5565,9 @@ public sealed partial class HomePage : Page
         }
     }
 
+    private void RecentsShowMoreButton_Click(object sender, RoutedEventArgs e)
+        => SetLibraryCategory(_activeSection, "Recently watched");
+
     private void FolderGrid_ItemClick(object sender, ItemClickEventArgs args)
     {
         if (args.ClickedItem is not LibraryFolderItem folder)
@@ -5634,6 +5655,45 @@ public sealed partial class HomePage : Page
     private static bool IsMatroskaFile(StorageFile file) =>
         string.Equals(file.FileType, ".mkv", StringComparison.OrdinalIgnoreCase);
 
+    private static List<string> ReadOnboardingFolderTokens()
+    {
+        var values = ApplicationData.Current.LocalSettings.Values;
+        var tokens = new List<string>();
+        if (values["Library.FolderTokens"] is string json && !string.IsNullOrWhiteSpace(json))
+        {
+            try
+            {
+                using var document = System.Text.Json.JsonDocument.Parse(json);
+                if (document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (var entry in document.RootElement.EnumerateArray())
+                    {
+                        if (entry.ValueKind == System.Text.Json.JsonValueKind.Object
+                            && entry.TryGetProperty("Token", out var tokenElement)
+                            && tokenElement.GetString() is string token
+                            && !string.IsNullOrWhiteSpace(token))
+                        {
+                            tokens.Add(token);
+                        }
+                    }
+                }
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // Ignore a malformed list and fall back to the legacy single token.
+            }
+        }
+
+        if (tokens.Count == 0
+            && values["Library.FolderToken"] is string legacyToken
+            && !string.IsNullOrWhiteSpace(legacyToken))
+        {
+            tokens.Add(legacyToken);
+        }
+
+        return tokens;
+    }
+
     private async Task RestoreLibraryAsync()
     {
         if (_libraryRestored)
@@ -5657,14 +5717,17 @@ public sealed partial class HomePage : Page
             await MediaLibraryStore.SaveAsync(_libraryData);
         }
 
-        if (ApplicationData.Current.LocalSettings.Values["Library.FolderToken"] is string folderToken
-            && !string.IsNullOrWhiteSpace(folderToken))
+        var knownFolderPaths = _libraryData.Folders
+            .Select(folder => folder.Path)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var folderToken in ReadOnboardingFolderTokens())
         {
             try
             {
                 var folder = await StorageApplicationPermissions.FutureAccessList.GetFolderAsync(folderToken);
+                var isNewFolder = !knownFolderPaths.Contains(folder.Path);
                 await TrackOpenedFolderAsync(folder);
-                if (_libraryData.Media.Count == 0)
+                if (isNewFolder)
                 {
                     var files = await GetMediaFilesRecursivelyAsync(folder);
                     await AddFilesAsync(files, playFirst: false);

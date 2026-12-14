@@ -21,7 +21,6 @@
         <TitleBar
             x:Name="AppTitleBar"
             Title="PLAY"
-            Subtitle="Media, without boundaries."
             BackRequested="TitleBar_BackRequested"
             IsBackButtonVisible="{x:Bind NavFrame.CanGoBack, Mode=OneWay}"
             IsPaneToggleButtonVisible="True"
@@ -29,11 +28,41 @@
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="Assets/AppIcon.png" />
             </TitleBar.IconSource>
+            <TitleBar.RightHeader>
+                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center"
+                            Margin="0,0,12,0">
+                    <StackPanel x:Name="BatteryStatusPanel" Orientation="Horizontal" Spacing="6"
+                                VerticalAlignment="Center" Visibility="Collapsed">
+                        <Grid Width="24" Height="12">
+                            <Border CornerRadius="3" BorderThickness="1.5"
+                                    BorderBrush="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Border x:Name="BatteryStatusFill" Width="16" Height="7" Margin="2.5,0,0,0"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    CornerRadius="1.5"
+                                    Background="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Rectangle Width="2" Height="5" HorizontalAlignment="Right"
+                                       Margin="0,0,-3,0" RadiusX="1" RadiusY="1"
+                                       Fill="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                        <TextBlock x:Name="BatteryStatusText" FontSize="13"
+                                   VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <FontIcon x:Name="NetworkStatusIcon" Glyph="&#xE701;" FontSize="15"
+                              Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                              AutomationProperties.Name="Network status" />
+                    <TextBlock x:Name="TitleBarClock" FontSize="13" VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               AutomationProperties.Name="Current time" />
+                </StackPanel>
+            </TitleBar.RightHeader>
         </TitleBar>
 
         <NavigationView
             x:Name="NavView"
             Grid.Row="1"
+            PaneDisplayMode="LeftMinimal"
+            IsPaneOpen="False"
             IsBackButtonVisible="Collapsed"
             IsPaneToggleButtonVisible="False"
             IsSettingsVisible="False"

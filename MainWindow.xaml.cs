@@ -13,6 +13,8 @@ using Windows.Globalization;
 using Windows.System;
 using Windows.Storage;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Devices.Power;
+using Windows.Networking.Connectivity;
 using Windows.UI.ViewManagement;
 
 // To learn more about WinUI, the WinUI project structure,
@@ -39,6 +41,11 @@ public sealed partial class MainWindow : Window
     private Windows.UI.Color _accentTransitionTarget;
     private long _accentTransitionStarted;
     private string _activeAccentSetting = App.DefaultAccent;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _statusTimer;
+    private int _statusTick;
+    private int _lastBatteryPercent = -1;
+    private bool _lastBatteryCharging;
+    private string _lastNetworkGlyph = string.Empty;
 
     public MainWindow()
     {
@@ -51,6 +58,7 @@ public sealed partial class MainWindow : Window
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
+        StartStatusIndicators();
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon("Assets/AppIcon.ico");
         AppWindow.Changed += AppWindow_Changed;
@@ -74,6 +82,7 @@ public sealed partial class MainWindow : Window
         else
         {
             NavView.IsPaneVisible = false;
+            AppTitleBar.IsPaneToggleButtonVisible = false;
             NavFrame.Navigate(typeof(OnboardingPage));
         }
 
@@ -236,6 +245,14 @@ public sealed partial class MainWindow : Window
 
     private async void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
+        // The pane is a hamburger drawer; choosing a destination closes it.
+        sender.IsPaneOpen = false;
+        // The NavigationView selects its first item while it is being created,
+        // which must not navigate away from first-run setup.
+        if (NavFrame.Content is OnboardingPage || !IsOnboardingComplete())
+        {
+            return;
+        }
         if (args.IsSettingsSelected)
         {
             NavFrame.Navigate(typeof(SettingsPage));
@@ -553,15 +570,19 @@ public sealed partial class MainWindow : Window
         ApplyWindowPreferences();
         RestoreWindowPlacement();
         NavView.IsPaneVisible = true;
-        NavView.IsPaneOpen = true;
+        NavView.IsPaneOpen = false;
+        AppTitleBar.IsPaneToggleButtonVisible = true;
         NavFrame.Navigate(typeof(HomePage));
+        NavFrame.BackStack.Clear();
     }
 
     public void RestartOnboarding()
     {
         ApplicationData.Current.LocalSettings.Values["OnboardingCompleted"] = false;
         NavView.IsPaneVisible = false;
+        AppTitleBar.IsPaneToggleButtonVisible = false;
         NavFrame.Navigate(typeof(OnboardingPage));
+        NavFrame.BackStack.Clear();
     }
 
     private void ApplyAppearance(string theme, string accent)
@@ -626,6 +647,108 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void StartStatusIndicators()
+    {
+        UpdateTitleBarClock();
+        UpdateNetworkStatus();
+        UpdateBatteryStatus();
+        _statusTimer = DispatcherQueue.CreateTimer();
+        _statusTimer.Interval = TimeSpan.FromSeconds(1);
+        _statusTimer.Tick += (_, _) =>
+        {
+            UpdateTitleBarClock();
+            // Connectivity and battery change slowly, so poll them less often.
+            if (++_statusTick % 15 == 0)
+            {
+                UpdateNetworkStatus();
+                UpdateBatteryStatus();
+            }
+        };
+        _statusTimer.Start();
+    }
+
+    private void UpdateTitleBarClock()
+    {
+        if (TitleBarClock is not null)
+        {
+            TitleBarClock.Text = DateTime.Now.ToString("HH:mm", CultureInfo.CurrentCulture);
+        }
+    }
+
+    private void UpdateNetworkStatus()
+    {
+        if (NetworkStatusIcon is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var profile = NetworkInformation.GetInternetConnectionProfile();
+            var level = profile?.GetNetworkConnectivityLevel() ?? NetworkConnectivityLevel.None;
+            var glyph = level == NetworkConnectivityLevel.None
+                ? "\uE7BA"
+                : profile!.IsWlanConnectionProfile ? "\uE701" : "\uE839";
+            if (glyph == _lastNetworkGlyph)
+            {
+                return;
+            }
+
+            _lastNetworkGlyph = glyph;
+            NetworkStatusIcon.Glyph = glyph;
+            NetworkStatusIcon.Opacity = level == NetworkConnectivityLevel.None ? 0.45 : 1;
+            ToolTipService.SetToolTip(NetworkStatusIcon, level == NetworkConnectivityLevel.None
+                ? "No internet connection"
+                : profile!.ProfileName);
+        }
+        catch
+        {
+            // Connectivity can fail transiently; keep the last known state.
+        }
+    }
+
+    private void UpdateBatteryStatus()
+    {
+        if (BatteryStatusPanel is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var report = Battery.AggregateBattery.GetReport();
+            var full = report.FullChargeCapacityInMilliwattHours ?? 0;
+            var remaining = report.RemainingCapacityInMilliwattHours ?? 0;
+            if (full <= 0)
+            {
+                // Desktops and virtual machines report no battery.
+                BatteryStatusPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var percent = Math.Clamp((int)Math.Round(remaining * 100.0 / full), 0, 100);
+            var charging = report.Status == Windows.System.Power.BatteryStatus.Charging;
+            if (percent == _lastBatteryPercent && charging == _lastBatteryCharging)
+            {
+                return;
+            }
+
+            _lastBatteryPercent = percent;
+            _lastBatteryCharging = charging;
+            BatteryStatusPanel.Visibility = Visibility.Visible;
+            BatteryStatusText.Text = $"{percent}%";
+            // The outline is 24 wide with 1px walls and a 2px inset.
+            BatteryStatusFill.Width = Math.Max(2, 18.0 * percent / 100.0);
+            BatteryStatusFill.Opacity = charging ? 1 : 0.85;
+            ToolTipService.SetToolTip(BatteryStatusPanel,
+                charging ? $"Battery {percent}% (charging)" : $"Battery {percent}%");
+        }
+        catch
+        {
+            BatteryStatusPanel.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
         if (!_shutdownStateSaveStarted && NavFrame.Content is HomePage homePage && homePage.IsPlayingFile)
@@ -638,6 +761,7 @@ public sealed partial class MainWindow : Window
 
         _uiSettings.ColorValuesChanged -= UiSettings_ColorValuesChanged;
         _accentTransitionTimer?.Stop();
+        _statusTimer?.Stop();
         (NavFrame.Content as HomePage ?? _homePage)?.ShutdownMediaSession();
         PersistWindowPlacement();
     }
@@ -846,6 +970,8 @@ public sealed partial class MainWindow : Window
 
     private void NavFrame_Navigated(object sender, NavigationEventArgs e)
     {
+        // Never leave the drawer hanging over the page after navigating.
+        NavView.IsPaneOpen = false;
         if (e.Content is HomePage page)
         {
             _homePage = page;

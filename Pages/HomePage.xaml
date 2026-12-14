@@ -18,17 +18,18 @@
             <RowDefinition x:Name="TransportRow" Height="0" />
         </Grid.RowDefinitions>
 
-        <Grid x:Name="HeaderBar" Grid.Row="0" Padding="24,12,24,8" ColumnSpacing="16">
+        <Grid x:Name="HeaderBar" Grid.Row="0" Padding="32,20,32,12" ColumnSpacing="16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="20" VerticalAlignment="Center">
                 <Button x:Name="MetadataGroupBackButton" Content="&#xE72B;" FontFamily="Segoe Fluent Icons"
                         Width="32" Height="32" Padding="0" Visibility="Collapsed"
                         Click="MetadataGroupBackButton_Click" AutomationProperties.Name="Back to collection" />
-                <TextBlock x:Name="PageTitle" Text="Home" FontSize="26" FontWeight="Bold"
+                <TextBlock x:Name="PageTitle" Text="Home" FontSize="30" FontWeight="Bold"
                            VerticalAlignment="Center" />
                 <StackPanel x:Name="LibrarySectionTabs" Orientation="Horizontal" Spacing="24"
                             Margin="4,0,0,0" VerticalAlignment="Center">
@@ -95,17 +96,20 @@
                 </StackPanel>
             </StackPanel>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                <AutoSuggestBox
-                    x:Name="SearchBox"
-                    Width="240"
-                    PlaceholderText="Search"
-                    QueryIcon="Find"
-                    TextChanged="SearchBox_TextChanged"
-                    AutomationProperties.Name="Search media" />
+            <AutoSuggestBox
+                x:Name="SearchBox"
+                Grid.Column="1"
+                Width="380"
+                VerticalAlignment="Center"
+                CornerRadius="20"
+                PlaceholderText="Search"
+                QueryIcon="Find"
+                TextChanged="SearchBox_TextChanged"
+                AutomationProperties.Name="Search media" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <Button x:Name="AddFolderButton" Content="Add folder" Click="OpenFolder_Click"
                         AutomationProperties.Name="Add media folder" Visibility="Collapsed" />
-                <DropDownButton x:Name="TopOpenButton" Content="Open" AutomationProperties.Name="Open media" Visibility="Collapsed">
+                <DropDownButton x:Name="TopOpenButton" Content="Open" AutomationProperties.Name="Open media" Visibility="Visible">
                     <DropDownButton.Flyout>
                         <MenuFlyout MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
                             <MenuFlyoutItem Text="Open File(s)" Style="{StaticResource PlayMenuFlyoutItemStyle}" KeyboardAcceleratorTextOverride="Ctrl + O" Click="OpenFile_Click">
@@ -129,21 +133,27 @@
             </StackPanel>
         </Grid>
 
-        <Grid x:Name="LibraryView" Grid.Row="1" Padding="24,8,24,12" RowSpacing="12">
+        <Grid x:Name="LibraryView" Grid.Row="1" Padding="32,4,32,16" RowSpacing="18" ColumnSpacing="28">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Border x:Name="LibraryNowPlayingBar" Padding="12" Margin="0,0,0,4"
+            <Border x:Name="LibraryNowPlayingBar" Padding="16" Margin="0,0,0,2"
                     Style="{StaticResource PlayContainerStyle}" Visibility="Collapsed">
-                <Grid ColumnSpacing="16">
+                <Grid ColumnSpacing="24">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="192" />
+                        <ColumnDefinition Width="288" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="LibraryPreviewHost" Width="192" Height="108" CornerRadius="8"
+                    <Border x:Name="LibraryPreviewHost" Width="288" Height="162" CornerRadius="12"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                         <Grid>
@@ -165,7 +175,7 @@
                         <TextBlock x:Name="LibraryPreviewEyebrow" Text="NOW PLAYING"
                                    Style="{StaticResource PlayerEyebrowStyle}" />
                         <TextBlock x:Name="LibraryNowPlayingTitle" Grid.Row="1" Text="Now playing"
-                                   FontWeight="SemiBold" FontSize="20" MaxLines="1"
+                                   FontWeight="SemiBold" FontSize="26" MaxLines="1"
                                    TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="LibraryNowPlayingSubtitle" Grid.Row="2" Text=""
                                    Style="{StaticResource PlayerSecondaryTextStyle}"
@@ -209,7 +219,54 @@
                 </Grid>
             </Border>
 
-            <Grid x:Name="LibraryContentGrid" Grid.Row="1" ColumnSpacing="16">
+            <StackPanel x:Name="RecentsSection" Grid.Row="1" Spacing="8" Visibility="Collapsed">
+                <Grid>
+                    <TextBlock Text="Recents" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Button x:Name="RecentsShowMoreButton" Content="Show more" HorizontalAlignment="Right"
+                            Padding="10,4" Background="Transparent" BorderThickness="0"
+                            Click="RecentsShowMoreButton_Click"
+                            AutomationProperties.Name="Show all recently played" />
+                </Grid>
+                <GridView x:Name="RecentsGrid"
+                          AutomationProperties.Name="Recently played"
+                          SelectionMode="None"
+                          ItemContainerStyle="{StaticResource PlayGridViewItemStyle}"
+                          HorizontalAlignment="Stretch"
+                          Height="232"
+                          IsItemClickEnabled="True"
+                          ItemClick="MediaGrid_ItemClick"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                          ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                    <GridView.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="1"
+                                           ItemWidth="300" ItemHeight="230" />
+                        </ItemsPanelTemplate>
+                    </GridView.ItemsPanel>
+                    <GridView.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Width="284" Spacing="8" Background="Transparent">
+                                <Border Height="160" CornerRadius="12"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                    <Grid>
+                                        <FontIcon Glyph="&#xE8A5;" FontSize="40" Foreground="{Binding Foreground}" />
+                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsHitTestVisible="False" />
+                                    </Grid>
+                                </Border>
+                                <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" MaxLines="1"
+                                           TextTrimming="CharacterEllipsis" Foreground="{Binding TitleBrush}" />
+                                <TextBlock Text="{Binding MetaText}" FontSize="12"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </GridView.ItemTemplate>
+                </GridView>
+            </StackPanel>
+
+            <TextBlock x:Name="LibraryHeading" Grid.Row="2" Text="Library" FontSize="24" FontWeight="SemiBold" />
+
+            <Grid x:Name="LibraryContentGrid" Grid.Row="3" ColumnSpacing="16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition x:Name="DetailsColumn" Width="0" />
@@ -228,18 +285,17 @@
                 AllowDrop="False">
                 <GridView.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="268" ItemHeight="232" />
+                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
                     </ItemsPanelTemplate>
                 </GridView.ItemsPanel>
 
                 <GridView.ItemTemplate>
                     <DataTemplate>
-                        <Border
-                            Width="252"
-                            Height="216"
-                            Padding="8"
-                            Style="{StaticResource PlayContainerStyle}">
-                            <Border.ContextFlyout>
+                        <StackPanel
+                            Width="284"
+                            Spacing="8"
+                            Background="Transparent">
+                            <StackPanel.ContextFlyout>
                                 <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
                                     <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE768;" FontSize="24" /></MenuFlyoutItem.Icon>
@@ -280,49 +336,38 @@
                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE946;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                 </MenuFlyout>
-                            </Border.ContextFlyout>
-                            <Grid RowSpacing="6">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Border
-                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                    BorderBrush="{Binding Accent}"
-                                    BorderThickness="2"
-                                    CornerRadius="6"
-                                    VerticalAlignment="Stretch">
-                                    <Grid>
-                                        <FontIcon
-                                            Glyph="&#xE8A5;"
-                                            FontSize="36"
-                                            Foreground="{Binding Foreground}" />
-                                        <Image
-                                            Source="{Binding Thumbnail}"
-                                            Stretch="UniformToFill"
-                                            HorizontalAlignment="Stretch"
-                                            VerticalAlignment="Stretch"
-                                            IsHitTestVisible="False" />
-                                    </Grid>
-                                </Border>
-                                <TextBlock
-                                    Grid.Row="1"
-                                    Text="{Binding Title}"
-                                    FontSize="13"
-                                    FontWeight="SemiBold"
-                                    MaxLines="2"
-                                    TextWrapping="Wrap"
-                                    TextTrimming="CharacterEllipsis"
-                                    Foreground="{Binding TitleBrush}" />
-                                <TextBlock
-                                    Grid.Row="2"
-                                    Text="{Binding MetaText}"
-                                    FontSize="11"
-                                    TextTrimming="CharacterEllipsis"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            </Grid>
-                        </Border>
+                            </StackPanel.ContextFlyout>
+                            <Border
+                                Height="160"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                CornerRadius="12">
+                                <Grid>
+                                    <FontIcon
+                                        Glyph="&#xE8A5;"
+                                        FontSize="40"
+                                        Foreground="{Binding Foreground}" />
+                                    <Image
+                                        Source="{Binding Thumbnail}"
+                                        Stretch="UniformToFill"
+                                        HorizontalAlignment="Stretch"
+                                        VerticalAlignment="Stretch"
+                                        IsHitTestVisible="False" />
+                                </Grid>
+                            </Border>
+                            <TextBlock
+                                Text="{Binding Title}"
+                                FontSize="15"
+                                FontWeight="SemiBold"
+                                MaxLines="2"
+                                TextWrapping="Wrap"
+                                TextTrimming="CharacterEllipsis"
+                                Foreground="{Binding TitleBrush}" />
+                            <TextBlock
+                                Text="{Binding MetaText}"
+                                FontSize="12"
+                                TextTrimming="CharacterEllipsis"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
                     </DataTemplate>
                 </GridView.ItemTemplate>
             </GridView>
@@ -332,15 +377,14 @@
                       ItemClick="FolderGrid_ItemClick" Visibility="Collapsed">
                 <GridView.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="232" ItemHeight="184" />
+                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
                     </ItemsPanelTemplate>
                 </GridView.ItemsPanel>
                 <GridView.ItemTemplate>
                     <DataTemplate>
-                        <StackPanel Width="216" Spacing="6">
-                            <Border Height="128" CornerRadius="8"
-                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                        <StackPanel Width="284" Spacing="8" Background="Transparent">
+                            <Border Height="160" CornerRadius="12"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                                 <Grid>
                                     <FontIcon Glyph="&#xE8B7;" FontSize="40"
                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -349,8 +393,8 @@
                                            IsHitTestVisible="False" />
                                 </Grid>
                             </Border>
-                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
-                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                             <TextBlock Text="{Binding MetaText}" FontSize="12"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
@@ -366,6 +410,7 @@
                 <TextBlock x:Name="EmptyStateDescription" Text="Add a folder or open media to get started."
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
                 <DropDownButton x:Name="EmptyOpenButton" Content="Open" HorizontalAlignment="Center"
+                                Padding="20,10"
                                 AutomationProperties.Name="Open media">
                     <DropDownButton.Flyout>
                         <MenuFlyout MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
@@ -387,6 +432,10 @@
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
+                <TextBlock x:Name="EmptyStateHint"
+                           Text="Use Ctrl+O or drag and drop file(s)/folder(s)"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextAlignment="Center" TextWrapping="Wrap" />
             </StackPanel>
 
             <Border
@@ -409,6 +458,47 @@
                 </StackPanel>
             </Border>
             </Grid>
+
+            <Border x:Name="MediaSourcesPanel" Grid.Column="1" Grid.RowSpan="4"
+                    Width="288" VerticalAlignment="Stretch" Visibility="Collapsed"
+                    Style="{StaticResource PlayContainerStyle}" Padding="16">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Media sources" FontSize="16" FontWeight="SemiBold" />
+                    <TextBlock Text="Your library is empty. Add media from a folder, file, stream, disc, or capture device."
+                               TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Click="OpenFolder_Click" AutomationProperties.Name="Add folder">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <FontIcon Glyph="&#xE8B7;" FontSize="16" /><TextBlock Text="Add folder" />
+                        </StackPanel>
+                    </Button>
+                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Click="OpenFile_Click" AutomationProperties.Name="Open files">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <FontIcon Glyph="&#xE8E5;" FontSize="16" /><TextBlock Text="Open file(s)" />
+                        </StackPanel>
+                    </Button>
+                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Click="OpenNetwork_Click" AutomationProperties.Name="Open network stream">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <FontIcon Glyph="&#xE905;" FontSize="16" /><TextBlock Text="Network stream" />
+                        </StackPanel>
+                    </Button>
+                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Click="OpenDisc_Click" AutomationProperties.Name="Open disc">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <FontIcon Glyph="&#xE958;" FontSize="16" /><TextBlock Text="Open disc" />
+                        </StackPanel>
+                    </Button>
+                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Click="OpenCaptureDevice_Click" AutomationProperties.Name="Open capture device">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <FontIcon Glyph="&#xE712;" FontSize="16" /><TextBlock Text="Capture device" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Border>
         </Grid>
 
         <Grid
