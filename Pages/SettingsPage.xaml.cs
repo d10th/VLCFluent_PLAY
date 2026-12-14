@@ -971,14 +971,16 @@ public sealed partial class SettingsPage : Page
         content.Children.Add(text);
         content.Children.Add(link);
 
+        var accentColor = (GetBrush("BrandAccentBrush") as Microsoft.UI.Xaml.Media.SolidColorBrush)?.Color
+                          ?? Windows.UI.Color.FromArgb(255, 255, 101, 0);
         return new Border
         {
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(16, 12, 16, 12),
             Margin = new Thickness(0, 0, 0, 12),
             BorderThickness = new Thickness(1),
-            BorderBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(80, 255, 101, 0)),
-            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(26, 255, 101, 0)),
+            BorderBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(80, accentColor.R, accentColor.G, accentColor.B)),
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(26, accentColor.R, accentColor.G, accentColor.B)),
             Child = content
         };
     }
@@ -1026,6 +1028,18 @@ public sealed partial class SettingsPage : Page
             .Any(value => value.Contains(query, StringComparison.OrdinalIgnoreCase));
     }
 
+    public void RefreshThemeBrushes()
+    {
+        if (!string.IsNullOrWhiteSpace(SettingsSearchBox.Text))
+        {
+            RenderSearchResults(SettingsSearchBox.Text);
+        }
+        else
+        {
+            RenderCategory(_currentCategoryId);
+        }
+    }
+
     private void HighlightCategory(string? selectedId)
     {
         foreach (var row in SettingsCategoryHost.Children.OfType<Grid>())
@@ -1040,9 +1054,8 @@ public sealed partial class SettingsPage : Page
             var isSelected = string.Equals(button.Tag as string, selectedId, StringComparison.Ordinal);
             indicator.Visibility = isSelected ? Visibility.Visible : Visibility.Collapsed;
             button.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            button.Foreground = GetBrush(isSelected
-                ? "TextFillColorPrimaryBrush"
-                : "TextFillColorSecondaryBrush");
+            var foreground = GetThemeBrush(isSelected ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush");
+            button.Foreground = foreground;
             button.FontWeight = isSelected
                 ? Microsoft.UI.Text.FontWeights.SemiBold
                 : Microsoft.UI.Text.FontWeights.Normal;
@@ -1053,11 +1066,11 @@ public sealed partial class SettingsPage : Page
                 {
                     if (element is FontIcon icon)
                     {
-                        icon.Foreground = button.Foreground;
+                        icon.Foreground = foreground;
                     }
                     else if (element is TextBlock label)
                     {
-                        label.Foreground = button.Foreground;
+                        label.Foreground = foreground;
                         label.FontWeight = button.FontWeight;
                     }
                 }
@@ -1117,7 +1130,7 @@ public sealed partial class SettingsPage : Page
         var status = new TextBlock
         {
             Text = "Not available",
-            Foreground = GetBrush("BrandMutedBrush"),
+            Foreground = GetThemeBrush("BrandMutedBrush"),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -1290,7 +1303,7 @@ public sealed partial class SettingsPage : Page
                 {
                     Text = ticks[i],
                     FontSize = 12,
-                    Foreground = GetBrush("TextFillColorSecondaryBrush"),
+                    Foreground = GetThemeBrush("TextFillColorSecondaryBrush"),
                     HorizontalAlignment = i == 0
                         ? HorizontalAlignment.Left
                         : i == ticks.Count - 1 ? HorizontalAlignment.Right : HorizontalAlignment.Center
@@ -2127,6 +2140,25 @@ public sealed partial class SettingsPage : Page
         => AutomationProperties.SetAutomationId(
             element,
             string.IsNullOrWhiteSpace(row.Key) ? SettingKey(categoryId, row) : row.Key);
+
+    // Theme brushes fetched through Application.Current.Resources follow the
+    // application theme (never set in this app, so Light), not the window's
+    // element theme. Resolve the common text brushes for the tracked app
+    // theme instead; values mirror the WinUI theme tokens.
+    private static Microsoft.UI.Xaml.Media.Brush GetThemeBrush(string key)
+    {
+        var dark = PlayGlass.CurrentTheme == ElementTheme.Dark;
+        return key switch
+        {
+            "TextFillColorPrimaryBrush" => new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                dark ? Windows.UI.Color.FromArgb(255, 255, 255, 255) : Windows.UI.Color.FromArgb(230, 0, 0, 0)),
+            "TextFillColorSecondaryBrush" => new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                dark ? Windows.UI.Color.FromArgb(153, 255, 255, 255) : Windows.UI.Color.FromArgb(156, 0, 0, 0)),
+            "BrandMutedBrush" => new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                dark ? Windows.UI.Color.FromArgb(255, 158, 158, 158) : Windows.UI.Color.FromArgb(255, 119, 119, 119)),
+            _ => GetBrush(key)
+        };
+    }
 
     private static Microsoft.UI.Xaml.Media.Brush GetBrush(string key, Microsoft.UI.Xaml.Media.Brush? fallback = null)
     {

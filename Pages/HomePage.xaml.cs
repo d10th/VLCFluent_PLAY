@@ -127,7 +127,26 @@ public sealed partial class HomePage : Page
     private bool _pausedForOtherAudio;
     private string? _selfAppUserModelId;
     private readonly List<Rectangle> _waveformBars = new();
-    private readonly Brush _waveformIdleBrush = new SolidColorBrush(ParseColor("#404040"));
+
+    // Unplayed waveform bars must stay visible on the transport in both
+    // themes: lighter grey on dark, dark grey on light.
+    private Brush WaveformIdleBrush => new SolidColorBrush(ParseColor(IsDarkTheme ? "#7A7A7A" : "#404040"));
+
+    private static bool IsDarkTheme => PlayGlass.CurrentTheme == ElementTheme.Dark;
+
+    // Media tile brushes resolved for the current theme. The placeholder
+    // glyph and border sit on SubtleFillColorSecondaryBrush, and the title
+    // uses the primary text colour in both themes (like folder tiles).
+    private static (Brush Accent, Brush Foreground, Brush Title) GetTileBrushes() => IsDarkTheme
+        ? (new SolidColorBrush(ParseColor("#303030")),
+           new SolidColorBrush(ParseColor("#CFCFCF")),
+           new SolidColorBrush(ParseColor("#FFFFFF")))
+        : (new SolidColorBrush(ParseColor("#D1D1D1")),
+           new SolidColorBrush(ParseColor("#605E5C")),
+           new SolidColorBrush(ParseColor("#1B1B1B")));
+
+    private static Brush GetPlayingGlyphBrush() =>
+        new SolidColorBrush(ParseColor(IsDarkTheme ? "#FFFFFF" : "#1B1B1B"));
     private Brush? _waveformPlayedBrush;
     private double _lastWaveformWidth = -1;
     private static readonly int[] WaveformPattern =
@@ -194,7 +213,7 @@ public sealed partial class HomePage : Page
                 Height = WaveformPattern[index % WaveformPattern.Length] * GetVisualizerBarScale(),
                 RadiusX = 1,
                 RadiusY = 1,
-                Fill = _waveformIdleBrush,
+                Fill = WaveformIdleBrush,
                 VerticalAlignment = VerticalAlignment.Center,
                 IsHitTestVisible = false
             };
@@ -223,10 +242,11 @@ public sealed partial class HomePage : Page
     {
         ratio = Math.Clamp(ratio, 0, 1);
         _waveformPlayedBrush ??= GetBrandAccentBrush();
+        var idleBrush = WaveformIdleBrush;
         var playedBars = (int)Math.Round(ratio * _waveformBars.Count);
         for (var index = 0; index < _waveformBars.Count; index++)
         {
-            _waveformBars[index].Fill = index < playedBars ? _waveformPlayedBrush : _waveformIdleBrush;
+            _waveformBars[index].Fill = index < playedBars ? _waveformPlayedBrush : idleBrush;
         }
     }
 
@@ -272,6 +292,35 @@ public sealed partial class HomePage : Page
             item.Accent = _waveformPlayedBrush;
             item.TitleBrush = _waveformPlayedBrush;
         }
+    }
+
+    /// <summary>Re-resolves code-created tile/tab brushes after a theme change.</summary>
+    public void RefreshThemeBrushes()
+    {
+        var brushes = GetTileBrushes();
+        foreach (var item in _libraryItems.Concat(_mediaItems).Distinct())
+        {
+            item.Accent = brushes.Accent;
+            item.Foreground = brushes.Foreground;
+            item.TitleBrush = brushes.Title;
+        }
+
+        if (_currentMediaIndex >= 0 && _currentMediaIndex < _mediaItems.Count)
+        {
+            var current = _mediaItems[_currentMediaIndex];
+            current.Accent = GetBrandAccentBrush();
+            current.Foreground = GetPlayingGlyphBrush();
+            current.TitleBrush = GetBrandAccentBrush();
+        }
+
+        SetTabIndicator(HomeFoldersTab, HomeFoldersIndicator, _activeCategory == "Folders");
+        SetTabIndicator(RecentlyWatchedTab, RecentlyWatchedIndicator, _activeCategory == "Recently watched");
+        SetTabIndicator(UnwatchedTab, UnwatchedIndicator, _activeCategory == "Unwatched");
+        SetTabIndicator(VideoFoldersTab, VideoFoldersIndicator, _activeCategory == "Video folders");
+        SetTabIndicator(AllVideosTab, AllVideosIndicator, _activeCategory == "All videos");
+        SetTabIndicator(MusicFoldersTab, MusicFoldersIndicator, _activeCategory == "Music folders");
+        SetTabIndicator(AllMusicTab, AllMusicIndicator, _activeCategory == "All music");
+        UpdateWaveform(GetPlaybackRatio());
     }
 
     private void ApplyMuteState()
@@ -399,8 +448,8 @@ public sealed partial class HomePage : Page
         public DateTimeOffset? LastPlayed { get; set; }
         public bool HasBeenPlayed { get; set; }
         public Brush Accent { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        public Brush Foreground { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.White);
-        public Brush TitleBrush { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.Gray);
+        public Brush Foreground { get; set; } = new SolidColorBrush(ParseColor("#CFCFCF"));
+        public Brush TitleBrush { get; set; } = new SolidColorBrush(ParseColor("#FFFFFF"));
 
         public ImageSource? Thumbnail
         {
@@ -3690,9 +3739,11 @@ public sealed partial class HomePage : Page
         }
 
         var window = new Window { Title = NowPlayingTitle.Text };
-        PlayGlass.ApplyWindowBackdrop(window);
         var host = new Grid();
         window.Content = host;
+        // Content must be set before this so the PiP window picks up the app
+        // theme (its own XamlRoot would otherwise render in Light).
+        PlayGlass.ApplyWindowBackdrop(window);
         _pictureInPictureWindow = window;
         _pictureInPictureHost = host;
         _isPictureInPicture = true;
@@ -5479,11 +5530,12 @@ public sealed partial class HomePage : Page
         if (button.Content is StackPanel content
             && content.Children.OfType<TextBlock>().FirstOrDefault() is TextBlock label)
         {
-            var resourceKey = isSelected ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush";
-            if (Application.Current.Resources.TryGetValue(resourceKey, out var value) && value is Brush brush)
-            {
-                label.Foreground = brush;
-            }
+            // Theme-paired brushes (mirroring TextFillColorPrimary/Secondary):
+            // an Application.Current.Resources lookup would always return the
+            // Light values because the application theme is never set.
+            label.Foreground = new SolidColorBrush(isSelected
+                ? (IsDarkTheme ? Windows.UI.Color.FromArgb(255, 255, 255, 255) : Windows.UI.Color.FromArgb(230, 0, 0, 0))
+                : (IsDarkTheme ? Windows.UI.Color.FromArgb(153, 255, 255, 255) : Windows.UI.Color.FromArgb(156, 0, 0, 0)));
         }
     }
 
@@ -5541,32 +5593,40 @@ public sealed partial class HomePage : Page
             .SelectMany(track => GetMetadataValues(track, field).Select(value => (Track: track, Value: value)))
             .GroupBy(entry => entry.Value, StringComparer.OrdinalIgnoreCase)
             .OrderBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase)
-            .Select(group => new MediaItem
+            .Select(group =>
             {
-                Title = $"{group.Key}  ·  {group.Select(entry => entry.Track).Distinct().Count()}",
-                MetadataGroupType = field,
-                MetadataGroupKey = group.Key,
-                FileType = ".group",
-                Accent = new SolidColorBrush(ParseColor("#303030")),
-                Foreground = new SolidColorBrush(ParseColor("#CFCFCF")),
-                TitleBrush = new SolidColorBrush(ParseColor("#969696"))
+                var brushes = GetTileBrushes();
+                return new MediaItem
+                {
+                    Title = $"{group.Key}  ·  {group.Select(entry => entry.Track).Distinct().Count()}",
+                    MetadataGroupType = field,
+                    MetadataGroupKey = group.Key,
+                    FileType = ".group",
+                    Accent = brushes.Accent,
+                    Foreground = brushes.Foreground,
+                    TitleBrush = brushes.Title
+                };
             });
     }
 
-    private static MediaItem ToMediaItem(LibraryMediaRecord record, StorageFile file) => new()
+    private static MediaItem ToMediaItem(LibraryMediaRecord record, StorageFile file)
     {
-        Title = string.IsNullOrWhiteSpace(record.Title) ? file.Name : record.Title,
-        File = file,
-        FileType = record.FileType,
-        Artist = record.Artist,
-        Album = record.Album,
-        Genre = record.Genre,
-        LastPlayed = record.LastPlayed,
-        HasBeenPlayed = record.HasBeenPlayed || record.LastPlayed is not null,
-        Accent = new SolidColorBrush(ParseColor("#303030")),
-        Foreground = new SolidColorBrush(ParseColor("#CFCFCF")),
-        TitleBrush = new SolidColorBrush(ParseColor("#969696"))
-    };
+        var brushes = GetTileBrushes();
+        return new MediaItem
+        {
+            Title = string.IsNullOrWhiteSpace(record.Title) ? file.Name : record.Title,
+            File = file,
+            FileType = record.FileType,
+            Artist = record.Artist,
+            Album = record.Album,
+            Genre = record.Genre,
+            LastPlayed = record.LastPlayed,
+            HasBeenPlayed = record.HasBeenPlayed || record.LastPlayed is not null,
+            Accent = brushes.Accent,
+            Foreground = brushes.Foreground,
+            TitleBrush = brushes.Title
+        };
+    }
 
     private static bool IsSupportedAudioType(string fileType) => fileType.ToLowerInvariant() is
         ".mp3" or ".flac" or ".wav" or ".aac" or ".m4a" or ".ogg";
@@ -5821,7 +5881,7 @@ public sealed partial class HomePage : Page
         {
             _currentMediaIndex = _mediaItems.IndexOf(item);
             item.Accent = GetBrandAccentBrush();
-            item.Foreground = new SolidColorBrush(ParseColor("#FFFFFF"));
+            item.Foreground = GetPlayingGlyphBrush();
             item.TitleBrush = GetBrandAccentBrush();
             MediaGrid.SelectedItem = item;
         }

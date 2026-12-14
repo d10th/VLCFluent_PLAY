@@ -36,6 +36,7 @@
                                         TintOpacity="0"
                                         TintLuminosityOpacity="0"
                                         FallbackColor="#33000000" />
+                    <SolidColorBrush x:Key="BrandMutedBrush" Color="#9E9E9E" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
                     <media:AcrylicBrush x:Key="BrandAccentAcrylicBrush"
@@ -58,6 +59,7 @@
                                         TintOpacity="0"
                                         TintLuminosityOpacity="0"
                                         FallbackColor="#33FFFFFF" />
+                    <SolidColorBrush x:Key="BrandMutedBrush" Color="#777777" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <!-- High contrast intentionally uses system colors instead of acrylic. -->
@@ -69,12 +71,13 @@
                                      Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="PlayTransportAcrylicBrush"
                                      Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="BrandMutedBrush"
+                                     Color="{ThemeResource SystemColorGrayTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <SolidColorBrush x:Key="BrandAccentBrush" Color="#FF6500" />
             <SolidColorBrush x:Key="BrandObsidianBrush" Color="#171717" />
             <SolidColorBrush x:Key="BrandIvoryBrush" Color="#F5F0E8" />
-            <SolidColorBrush x:Key="BrandMutedBrush" Color="#777777" />
 
             <!-- Transparent visual-state fallbacks for item containers. -->
             <SolidColorBrush x:Key="GridViewItemBackground" Color="Transparent" />
@@ -256,8 +259,8 @@
                 <Setter Property="local:PlayGlass.Backdrop" Value="Acrylic" />
             </Style>
 
-            <!-- Context menus: rounded material surface, 48px rows, muted shortcuts. -->
-            <SolidColorBrush x:Key="MenuFlyoutItemKeyboardAcceleratorTextForeground" Color="#6B6B6B" />
+            <!-- Context menus: rounded material surface, 48px rows. Accelerator
+                 text uses the theme's TextFillColorSecondaryBrush mapping. -->
 
             <Style x:Key="PlayMenuFlyoutPresenterStyle" TargetType="MenuFlyoutPresenter" BasedOn="{StaticResource DefaultMenuFlyoutPresenterStyle}">
                 <Setter Property="Background" Value="Transparent" />

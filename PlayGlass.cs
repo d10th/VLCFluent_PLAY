@@ -31,6 +31,11 @@ public static class PlayGlass
 
     public static string Material => _material;
 
+    /// <summary>The resolved app theme (Light/Dark), or Default before the
+    /// first PreviewTheme call. Popup islands and secondary windows (PiP)
+    /// use this to match the main window.</summary>
+    public static ElementTheme CurrentTheme => _theme;
+
     /// <summary>
     /// Remembers the window's actual theme and pushes it to popup/dialog
     /// surfaces. Those live in popup islands that do not inherit the window
@@ -55,6 +60,19 @@ public static class PlayGlass
         }
 
         RemoveDead(ThemedElements);
+
+        // Secondary windows (picture-in-picture) have their own XamlRoot, so
+        // their content root must be re-themed explicitly as well.
+        foreach (var reference in MaterialWindows)
+        {
+            if (reference.TryGetTarget(out var window) &&
+                window.Content is FrameworkElement contentRoot)
+            {
+                SyncTheme(contentRoot);
+            }
+        }
+
+        RemoveDead(MaterialWindows);
     }
 
     private static void SyncTheme(FrameworkElement element)
@@ -144,6 +162,10 @@ public static class PlayGlass
     public static void ApplyWindowBackdrop(Window window)
     {
         window.SystemBackdrop = CreateMaterialBackdrop();
+        if (window.Content is FrameworkElement contentRoot)
+        {
+            SyncTheme(contentRoot);
+        }
         if (!MaterialWindows.Any(reference =>
                 reference.TryGetTarget(out var tracked) && ReferenceEquals(tracked, window)))
         {

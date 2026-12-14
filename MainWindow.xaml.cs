@@ -970,6 +970,15 @@ public sealed partial class MainWindow : Window
         // Dialogs and menus live in popup islands that do not inherit the
         // window root's theme, so PlayGlass carries the resolved theme to them.
         PlayGlass.SetTheme(ResolveActualTheme(WindowRoot.RequestedTheme));
+        // Code-created brushes that cannot follow the theme by themselves
+        // (media tiles, waveform) are refreshed for the visible page. The
+        // HomePage instance is cached across navigations, so refresh it even
+        // when Settings is current (e.g. theme switched from Settings).
+        (NavFrame.Content as HomePage ?? _homePage)?.RefreshThemeBrushes();
+        if (NavFrame.Content is SettingsPage settingsPage)
+        {
+            settingsPage.RefreshThemeBrushes();
+        }
     }
 
     private ElementTheme ResolveActualTheme(ElementTheme requested) => requested switch
@@ -1088,6 +1097,11 @@ public sealed partial class MainWindow : Window
             }
 
             PlayGlass.SetTheme(ResolveActualTheme(WindowRoot.RequestedTheme));
+            (NavFrame.Content as HomePage ?? _homePage)?.RefreshThemeBrushes();
+            if (NavFrame.Content is SettingsPage settingsPage)
+            {
+                settingsPage.RefreshThemeBrushes();
+            }
         });
     }
 
