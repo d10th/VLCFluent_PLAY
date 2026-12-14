@@ -748,6 +748,11 @@ public sealed partial class SettingsPage : Page
         SettingsScrollViewer.Padding = new Thickness(compact ? 24 : 32, 0, 32, 32);
         SettingsSearchBox.Width = Math.Clamp(width * 0.22, 200, 320);
         SettingsContentHost.MaxWidth = compact ? double.PositiveInfinity : 1200;
+        // Size the host explicitly: relying on presenter stretch/MaxWidth
+        // alignment left it at a stale intrinsic width, pushed right and
+        // overflowing the window at wide sizes.
+        SettingsContentHost.Width = Math.Clamp(
+            width - (compact ? 0 : 200) - (compact ? 56 : 64), 280, 1200);
         CompactCategoryPicker.Visibility = compact && string.IsNullOrWhiteSpace(SettingsSearchBox.Text)
             ? Visibility.Visible
             : Visibility.Collapsed;

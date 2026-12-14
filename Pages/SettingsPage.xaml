@@ -78,12 +78,12 @@
                 x:Name="SettingsScrollViewer"
                 Grid.Column="1"
                 Padding="32,0,32,32"
-                HorizontalContentAlignment="Stretch"
+                HorizontalContentAlignment="Left"
                 HorizontalScrollBarVisibility="Disabled">
                 <StackPanel
                     x:Name="SettingsContentHost"
                     MaxWidth="1200"
-                    HorizontalAlignment="Stretch"
+                    HorizontalAlignment="Left"
                     Spacing="{StaticResource SettingsCardSpacing}" />
             </ScrollViewer>
         </Grid>

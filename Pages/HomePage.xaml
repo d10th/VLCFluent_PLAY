@@ -62,7 +62,7 @@
             </Border>
         </Grid>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="LibraryScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ViewChanged="LibraryScrollViewer_ScrollChanged">
         <Grid x:Name="LibraryView" Padding="32,4,32,16" RowSpacing="20">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />

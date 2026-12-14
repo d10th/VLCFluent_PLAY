@@ -4868,6 +4868,9 @@ public sealed partial class HomePage : Page
         }
     }
 
+    private void LibraryScrollViewer_ScrollChanged(object sender, ScrollViewerViewChangedEventArgs e)
+        => PositionPlaybackViewInLibraryPreview();
+
     private void ContentGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         PositionPlaybackViewInLibraryPreview();
@@ -4910,11 +4913,21 @@ public sealed partial class HomePage : Page
                 .TransformToVisual(ContentGrid)
                 .TransformPoint(new Windows.Foundation.Point(0, 0));
 
+            // The preview overlays the scrolling host: offset by the page
+            // scroll so it tracks the card, and hide when scrolled away.
+            var relativeY = previewOrigin.Y - libraryOrigin.Y - LibraryScrollViewer.VerticalOffset;
+            var viewportHeight = ContentGrid.RowDefinitions[1].ActualHeight;
+            if (relativeY + LibraryPreviewHost.ActualHeight <= 0 || relativeY >= viewportHeight)
+            {
+                PlaybackView.Visibility = Visibility.Collapsed;
+                return;
+            }
+
             Grid.SetRow(PlaybackView, 1);
             Grid.SetRowSpan(PlaybackView, 1);
             PlaybackView.Margin = new Thickness(
                 previewOrigin.X - libraryOrigin.X,
-                previewOrigin.Y - libraryOrigin.Y,
+                relativeY,
                 0,
                 0);
             PlaybackView.Width = LibraryPreviewHost.ActualWidth;
