@@ -26,7 +26,7 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Orientation="Horizontal" Spacing="20" VerticalAlignment="Center">
-                <Button x:Name="MetadataGroupBackButton" Content="&#xE72B;" FontFamily="Segoe Fluent Icons"
+                <Button x:Name="MetadataGroupBackButton" Content="&#xE058;" FontFamily="ms-appx:///Assets/Phosphor.ttf#Phosphor"
                         Width="32" Height="32" Padding="0" Visibility="Collapsed"
                         Click="MetadataGroupBackButton_Click" AutomationProperties.Name="Back to collection" />
                 <TextBlock x:Name="PageTitle" Text="Home" FontSize="22" FontWeight="SemiBold"
@@ -36,25 +36,25 @@
             <Border x:Name="HeaderOpenHost" Grid.Column="1" VerticalAlignment="Center">
                 <SplitButton x:Name="TopOpenButton" Click="OpenFileSplit_Click" AutomationProperties.Name="Open file(s)" Visibility="Visible">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE8B7;" FontSize="16" VerticalAlignment="Center" />
+                        <FontIcon Glyph="&#xE24A;" FontSize="16" VerticalAlignment="Center" />
                         <TextBlock Text="Open file(s)" VerticalAlignment="Center" />
                     </StackPanel>
                     <SplitButton.Flyout>
                         <MenuFlyout MenuFlyoutPresenterStyle="{StaticResource PlayCompactMenuFlyoutPresenterStyle}">
                             <MenuFlyoutItem Text="Open File(s)" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenFile_Click">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8E5;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE230;" FontSize="16" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Open Folder" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenFolder_Click">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="16" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Open Network Stream" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenNetwork_Click">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE905;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="16" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Open Disc" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenDisc_Click">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE958;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE564;" FontSize="16" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Open Capture Device" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenCaptureDevice_Click">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE712;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE434;" FontSize="16" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                         </MenuFlyout>
                     </SplitButton.Flyout>
@@ -98,7 +98,7 @@
                         <Grid>
                             <Grid x:Name="LibraryResumePreview" Visibility="Collapsed">
                                 <Image x:Name="LibraryResumeImage" Stretch="UniformToFill" />
-                                <TextBlock x:Name="LibraryResumeFallback" Text="&#xE714;" FontFamily="Segoe MDL2 Assets"
+                                <TextBlock x:Name="LibraryResumeFallback" Text="&#xE2CA;" FontFamily="ms-appx:///Assets/Phosphor.ttf#Phosphor"
                                            FontSize="36" HorizontalAlignment="Center" VerticalAlignment="Center"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </Grid>
@@ -135,7 +135,7 @@
                     </Grid>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Button x:Name="LibraryPlayPauseButton" Style="{StaticResource PlayerPillButtonStyle}"
-                                Content="&#xE768;" Click="PlayButton_Click"
+                                Content="&#xE3D0;" Click="PlayButton_Click"
                                 AutomationProperties.AutomationId="LibraryPlayPauseButton"
                                 AutomationProperties.Name="Play" />
                         <Button x:Name="LibraryCompactButton" Content="Compact view" Padding="12,7"
@@ -180,7 +180,7 @@
                     <GridView.ItemsPanel>
                         <ItemsPanelTemplate>
                             <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1"
-                                           ItemWidth="300" ItemHeight="230" />
+                                           ItemWidth="300" ItemHeight="248" />
                         </ItemsPanelTemplate>
                     </GridView.ItemsPanel>
                     <GridView.ItemTemplate>
@@ -190,7 +190,7 @@
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                         Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                                     <Grid>
-                                        <FontIcon Glyph="&#xE8A5;" FontSize="40" Foreground="{Binding Foreground}" />
+                                        <FontIcon Glyph="&#xEA22;" FontSize="40" Foreground="{Binding Foreground}" />
                                         <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsHitTestVisible="False" />
                                     </Grid>
                                 </Border>
@@ -294,42 +294,42 @@
                             <StackPanel.ContextFlyout>
                                 <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
                                     <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE768;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8DD;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE734;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE905;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8D2;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
                                     <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE93D;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE93C;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A7;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
                                     <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7B3;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8D6;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE946;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="24" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                 </MenuFlyout>
                             </StackPanel.ContextFlyout>
@@ -386,7 +386,7 @@
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                     Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                                 <Grid>
-                                    <FontIcon Glyph="&#xE8B7;" FontSize="40"
+                                    <FontIcon Glyph="&#xE24A;" FontSize="40"
                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"
@@ -403,7 +403,7 @@
             </GridView>
             <StackPanel x:Name="EmptyStatePanel" Grid.Row="1" Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center"
                         Spacing="12" MaxWidth="440" Visibility="Collapsed">
-                <FontIcon x:Name="EmptyStateIcon" Glyph="&#xE8A5;" FontSize="56"
+                <FontIcon x:Name="EmptyStateIcon" Glyph="&#xEA22;" FontSize="56"
                           HorizontalAlignment="Center" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
                 <TextBlock x:Name="EmptyStateTitle" Text="Your library is empty" FontSize="24" FontWeight="SemiBold"
                            TextAlignment="Center" TextWrapping="Wrap" />
@@ -413,25 +413,25 @@
                              Click="OpenFileSplit_Click"
                              AutomationProperties.Name="Open file(s)">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE8B7;" FontSize="16" VerticalAlignment="Center" />
+                        <FontIcon Glyph="&#xE24A;" FontSize="16" VerticalAlignment="Center" />
                         <TextBlock Text="Open file(s)" VerticalAlignment="Center" />
                     </StackPanel>
                     <SplitButton.Flyout>
                         <MenuFlyout MenuFlyoutPresenterStyle="{StaticResource PlayCompactMenuFlyoutPresenterStyle}">
                             <MenuFlyoutItem Text="Open File(s)" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenFile_Click">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8E5;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE230;" FontSize="16" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Open Folder" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenFolder_Click">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="16" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Open Network Stream" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenNetwork_Click">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE905;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="16" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Open Disc" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenDisc_Click">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE958;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE564;" FontSize="16" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Open Capture Device" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenCaptureDevice_Click">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE712;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE434;" FontSize="16" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                         </MenuFlyout>
                     </SplitButton.Flyout>
@@ -558,7 +558,7 @@
                                    VerticalAlignment="Center"
                                    AutomationProperties.AutomationId="CompactTitle" />
                         <Button x:Name="CompactCloseButton" Grid.Column="1"
-                                Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE711;"
+                                Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE4F6;"
                                 Click="ClosePictureInPictureButton_Click"
                                 AutomationProperties.AutomationId="CompactCloseButton"
                                 AutomationProperties.Name="Close compact view" />
@@ -577,7 +577,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Button x:Name="CompactPlayButton" Style="{StaticResource PlayerPillButtonStyle}"
-                                Content="&#xE768;" Click="PlayButton_Click"
+                                Content="&#xE3D0;" Click="PlayButton_Click"
                                 AutomationProperties.AutomationId="CompactPlayButton"
                                 AutomationProperties.Name="Play" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
@@ -593,7 +593,7 @@
                                        AutomationProperties.AutomationId="CompactRemaining" />
                         </StackPanel>
                         <Button x:Name="CompactMuteButton" Grid.Column="3"
-                                Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE767;"
+                                Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE44A;"
                                 Click="MuteButton_Click"
                                 AutomationProperties.AutomationId="CompactMuteButton"
                                 AutomationProperties.Name="Mute" />
@@ -603,7 +603,7 @@
                                 AutomationProperties.AutomationId="CompactVolumeSlider"
                                 AutomationProperties.Name="Compact volume level" />
                         <Button x:Name="CompactFullScreenButton" Grid.Column="5"
-                                Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE740;"
+                                Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE1D0;"
                                 Click="CompactFullScreenButton_Click"
                                 AutomationProperties.AutomationId="CompactFullScreenButton"
                                 AutomationProperties.Name="Full screen" />
@@ -626,14 +626,14 @@
                         <TextBlock x:Name="MiniTrackSubtitle" Text="" Style="{StaticResource PlayerSecondaryTextStyle}"
                                    TextTrimming="CharacterEllipsis" />
                         <StackPanel Orientation="Horizontal" Spacing="2">
-                            <Button Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE892;"
+                            <Button Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE5A4;"
                                     Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
                             <Button x:Name="MiniPlayButton" Style="{StaticResource PlayerPillButtonStyle}"
-                                    Content="&#xE768;" Click="PlayButton_Click" AutomationProperties.Name="Play or pause" />
-                            <Button Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE893;"
+                                    Content="&#xE3D0;" Click="PlayButton_Click" AutomationProperties.Name="Play or pause" />
+                            <Button Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE5A6;"
                                     Click="NextButton_Click" AutomationProperties.Name="Next" />
                             <Button x:Name="ClosePictureInPictureButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                    Content="&#xE711;" Click="ClosePictureInPictureButton_Click"
+                                    Content="&#xE4F6;" Click="ClosePictureInPictureButton_Click"
                                     AutomationProperties.Name="Close compact view" />
                         </StackPanel>
                     </StackPanel>
@@ -651,7 +651,7 @@
                     <Button
                         x:Name="BackToLibraryButton"
                         Style="{StaticResource PlayerIconButtonStyle}"
-                        Content="&#xE72B;"
+                        Content="&#xE058;"
                         Click="BackToLibrary_Click"
                         AutomationProperties.AutomationId="BackToLibraryButton"
                         AutomationProperties.Name="Back to library" />
@@ -693,7 +693,7 @@
                                        VerticalAlignment="Center"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
-                        <FontIcon x:Name="ImmersiveNetworkStatusIcon" Glyph="&#xE701;" FontSize="18"
+                        <FontIcon x:Name="ImmersiveNetworkStatusIcon" Glyph="&#xE4EA;" FontSize="18"
                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                   AutomationProperties.Name="Network status" />
                         <TextBlock x:Name="ImmersiveTitleBarClock" FontSize="15" VerticalAlignment="Center"
@@ -701,9 +701,29 @@
                                    AutomationProperties.Name="Current time" />
                         </StackPanel>
                         <Button x:Name="RestorePlayerButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                Content="&#xE73F;" Visibility="Collapsed" Click="RestorePlayerButton_Click"
+                                Content="&#xE1CE;" Visibility="Collapsed" Click="RestorePlayerButton_Click"
                                 AutomationProperties.Name="Return to full player" />
                     </StackPanel>
+                </Grid>
+            </Border>
+
+            <Border x:Name="PlaybackFeedbackBorder" Canvas.ZIndex="12"
+                    HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,84,0,0"
+                    Padding="14,7" CornerRadius="10" Visibility="Collapsed"
+                    Style="{StaticResource PlayTransportAcrylicStyle}">
+                <TextBlock x:Name="PlaybackFeedbackText" FontSize="16" FontWeight="SemiBold" />
+            </Border>
+
+            <Border x:Name="SubtitleOverlayBorder" Canvas.ZIndex="6"
+                    HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,120"
+                    MaxWidth="880" Padding="12,6" CornerRadius="6" Visibility="Collapsed">
+                <Grid>
+                    <TextBlock x:Name="SubtitleShadowText" TextWrapping="Wrap" TextAlignment="Center" />
+                    <TextBlock x:Name="SubtitleHaloNorth" TextWrapping="Wrap" TextAlignment="Center" />
+                    <TextBlock x:Name="SubtitleHaloSouth" TextWrapping="Wrap" TextAlignment="Center" />
+                    <TextBlock x:Name="SubtitleHaloWest" TextWrapping="Wrap" TextAlignment="Center" />
+                    <TextBlock x:Name="SubtitleHaloEast" TextWrapping="Wrap" TextAlignment="Center" />
+                    <TextBlock x:Name="SubtitleOverlayMain" TextWrapping="Wrap" TextAlignment="Center" />
                 </Grid>
             </Border>
         </Grid>
@@ -750,15 +770,15 @@
 
                     <StackPanel x:Name="TransportPrimaryPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <Button x:Name="PreviousButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                IsEnabled="False" Content="&#xE892;"
+                                IsEnabled="False" Content="&#xE5A4;"
                                 Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
                         <Button x:Name="PlayButton" Click="PlayButton_Click" Style="{StaticResource PlayerPillButtonStyle}"
-                                IsEnabled="False" Content="&#xE768;" AutomationProperties.Name="Play" />
+                                IsEnabled="False" Content="&#xE3D0;" AutomationProperties.Name="Play" />
                         <Button x:Name="StopButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                IsEnabled="False" Content="&#xE71A;" Click="StopButton_Click"
+                                IsEnabled="False" Content="&#xE46C;" Click="StopButton_Click"
                                 AutomationProperties.AutomationId="StopButton" AutomationProperties.Name="Stop" />
                         <Button x:Name="NextButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                IsEnabled="False" Content="&#xE893;"
+                                IsEnabled="False" Content="&#xE5A6;"
                                 Click="NextButton_Click" AutomationProperties.Name="Next" />
                     </StackPanel>
 
@@ -785,21 +805,21 @@
 
                     <StackPanel x:Name="TransportSecondaryPanel" Grid.Column="3" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                         <Button x:Name="MuteButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                Content="&#xE767;" Click="MuteButton_Click" AutomationProperties.Name="Mute" />
+                                Content="&#xE44A;" Click="MuteButton_Click" AutomationProperties.Name="Mute" />
                         <Slider x:Name="VolumeSlider" Width="84" Minimum="0" Maximum="100" Value="65"
                                 ValueChanged="VolumeSlider_ValueChanged" AutomationProperties.Name="Volume level" />
                         <Button x:Name="QueueButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                Content="&#xE90B;" Click="QueueButton_Click"
+                                Content="&#xE6AA;" Click="QueueButton_Click"
                                 AutomationProperties.Name="Queue, bookmarks, and chapters" />
                         <Button x:Name="SubtitlesButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                Content="&#xE8D2;" Click="SubtitlesButton_Click" AutomationProperties.Name="Subtitles" />
+                                Content="&#xE1A4;" Click="SubtitlesButton_Click" AutomationProperties.Name="Subtitles" />
                         <Button x:Name="PlayerOptionsButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                Content="&#xE713;" Click="PlayerOptionsButton_Click"
+                                Content="&#xE270;" Click="PlayerOptionsButton_Click"
                                 AutomationProperties.Name="Playback, audio, and video settings" />
                         <Button x:Name="FullScreenButton" Style="{StaticResource PlayerIconButtonStyle}" IsEnabled="False"
-                                Content="&#xE740;" Click="FullScreenButton_Click" AutomationProperties.Name="Full screen" />
+                                Content="&#xE1D0;" Click="FullScreenButton_Click" AutomationProperties.Name="Full screen" />
                         <Button x:Name="MiniPlayerButton" Style="{StaticResource PlayerIconButtonStyle}" IsEnabled="False"
-                                Content="&#xE718;" Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view" />
+                                Content="&#xE64C;" Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view" />
                     </StackPanel>
                 </Grid>
             </Grid>

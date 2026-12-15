@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.Storage;
@@ -49,7 +49,7 @@ public sealed partial class PlaylistPage : Page
                 : playlists.Where(playlist => playlist.Name.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)).ToList();
             PlaylistList.ItemsSource = visiblePlaylists;
             EmptyState.Visibility = visiblePlaylists.Count == 0 && string.IsNullOrWhiteSpace(_searchQuery) ? Visibility.Visible : Visibility.Collapsed;
-            EmptyStateIcon.Glyph = "\uE90B";
+            EmptyStateIcon.Glyph = "\uE6AA";
             EmptyStateTitle.Text = "You don't have any playlists";
             EmptyStateDescription.Text = "Create a playlist to bring your favorite media together.";
             EmptyCreateButton.Visibility = Visibility.Visible;
@@ -77,7 +77,7 @@ public sealed partial class PlaylistPage : Page
                 || track.Path.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)).ToList();
         TrackList.ItemsSource = visibleTracks;
         EmptyState.Visibility = visibleTracks.Count == 0 && string.IsNullOrWhiteSpace(_searchQuery) ? Visibility.Visible : Visibility.Collapsed;
-        EmptyStateIcon.Glyph = "\uE8A5";
+        EmptyStateIcon.Glyph = "\uEA22";
         EmptyStateTitle.Text = "This playlist is empty";
         EmptyStateDescription.Text = "Add files to start building this playlist.";
         EmptyCreateButton.Visibility = Visibility.Collapsed;

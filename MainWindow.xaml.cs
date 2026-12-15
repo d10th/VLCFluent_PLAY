@@ -1,4 +1,4 @@
-using Microsoft.UI.Windowing;
+﻿using Microsoft.UI.Windowing;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -277,7 +277,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// The title-bar search bar belongs to the library screens (Home,
-    /// Videos, Music), and only while nothing is playing — the player and
+    /// Videos, Music), and only while nothing is playing â€” the player and
     /// other pages keep their own chrome.
     /// </summary>
     private void UpdateTitleBarSearchVisibility()
@@ -676,7 +676,7 @@ public sealed partial class MainWindow : Window
             var duplicateDialog = new ContentDialog
             {
                 Title = "Playlist already exists",
-                Content = $"A playlist named ‘{name}’ already exists.",
+                Content = $"A playlist named â€˜{name}â€™ already exists.",
                 CloseButtonText = "OK",
                 XamlRoot = WindowRoot.XamlRoot
             };
@@ -705,7 +705,7 @@ public sealed partial class MainWindow : Window
                 Content = playlist.Name,
                 Tag = $"playlist:{playlist.Name}"
             };
-            item.Icon = new FontIcon { Glyph = "\uE90B" };
+            item.Icon = new FontIcon { Glyph = "\uE6AA" };
             PlaylistNavItem.MenuItems.Add(item);
             _playlistNavigationItems.Add(item);
         }
@@ -829,7 +829,7 @@ public sealed partial class MainWindow : Window
             ApplicationLanguages.PrimaryLanguageOverride = SettingsService.Get(SettingsService.AppearanceLanguage, "English") switch
             {
                 "Deutsch" => "de-DE",
-                "Français" => "fr-FR",
+                "FranÃ§ais" => "fr-FR",
                 _ => string.Empty
             };
         }
@@ -919,8 +919,8 @@ public sealed partial class MainWindow : Window
             var profile = NetworkInformation.GetInternetConnectionProfile();
             var level = profile?.GetNetworkConnectivityLevel() ?? NetworkConnectivityLevel.None;
             var glyph = level == NetworkConnectivityLevel.None
-                ? "\uE7BA"
-                : profile!.IsWlanConnectionProfile ? "\uE701" : "\uE839";
+                ? "\uE4F2"
+                : profile!.IsWlanConnectionProfile ? "\uE4EA" : "\uEB5A";
             if (glyph == _lastNetworkGlyph)
             {
                 return;

@@ -1,4 +1,4 @@
-using CommunityToolkit.WinUI.Controls;
+﻿using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -8,6 +8,7 @@ using Windows.Storage.Pickers;
 using Windows.System;
 using WinRT.Interop;
 using System.Collections.ObjectModel;
+using System.Text;
 
 namespace VLCFluent.Pages;
 
@@ -60,7 +61,7 @@ public sealed partial class SettingsPage : Page
         public required StorageFile Media { get; init; }
         public required List<StorageFile> Subtitles { get; init; }
         public bool Include { get; set; } = true;
-        public string Display => $"{Media.Name}  ←  {string.Join(", ", Subtitles.Select(file => file.Name))}";
+        public string Display => $"{Media.Name}  â†  {string.Join(", ", Subtitles.Select(file => file.Name))}";
     }
 
     private sealed record SettingsCategory(
@@ -74,7 +75,7 @@ public sealed partial class SettingsPage : Page
         new SettingsCategory("general", "General", "General settings", new[]
         {
             Sec("Appearance",
-                K(SettingsService.AppearanceLanguage, C("Interface language", "English", "English", "Deutsch", "Français") with { Description = "Choose the language used across PLAY." }),
+                K(SettingsService.AppearanceLanguage, C("Interface language", "English", "English", "Deutsch", "FranÃ§ais") with { Description = "Choose the language used across PLAY." }),
                 K(SettingsService.AppearanceTheme, CA("Theme", "Dark", "theme",
                     key: SettingsService.AppearanceTheme,
                     options: new[] { "Light", "Dark", "System" }) with { Description = "Use a light, dark, or system-matched appearance." }),
@@ -360,27 +361,27 @@ public sealed partial class SettingsPage : Page
                 {
                     Description = "Language PLAY looks for when downloading subtitles online."
                 }),
-                C("Text encoding", "Automatic", "Automatic", "UTF-8")),
+                K(SettingsService.SubtitlesTextEncoding, C("Text encoding", "Automatic", "Automatic", "UTF-8"))),
             Sec("Loading Subtitles",
                 K(SettingsService.SubtitlesLoadAutomatically, T("Load subtitle files automatically", true)),
                 K(SettingsService.SubtitlesFileNameMatching, C("File name matching", "Title with extra characters", "Title with extra characters", "Exact")),
-                B("Attach subtitle files…", "Attach…", "attach-subtitles"),
-                B("Download subtitles from the internet…", "Search…", "download-subtitles") with
+                B("Attach subtitle filesâ€¦", "Attachâ€¦", "attach-subtitles"),
+                B("Download subtitles from the internetâ€¦", "Searchâ€¦", "download-subtitles") with
                 {
                     Description = "Searches OpenSubtitles for the playing video and attaches the subtitle you choose."
                 }),
             Sec("Appearance",
                 K(SettingsService.SubtitlesFont, X("Font", "System, sans-serif")),
-                U(C("Size values", "Relative", "Relative", "Pixels")),
+                K(SettingsService.SubtitlesSizeValues, C("Size values", "Relative", "Relative", "Pixels")),
                 K(SettingsService.SubtitlesFontSize, C("Font size", "Automatic", "Automatic", "Medium", "Large")),
                 K(SettingsService.SubtitlesBold, T("Bold")),
                 K(SettingsService.SubtitlesTextColor, CL("Text color", "#FFFFFF")),
                 K(SettingsService.SubtitlesTextOpacity, S("Text opacity", "0%", "50%", "100%") with { DefaultNumber = 2 }),
-                C("Outline thickness", "Normal", "Normal", "Thin", "Thick"),
+                K(SettingsService.SubtitlesOutlineThickness, C("Outline thickness", "Normal", "Normal", "Thin", "Thick")),
                 K(SettingsService.SubtitlesOutlineColor, CL("Outline color", "#000000")),
-                T("Shadow", true),
-                CL("Shadow color", "#000000"),
-                C("Shadow distance", "Small", "Small", "Medium", "Large"),
+                K(SettingsService.SubtitlesShadow, T("Shadow", true)),
+                K(SettingsService.SubtitlesShadowColor, CL("Shadow color", "#000000")),
+                K(SettingsService.SubtitlesShadowDistance, C("Shadow distance", "Small", "Small", "Medium", "Large")),
                 K(SettingsService.SubtitlesBackground, C("Background", "None", "None", "Box")),
                 K(SettingsService.SubtitlesBackgroundColor, CL("Background color", "#000000")),
                 K(SettingsService.SubtitlesBackgroundOpacity, S("Background opacity", "0%", "50%", "100%") with { DefaultNumber = 1 }),
@@ -388,17 +389,17 @@ public sealed partial class SettingsPage : Page
             Sec("Timing",
                 K(SettingsService.SubtitlesDelay, S("Subtitle delay", "-5 s", "0 s", "+5 s") with { DefaultNumber = 1 })),
             Sec("On-Screen Messages",
-                T("Show feedback for shortcuts", true),
-                S("Show feedback for", "0.5 s", "5 s"),
-                T("Show filename when a video starts", true),
-                S("Show filename for", "1 s", "10 s")),
+                K(SettingsService.SubtitlesFeedbackShortcuts, T("Show feedback for shortcuts", true)),
+                K(SettingsService.SubtitlesFeedbackDuration, S("Show feedback for", "0.5 s", "5 s")),
+                K(SettingsService.SubtitlesShowFileName, T("Show filename when a video starts", true)),
+                K(SettingsService.SubtitlesFileNameDuration, S("Show filename for", "1 s", "10 s"))),
             new SettingSection("Advanced Options", new[]
             {
-                X("Load subtitles from these folders"),
-                T("Ignore styling in ASS and SSA subtitles"),
-                X("Shadow angle", "0"),
-                C("Text direction", "Automatic", "Automatic", "Left to right", "Right to left"),
-                X("Monospace font", "System monospace")
+                K(SettingsService.SubtitlesExtraFolders, X("Load subtitles from these folders")),
+                K(SettingsService.SubtitlesIgnoreAssStyling, T("Ignore styling in ASS and SSA subtitles")),
+                K(SettingsService.SubtitlesShadowAngle, X("Shadow angle", "0")),
+                K(SettingsService.SubtitlesTextDirection, C("Text direction", "Automatic", "Automatic", "Left to right", "Right to left")),
+                K(SettingsService.SubtitlesMonospaceFont, X("Monospace font", "System monospace"))
             }, Advanced: true)
         }),
 
@@ -492,20 +493,109 @@ public sealed partial class SettingsPage : Page
 
     private static readonly IReadOnlyDictionary<string, string> CategoryGlyphs = new Dictionary<string, string>
     {
-        ["general"] = "\uE713",
-        ["interface"] = "\uE8A9",
-        ["privacy"] = "\uE72E",
-        ["controls"] = "\uE92E",
-        ["playback"] = "\uE768",
-        ["video"] = "\uE714",
-        ["audio"] = "\uE8D6",
-        ["subtitles"] = "\uE7F6",
-        ["library"] = "\uE8B7",
-        ["network"] = "\uE968",
-        ["performance"] = "\uE86F",
-        ["recording"] = "\uE7C8",
-        ["extensions"] = "\uE710",
-        ["about"] = "\uE946"
+        ["general"] = "\uE270",
+        ["interface"] = "\uE5DA",
+        ["privacy"] = "\uE2FA",
+        ["controls"] = "\uE2D8",
+        ["playback"] = "\uE3D0",
+        ["video"] = "\uE2CA",
+        ["audio"] = "\uE33C",
+        ["subtitles"] = "\uE1A8",
+        ["library"] = "\uE24A",
+        ["network"] = "\uE288",
+        ["performance"] = "\uE628",
+        ["recording"] = "\uE3EE",
+        ["extensions"] = "\uE3D4",
+        ["about"] = "\uE2CE"
+    };
+
+    // Natural-language style settings search: query tokens are expanded
+    // through this synonym map and scored against each row's label,
+    // description, options, section and category (stemmed token match).
+    private static readonly HashSet<string> SearchStopWords = new()
+    {
+        "the", "a", "an", "for", "to", "of", "in", "on", "my", "i", "me", "please",
+        "how", "do", "does", "is", "are", "can", "you", "setting", "settings",
+        "option", "options", "change", "turn", "set", "make", "get", "want",
+        "need", "with", "when", "it", "this", "that"
+    };
+
+    private static readonly Dictionary<string, string[]> SearchSynonyms = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["dark"] = new[] { "theme", "appearance", "light" },
+        ["light"] = new[] { "theme", "appearance", "dark", "bright" },
+        ["bright"] = new[] { "theme", "color" },
+        ["colour"] = new[] { "color" },
+        ["color"] = new[] { "colour", "accent" },
+        ["accent"] = new[] { "color", "colour" },
+        ["sound"] = new[] { "audio", "volume" },
+        ["loud"] = new[] { "volume", "loudness" },
+        ["quiet"] = new[] { "volume", "loudness", "night" },
+        ["volume"] = new[] { "audio", "loudness" },
+        ["night"] = new[] { "loudness", "normalize" },
+        ["bigger"] = new[] { "fullscreen", "zoom", "size" },
+        ["big"] = new[] { "fullscreen", "zoom", "size", "large" },
+        ["small"] = new[] { "size", "compact" },
+        ["large"] = new[] { "size", "fullscreen" },
+        ["fullscreen"] = new[] { "full", "screen" },
+        ["full"] = new[] { "fullscreen" },
+        ["screen"] = new[] { "display", "fullscreen", "monitor" },
+        ["monitor"] = new[] { "screen", "display" },
+        ["caption"] = new[] { "subtitle" },
+        ["hide"] = new[] { "hidden", "auto", "controls" },
+        ["hidden"] = new[] { "hide", "auto" },
+        ["visible"] = new[] { "show" },
+        ["language"] = new[] { "english", "spanish", "french", "german" },
+        ["startup"] = new[] { "launch", "open", "start" },
+        ["launch"] = new[] { "startup", "open", "start" },
+        ["auto"] = new[] { "automatically" },
+        ["window"] = new[] { "size", "position", "remember" },
+        ["slow"] = new[] { "performance", "decoding", "buffering", "hardware" },
+        ["fast"] = new[] { "performance", "buffering" },
+        ["buffering"] = new[] { "buffer", "network" },
+        ["buffer"] = new[] { "buffering" },
+        ["download"] = new[] { "online", "internet", "search" },
+        ["online"] = new[] { "internet", "download", "network" },
+        ["internet"] = new[] { "online", "network", "proxy" },
+        ["network"] = new[] { "internet", "stream", "proxy" },
+        ["stream"] = new[] { "network", "online", "radio" },
+        ["delay"] = new[] { "timing", "sync", "late", "early" },
+        ["early"] = new[] { "delay" },
+        ["late"] = new[] { "delay" },
+        ["eq"] = new[] { "equalizer" },
+        ["equalizer"] = new[] { "eq", "bass", "treble" },
+        ["bass"] = new[] { "equalizer", "audio" },
+        ["treble"] = new[] { "equalizer", "audio" },
+        ["sleep"] = new[] { "timer", "shutdown" },
+        ["background"] = new[] { "wallpaper" },
+        ["wallpaper"] = new[] { "background" },
+        ["privacy"] = new[] { "history", "track" },
+        ["history"] = new[] { "privacy", "played" },
+        ["delete"] = new[] { "clear", "reset", "remove" },
+        ["remove"] = new[] { "clear", "delete", "reset" },
+        ["reset"] = new[] { "clear", "default" },
+        ["default"] = new[] { "reset" },
+        ["update"] = new[] { "upgrade", "version" },
+        ["version"] = new[] { "update" },
+        ["theme"] = new[] { "appearance", "dark", "light" },
+        ["appearance"] = new[] { "theme" },
+        ["font"] = new[] { "typeface" },
+        ["typeface"] = new[] { "font" },
+        ["keyboard"] = new[] { "shortcut", "keys", "controls" },
+        ["shortcut"] = new[] { "keyboard", "keys" },
+        ["keys"] = new[] { "keyboard", "shortcut" },
+        ["mouse"] = new[] { "pointer", "cursor" },
+        ["pointer"] = new[] { "mouse", "cursor" },
+        ["search"] = new[] { "find", "look" },
+        ["find"] = new[] { "search" },
+        ["play"] = new[] { "playback" },
+        ["playback"] = new[] { "play" },
+        ["pause"] = new[] { "stop", "play" },
+        ["stop"] = new[] { "pause" },
+        ["speed"] = new[] { "rate", "playback" },
+        ["rate"] = new[] { "speed", "playback" },
+        ["quality"] = new[] { "resolution", "monitor" },
+        ["resolution"] = new[] { "quality", "monitor" }
     };
 
     private static readonly Dictionary<string, string> AccentHexByName = new(StringComparer.OrdinalIgnoreCase)
@@ -752,7 +842,7 @@ public sealed partial class SettingsPage : Page
         // alignment left it at a stale intrinsic width, pushed right and
         // overflowing the window at wide sizes.
         SettingsContentHost.Width = Math.Clamp(
-            width - (compact ? 0 : 200) - (compact ? 56 : 64), 280, 1200);
+            width - (compact ? 0 : 200) - 32 - (compact ? 70 : 78), 280, 1200);
         CompactCategoryPicker.Visibility = compact && string.IsNullOrWhiteSpace(SettingsSearchBox.Text)
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -1046,7 +1136,7 @@ public sealed partial class SettingsPage : Page
 
     private UIElement? CreateEngineNotice(string categoryId)
     {
-        if (categoryId is not ("audio" or "video" or "playback"))
+        if (categoryId is not ("audio" or "video" or "playback" or "subtitles"))
         {
             return null;
         }
@@ -1073,6 +1163,7 @@ public sealed partial class SettingsPage : Page
             {
                 "audio" => "Output device selection, media role, preferred audio language and the audio processing chain (equalizer, loudness, night mode, replay gain, spatial audio, stereo widening, compressor, chorus, karaoke and pitch) work on both engines. Speaker setup, pass-through, Dolby Surround detection and resampling quality are rendered by libVLC.",
                 "video" => "Framing (aspect ratio, crop, zoom and position), snapshots and screensaver blocking work on both engines. Deinterlacing, picture adjustments, monitor pixel aspect, preferred quality and desktop wallpaper are rendered by libVLC.",
+                "subtitles" => "Subtitle font, size, colours, outline and background apply on both engines. Shadow, text direction and embedded-track encoding are rendered by libVLC; the Windows caption style has no shadow or direction settings.",
                 _ => "Pausing when another app plays audio, default audio and subtitle track selection and the default optical drive work on both engines. Disc menu language, AVI repair and preloading matching .mkv files are rendered by libVLC."
             },
             TextWrapping = TextWrapping.Wrap,
@@ -1103,41 +1194,164 @@ public sealed partial class SettingsPage : Page
         HighlightCategory(null);
         SettingsContentHost.Children.Clear();
 
-        var found = 0;
+        var scored = new List<(SettingsCategory Category, SettingSection Section, SettingRow Row, int Score)>();
         foreach (var category in Categories)
         {
             foreach (var section in category.Sections)
             {
-                var matches = section.Rows
-                    .Where(row => Matches(row, section, category, query))
-                    .ToList();
-                if (matches.Count == 0)
+                foreach (var row in section.Rows)
                 {
-                    continue;
+                    var score = ScoreRow(row, section, category, query);
+                    if (score > 0)
+                    {
+                        scored.Add((category, section, row, score));
+                    }
                 }
-
-                found += matches.Count;
-                SettingsContentHost.Children.Add(CreateSectionCard(
-                    new SettingSection($"{category.Title} — {section.Title}", matches),
-                    category.Id));
             }
         }
 
-        if (found == 0)
+        if (scored.Count == 0)
         {
             SettingsContentHost.Children.Add(new TextBlock
             {
-                Text = $"No settings match “{query}”.",
+                Text = $"No settings match â€œ{query}â€.",
                 Style = (Style)Application.Current.Resources["SettingsRowLabelStyle"],
                 TextWrapping = TextWrapping.Wrap
             });
+            return;
+        }
+
+        foreach (var group in scored
+            .GroupBy(item => (item.Category, item.Section))
+            .OrderByDescending(group => group.Max(item => item.Score)))
+        {
+            var matches = group
+                .OrderByDescending(item => item.Score)
+                .Select(item => item.Row)
+                .ToList();
+            SettingsContentHost.Children.Add(CreateSectionCard(
+                new SettingSection($"{group.Key.Category.Title} â€” {group.Key.Section.Title}", matches),
+                group.Key.Category.Id));
         }
     }
 
-    private static bool Matches(SettingRow row, SettingSection section, SettingsCategory category, string query)
+    /// <summary>Scores a row against a natural-language query: tokens are
+    /// stemmed, stopwords dropped, synonyms expanded, then matched against
+    /// label (Ã—3), description (Ã—2) and section/category/options (Ã—1),
+    /// with a bonus for the whole query appearing in the label.</summary>
+    private static int ScoreRow(SettingRow row, SettingSection section, SettingsCategory category, string query)
     {
-        return new[] { row.Label, row.Value ?? string.Empty, section.Title, category.Title, category.Header }
-            .Any(value => value.Contains(query, StringComparison.OrdinalIgnoreCase));
+        var tokens = ExpandQueryTokens(query);
+        if (tokens.Count == 0)
+        {
+            return 0;
+        }
+
+        var fields = new (HashSet<string> Words, int Weight)[]
+        {
+            (Tokenize(row.Label), 3),
+            (Tokenize(row.Description ?? string.Empty), 2),
+            (Tokenize(row.Options is null ? string.Empty : string.Join(" ", row.Options)), 1),
+            (Tokenize(section.Title), 1),
+            (Tokenize(category.Title), 1),
+            (Tokenize(category.Header), 1),
+            (Tokenize(row.Value ?? string.Empty), 1)
+        };
+
+        var score = 0;
+        foreach (var token in tokens)
+        {
+            var best = 0;
+            foreach (var (words, weight) in fields)
+            {
+                if (words.Contains(token))
+                {
+                    best = Math.Max(best, weight * 2);
+                }
+                else if (words.Any(word => word.Contains(token) || token.Contains(word)))
+                {
+                    best = Math.Max(best, weight);
+                }
+            }
+
+            score += best;
+        }
+
+        if (row.Label.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            score += 5;
+        }
+
+        return score;
+    }
+
+    private static HashSet<string> ExpandQueryTokens(string query)
+    {
+        var expanded = new HashSet<string>();
+        foreach (var token in Tokenize(query))
+        {
+            if (SearchStopWords.Contains(token))
+            {
+                continue;
+            }
+
+            expanded.Add(token);
+            if (SearchSynonyms.TryGetValue(token, out var synonyms))
+            {
+                foreach (var synonym in synonyms)
+                {
+                    expanded.Add(Stem(synonym));
+                }
+            }
+        }
+
+        return expanded;
+    }
+
+    private static HashSet<string> Tokenize(string text)
+    {
+        var tokens = new HashSet<string>();
+        var current = new StringBuilder();
+        foreach (var ch in text.ToLowerInvariant())
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                current.Append(ch);
+            }
+            else if (current.Length > 0)
+            {
+                tokens.Add(Stem(current.ToString()));
+                current.Clear();
+            }
+        }
+
+        if (current.Length > 0)
+        {
+            tokens.Add(Stem(current.ToString()));
+        }
+
+        return tokens;
+    }
+
+    private static string Stem(string word)
+    {
+        if (word.Length > 4 && word.EndsWith("ing", StringComparison.Ordinal))
+        {
+            word = word[..^3];
+        }
+        else if (word.Length > 3 && word.EndsWith("ed", StringComparison.Ordinal))
+        {
+            word = word[..^2];
+        }
+
+        if (word.Length > 3
+            && word.EndsWith("s", StringComparison.Ordinal)
+            && !word.EndsWith("ss", StringComparison.Ordinal))
+        {
+            word = word[..^1];
+        }
+
+        return word;
     }
 
     public void RefreshThemeBrushes()

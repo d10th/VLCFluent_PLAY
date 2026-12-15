@@ -22,6 +22,8 @@
   <ItemGroup>
     <Content Include="Assets\*.png" Exclude="Assets\AppIcon.png" />
     <Content Include="Assets\*.svg" />
+    <Content Include="Assets\*.ttf" />
+    <Content Include="Assets\Phosphor-LICENSE.txt" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,4 +1,4 @@
-using Microsoft.UI.Windowing;
+﻿using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml;
@@ -8,6 +8,7 @@ using Windows.Storage;
 using Windows.Storage.AccessCache;
 using Windows.Storage.Pickers;
 using System.Collections.ObjectModel;
+using System.Text;
 using WinRT.Interop;
 using LibVLCSharp.Shared;
 using LibVLCSharp.Platforms.Windows;
@@ -163,6 +164,11 @@ public sealed partial class HomePage : Page
     public HomePage()
     {
         InitializeComponent();
+        _subtitleOverlayBlocks = new[]
+        {
+            SubtitleShadowText, SubtitleHaloNorth, SubtitleHaloSouth,
+            SubtitleHaloWest, SubtitleHaloEast, SubtitleOverlayMain
+        };
         BuildWaveform();
         RefreshBrandBrushes();
         ApplyInitialSettings();
@@ -360,6 +366,224 @@ public sealed partial class HomePage : Page
         }
     }
 
+    private DispatcherQueueTimer? _feedbackTimer;
+    private TextBlock[] _subtitleOverlayBlocks = Array.Empty<TextBlock>();
+    private TimedMetadataTrack? _overlaySubtitleTrack;
+
+    /// <summary>Shows transient on-screen feedback (play/pause, seek,
+    /// volume, filename at start) for the configured duration.</summary>
+    private void ShowPlaybackFeedback(string text, string gateKey, string durationKey, double fallbackSeconds)
+    {
+        if (!SettingsService.IsOn(gateKey, true) || string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        PlaybackFeedbackText.Text = text;
+        PlaybackFeedbackBorder.Visibility = Visibility.Visible;
+        var durationText = SettingsService.Get(durationKey, string.Empty);
+        var seconds = double.TryParse(durationText.Split(' ')[0], out var parsed) && parsed > 0
+            ? parsed
+            : fallbackSeconds;
+        _feedbackTimer ??= DispatcherQueue.CreateTimer();
+        _feedbackTimer.Interval = TimeSpan.FromSeconds(seconds);
+        _feedbackTimer.Tick -= HidePlaybackFeedback;
+        _feedbackTimer.Tick += HidePlaybackFeedback;
+        _feedbackTimer.Stop();
+        _feedbackTimer.Start();
+    }
+
+    private void HidePlaybackFeedback(DispatcherQueueTimer sender, object args)
+        => PlaybackFeedbackBorder.Visibility = Visibility.Collapsed;
+
+    /// <summary>Applies the subtitle appearance settings to the Windows
+    /// engine's subtitle overlay (used when the libVLC appearance renderer
+    /// is selected): font, size, colours, outline halo, shadow, position
+    /// and direction all come from the subtitle settings.</summary>
+    private void ApplyWindowsCaptionStyle()
+    {
+        try
+        {
+            var font = SettingsService.Get(SettingsService.SubtitlesMonospaceFont, string.Empty);
+            if (string.IsNullOrWhiteSpace(font)
+                || font.StartsWith("System", StringComparison.OrdinalIgnoreCase))
+            {
+                font = SettingsService.Get(SettingsService.SubtitlesFont, "Segoe UI");
+                if (font.StartsWith("System", StringComparison.OrdinalIgnoreCase))
+                {
+                    font = "Segoe UI";
+                }
+            }
+
+            var scale = Math.Max(0.4, (PlaybackView.ActualHeight > 0 ? PlaybackView.ActualHeight : 720) / 1080.0);
+            var fontSizeCombo = SettingsService.Get(SettingsService.SubtitlesFontSize, "Automatic");
+            var fontSize = SettingsService.Get(SettingsService.SubtitlesSizeValues, "Relative")
+                .Equals("Pixels", StringComparison.OrdinalIgnoreCase)
+                    ? fontSizeCombo switch { "Medium" => 38, "Large" => 48, "Small" => 24, _ => 32 }
+                    : fontSizeCombo switch { "Medium" => 24, "Large" => 30, "Small" => 14, _ => 20 } * scale;
+            var textOpacity = ParsePercent(SettingsService.Get(SettingsService.SubtitlesTextOpacity, "100%"), 100);
+            var foreground = WithOpacity(
+                ParseColor(SettingsService.Get(SettingsService.SubtitlesTextColor, "#FFFFFF")), textOpacity);
+            var outlineColor = WithOpacity(
+                ParseColor(SettingsService.Get(SettingsService.SubtitlesOutlineColor, "#000000")), textOpacity);
+            var outlineWidth = SettingsService.Get(SettingsService.SubtitlesOutlineThickness, "Normal") switch
+            {
+                "Thin" => 1.0,
+                "Thick" => 3.0,
+                _ => 2.0
+            } * scale;
+            var bold = SettingsService.IsOn(SettingsService.SubtitlesBold);
+            foreach (var block in _subtitleOverlayBlocks)
+            {
+                block.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(font);
+                block.FontSize = fontSize;
+                block.FontWeight = bold
+                    ? Microsoft.UI.Text.FontWeights.SemiBold
+                    : Microsoft.UI.Text.FontWeights.Normal;
+            }
+
+            SubtitleOverlayMain.Foreground = new SolidColorBrush(foreground);
+            SubtitleHaloNorth.Foreground = new SolidColorBrush(outlineColor);
+            SubtitleHaloSouth.Foreground = new SolidColorBrush(outlineColor);
+            SubtitleHaloWest.Foreground = new SolidColorBrush(outlineColor);
+            SubtitleHaloEast.Foreground = new SolidColorBrush(outlineColor);
+            SubtitleHaloNorth.Margin = new Thickness(0, -outlineWidth, 0, 0);
+            SubtitleHaloSouth.Margin = new Thickness(0, outlineWidth, 0, 0);
+            SubtitleHaloWest.Margin = new Thickness(-outlineWidth, 0, 0, 0);
+            SubtitleHaloEast.Margin = new Thickness(outlineWidth, 0, 0, 0);
+
+            var shadowOn = SettingsService.IsOn(SettingsService.SubtitlesShadow);
+            SubtitleShadowText.Visibility = shadowOn ? Visibility.Visible : Visibility.Collapsed;
+            if (shadowOn)
+            {
+                var distance = SettingsService.Get(SettingsService.SubtitlesShadowDistance, "Small") switch
+                {
+                    "Large" => 6.0,
+                    "Medium" => 4.0,
+                    _ => 2.0
+                } * scale;
+                var angle = double.TryParse(
+                        SettingsService.Get(SettingsService.SubtitlesShadowAngle, "45"), out var parsedAngle)
+                    ? parsedAngle * Math.PI / 180.0
+                    : Math.PI / 4;
+                SubtitleShadowText.Foreground = new SolidColorBrush(
+                    ParseColor(SettingsService.Get(SettingsService.SubtitlesShadowColor, "#000000")));
+                SubtitleShadowText.Margin = new Thickness(
+                    Math.Cos(angle) * distance,
+                    Math.Sin(angle) * distance,
+                    0,
+                    0);
+            }
+
+            var backgroundBox = SettingsService.Get(SettingsService.SubtitlesBackground, "None")
+                .Equals("Box", StringComparison.OrdinalIgnoreCase);
+            SubtitleOverlayBorder.Background = backgroundBox
+                ? new SolidColorBrush(WithOpacity(
+                    ParseColor(SettingsService.Get(SettingsService.SubtitlesBackgroundColor, "#000000")),
+                    ParsePercent(SettingsService.Get(SettingsService.SubtitlesBackgroundOpacity, "50%"), 50)))
+                : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+
+            switch (SettingsService.Get(SettingsService.SubtitlesVerticalPosition, "Bottom"))
+            {
+                case "Top":
+                    SubtitleOverlayBorder.VerticalAlignment = VerticalAlignment.Top;
+                    SubtitleOverlayBorder.Margin = new Thickness(0, 84, 0, 0);
+                    break;
+                case "Middle":
+                    SubtitleOverlayBorder.VerticalAlignment = VerticalAlignment.Center;
+                    SubtitleOverlayBorder.Margin = new Thickness(0);
+                    break;
+                default:
+                    SubtitleOverlayBorder.VerticalAlignment = VerticalAlignment.Bottom;
+                    SubtitleOverlayBorder.Margin = new Thickness(0, 0, 0, 120);
+                    break;
+            }
+
+            SubtitleOverlayBorder.FlowDirection =
+                SettingsService.Get(SettingsService.SubtitlesTextDirection, "Automatic")
+                    .Equals("Right to left", StringComparison.OrdinalIgnoreCase)
+                    ? Microsoft.UI.Xaml.FlowDirection.RightToLeft
+                    : Microsoft.UI.Xaml.FlowDirection.LeftToRight;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log("Warning", $"Windows subtitle overlay style could not be applied: {ex.Message}");
+        }
+    }
+
+    private void SetSubtitleOverlayText(string text)
+    {
+        var clean = CleanCueText(text);
+        foreach (var block in _subtitleOverlayBlocks)
+        {
+            block.Text = clean;
+        }
+
+        SubtitleOverlayBorder.Visibility = string.IsNullOrWhiteSpace(clean)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+
+    private static string CleanCueText(string text)
+    {
+        var stripped = new StringBuilder();
+        var inTag = false;
+        foreach (var ch in text)
+        {
+            if (ch == '{')
+            {
+                inTag = true;
+                continue;
+            }
+
+            if (ch == '}')
+            {
+                inTag = false;
+                continue;
+            }
+
+            if (!inTag)
+            {
+                stripped.Append(ch);
+            }
+        }
+
+        return stripped.ToString().Replace("\\N", "\n").Trim();
+    }
+
+    private void WindowsSubtitleCueEntered(
+        TimedMetadataTrack sender, Windows.Media.Core.MediaCueEventArgs args)
+        => SetSubtitleOverlayText((args.Cue as Windows.Media.Core.TimedTextCue) is { } cue
+            ? string.Join("\n", cue.Lines.Select(line => line.Text))
+            : string.Empty);
+
+    private void WindowsSubtitleCueExited(
+        TimedMetadataTrack sender, Windows.Media.Core.MediaCueEventArgs args)
+        => SetSubtitleOverlayText(string.Empty);
+
+    private void UnsubscribeSubtitleOverlayCues()
+    {
+        if (_overlaySubtitleTrack is null)
+        {
+            return;
+        }
+
+        _overlaySubtitleTrack.CueEntered -= WindowsSubtitleCueEntered;
+        _overlaySubtitleTrack.CueExited -= WindowsSubtitleCueExited;
+        _overlaySubtitleTrack = null;
+        SetSubtitleOverlayText(string.Empty);
+    }
+
+    private static Windows.UI.Color WithOpacity(Windows.UI.Color color, int percent)
+        => Windows.UI.Color.FromArgb(
+            (byte)Math.Clamp(Math.Round(percent * 2.55), 1, 255), color.R, color.G, color.B);
+
+    private static int ParsePercent(string value, int fallback)
+    {
+        var trimmed = value.Trim().TrimEnd('%');
+        return double.TryParse(trimmed, out var parsed) ? (int)Math.Clamp(parsed, 0, 100) : fallback;
+    }
+
     private void ApplySubtitleDelayToEngine()
     {
         var microseconds = SettingsService.GetSubtitleDelayMicroseconds();
@@ -453,7 +677,7 @@ public sealed partial class HomePage : Page
         public bool IsFolder { get; init; }
         public string FolderPath { get; init; } = string.Empty;
         public string FolderMetaText { get; init; } = string.Empty;
-        public string IconGlyph => IsFolder ? "\uE8B7" : "\uE8A5";
+        public string IconGlyph => IsFolder ? "\uE24A" : "\uEA22";
         public string FileType { get; init; } = string.Empty;
         public string Artist { get; init; } = string.Empty;
         public string Album { get; init; } = string.Empty;
@@ -504,7 +728,7 @@ public sealed partial class HomePage : Page
             ? FolderMetaText
             : string.IsNullOrEmpty(_durationText)
                 ? TypeLabel
-                : $"{_durationText}  ·  {TypeLabel}";
+                : $"{_durationText}  Â·  {TypeLabel}";
 
         public void SetDurationText(string durationText) => DurationText = durationText;
 
@@ -555,6 +779,11 @@ public sealed partial class HomePage : Page
         }
 
         UpdatePlayButton();
+        ShowPlaybackFeedback(
+            IsPlaybackPlaying ? "Playing" : "Paused",
+            SettingsService.SubtitlesFeedbackShortcuts,
+            SettingsService.SubtitlesFeedbackDuration,
+            0.5);
     }
 
     private void PreviousButton_Click(object sender, RoutedEventArgs e)
@@ -621,7 +850,7 @@ public sealed partial class HomePage : Page
     private void UpdateMuteButtons()
     {
         var muted = _isMuted || !IsAudioEnabled;
-        var glyph = muted ? "\uE74F" : "\uE767";
+        var glyph = muted ? "\uE45C" : "\uE44A";
         var name = !IsAudioEnabled ? "Audio is disabled in settings" : muted ? "Unmute" : "Mute";
         MuteButton.Content = glyph;
         CompactMuteButton.Content = glyph;
@@ -662,7 +891,7 @@ public sealed partial class HomePage : Page
             if (_currentFile is not null && HasPlaybackSource)
             {
                 var position = CurrentPositionMs;
-                var display = $"{NowPlayingTitle.Text}  ·  {FormatTime(TimeSpan.FromMilliseconds(position))}";
+                var display = $"{NowPlayingTitle.Text}  Â·  {FormatTime(TimeSpan.FromMilliseconds(position))}";
                 _bookmarks.Add(new PlaybackBookmark(_currentFile.Path, NowPlayingTitle.Text, position, display));
             }
         };
@@ -801,14 +1030,14 @@ public sealed partial class HomePage : Page
             });
         }
         flyout.Items.Add(tracks);
-        flyout.Items.Add(CreateMenuItem("Open subtitle file…", OpenSubtitleFile_Click));
-        flyout.Items.Add(CreateMenuItem("Download subtitles from the internet…", DownloadSubtitles_Click));
+        flyout.Items.Add(CreateMenuItem("Open subtitle fileâ€¦", OpenSubtitleFile_Click));
+        flyout.Items.Add(CreateMenuItem("Download subtitles from the internetâ€¦", DownloadSubtitles_Click));
         flyout.Items.Add(new MenuFlyoutSeparator());
-        flyout.Items.Add(CreateMenuItem("Subtitle delay −0.5 s", -500000L, SubtitleDelay_Click));
+        flyout.Items.Add(CreateMenuItem("Subtitle delay âˆ’0.5 s", -500000L, SubtitleDelay_Click));
         flyout.Items.Add(CreateMenuItem("Subtitle delay +0.5 s", 500000L, SubtitleDelay_Click));
         flyout.Items.Add(new MenuFlyoutItem
         {
-            Text = $"Caption style: {(SubtitleRendererPreference.Equals("Windows", StringComparison.OrdinalIgnoreCase) ? "Windows" : "PLAY")} · Engine: {PlaybackEnginePreference}",
+            Text = $"Caption style: {(SubtitleRendererPreference.Equals("Windows", StringComparison.OrdinalIgnoreCase) ? "Windows" : "PLAY")} Â· Engine: {PlaybackEnginePreference}",
             IsEnabled = false
         });
         flyout.ShowAt(SubtitlesButton);
@@ -898,12 +1127,135 @@ public sealed partial class HomePage : Page
         }
     }
 
+    /// <summary>Applies external-subtitle transforms both engines share:
+    /// stripping ASS/SSA styling (when requested) and forcing text-direction
+    /// marks. Returns the original file when no transform applies.</summary>
+    private async Task<StorageFile> PrepareSubtitleFileAsync(StorageFile file)
+    {
+        var extension = System.IO.Path.GetExtension(file.Path);
+        var ignoreStyling = SettingsService.IsOn(SettingsService.SubtitlesIgnoreAssStyling);
+        var direction = SettingsService.Get(SettingsService.SubtitlesTextDirection, "Automatic");
+        var isAss = extension.Equals(".ass", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".ssa", StringComparison.OrdinalIgnoreCase);
+        if ((!ignoreStyling && direction.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
+            || string.IsNullOrWhiteSpace(file.Path))
+        {
+            return file;
+        }
+
+        try
+        {
+            var text = await FileIO.ReadTextAsync(file);
+            if (ignoreStyling && isAss)
+            {
+                text = StripAssStyling(text);
+            }
+
+            if (direction.Equals("Right to left", StringComparison.OrdinalIgnoreCase))
+            {
+                text = AddDirectionMarks(text, '\u200F');
+            }
+            else if (direction.Equals("Left to right", StringComparison.OrdinalIgnoreCase))
+            {
+                text = AddDirectionMarks(text, '\u200E');
+            }
+
+            var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(
+                "PreparedSubtitles", CreationCollisionOption.OpenIfExists);
+            var prepared = await folder.CreateFileAsync(
+                System.IO.Path.GetFileName(file.Path), CreationCollisionOption.ReplaceExisting);
+            await FileIO.WriteTextAsync(prepared, text);
+            return prepared;
+        }
+        catch (Exception)
+        {
+            return file;
+        }
+    }
+
+    private static string StripAssStyling(string assText)
+    {
+        var builder = new StringBuilder();
+        foreach (var rawLine in assText.Split('\n'))
+        {
+            var line = rawLine.TrimEnd('\r');
+            if (line.StartsWith("Style:", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (line.StartsWith("Dialogue:", StringComparison.OrdinalIgnoreCase))
+            {
+                var stripped = new StringBuilder();
+                var inTag = false;
+                foreach (var ch in line)
+                {
+                    if (ch == '{')
+                    {
+                        inTag = true;
+                        continue;
+                    }
+
+                    if (ch == '}')
+                    {
+                        inTag = false;
+                        continue;
+                    }
+
+                    if (!inTag)
+                    {
+                        stripped.Append(ch);
+                    }
+                }
+
+                line = stripped.ToString();
+            }
+
+            builder.Append(line).Append('\n');
+        }
+
+        return builder.ToString();
+    }
+
+    private static string AddDirectionMarks(string text, char mark)
+    {
+        var builder = new StringBuilder();
+        foreach (var rawLine in text.Split('\n'))
+        {
+            var line = rawLine.TrimEnd('\r');
+            if (line.StartsWith("Dialogue:", StringComparison.OrdinalIgnoreCase))
+            {
+                // Dialogue text starts after the 9th field comma.
+                var commas = 0;
+                var index = -1;
+                for (var i = 0; i < line.Length; i++)
+                {
+                    if (line[i] == ',' && ++commas == 9)
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+
+                if (index >= 0 && index + 1 < line.Length)
+                {
+                    line = line[..(index + 1)] + mark + line[(index + 1)..];
+                }
+            }
+
+            builder.Append(line).Append('\n');
+        }
+
+        return builder.ToString();
+    }
+
     private async Task<bool> AttachSubtitleFileAsync(StorageFile file)
     {
         var attached = false;
+        var effectiveFile = await PrepareSubtitleFileAsync(file);
         if (IsLibVlcEngineActive && _mediaPlayer is not null)
         {
-            var subtitleUri = new Uri(file.Path).AbsoluteUri;
+            var subtitleUri = new Uri(effectiveFile.Path).AbsoluteUri;
             attached = _mediaPlayer.AddSlave(MediaSlaveType.Subtitle, subtitleUri, true);
             if (attached)
             {
@@ -912,7 +1264,7 @@ public sealed partial class HomePage : Page
         }
         else if (IsWindowsEngineActive)
         {
-            attached = await AttachWindowsSubtitleFileAsync(file);
+            attached = await AttachWindowsSubtitleFileAsync(effectiveFile);
         }
 
         if (attached
@@ -971,7 +1323,7 @@ public sealed partial class HomePage : Page
         };
         var statusText = new TextBlock
         {
-            Text = "Searching OpenSubtitles…",
+            Text = "Searching OpenSubtitlesâ€¦",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.75
         };
@@ -1032,7 +1384,7 @@ public sealed partial class HomePage : Page
             resultsList.Items.Clear();
             ring.IsActive = true;
             ring.Visibility = Visibility.Visible;
-            statusText.Text = $"Searching for \u201c{query}\u201d…";
+            statusText.Text = $"Searching for \u201c{query}\u201dâ€¦";
 
             try
             {
@@ -1049,7 +1401,7 @@ public sealed partial class HomePage : Page
                     var title = new TextBlock { Text = result.Name, TextTrimming = TextTrimming.CharacterEllipsis };
                     var detail = new TextBlock
                     {
-                        Text = $"{OnlineSubtitleService.LanguageDisplayName(result.LanguageId)} · {result.Format.ToUpperInvariant()} · {result.Downloads:N0} downloads",
+                        Text = $"{OnlineSubtitleService.LanguageDisplayName(result.LanguageId)} Â· {result.Format.ToUpperInvariant()} Â· {result.Downloads:N0} downloads",
                         Opacity = 0.7,
                         FontSize = 12
                     };
@@ -1102,7 +1454,7 @@ public sealed partial class HomePage : Page
             {
                 dialog.IsPrimaryButtonEnabled = false;
                 searchButton.IsEnabled = false;
-                statusText.Text = $"Downloading {selected.Name}…";
+                statusText.Text = $"Downloading {selected.Name}â€¦";
                 ring.IsActive = true;
                 ring.Visibility = Visibility.Visible;
 
@@ -1187,7 +1539,9 @@ public sealed partial class HomePage : Page
         {
             await RecreateLibVlcAsync();
         }
+        else if (IsWindowsEngineActive)
         {
+            ApplyWindowsCaptionStyle();
         }
     }
 
@@ -1217,7 +1571,7 @@ public sealed partial class HomePage : Page
         var speed = new MenuFlyoutSubItem { Text = "Speed" };
         foreach (var rate in new[] { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f })
         {
-            speed.Items.Add(CreateMenuItem($"{rate:0.##}×", rate, PlaybackRate_Click));
+            speed.Items.Add(CreateMenuItem($"{rate:0.##}Ã—", rate, PlaybackRate_Click));
         }
         playback.Items.Add(speed);
         var repeat = new MenuFlyoutSubItem { Text = "Repeat" };
@@ -1249,7 +1603,7 @@ public sealed partial class HomePage : Page
         {
             AppendTrackChoices(audioTracks, null, AudioTrack_Click);
         }
-        audio.Items.Add(CreateMenuItem("Audio delay −0.5 s", -500000L, AudioDelay_Click));
+        audio.Items.Add(CreateMenuItem("Audio delay âˆ’0.5 s", -500000L, AudioDelay_Click));
         audio.Items.Add(CreateMenuItem("Audio delay +0.5 s", 500000L, AudioDelay_Click));
         audio.Items.Add(audioTracks);
         flyout.Items.Add(audio);
@@ -1293,9 +1647,9 @@ public sealed partial class HomePage : Page
         flyout.Items.Add(video);
 
         var subtitles = new MenuFlyoutSubItem { Text = "Subtitles" };
-        subtitles.Items.Add(CreateMenuItem("Choose subtitle track…", ChooseSubtitleTrack_Click));
-        subtitles.Items.Add(CreateMenuItem("Open subtitle file…", OpenSubtitleFile_Click));
-        subtitles.Items.Add(CreateMenuItem("Subtitle delay −0.5 s", -500000L, SubtitleDelay_Click));
+        subtitles.Items.Add(CreateMenuItem("Choose subtitle trackâ€¦", ChooseSubtitleTrack_Click));
+        subtitles.Items.Add(CreateMenuItem("Open subtitle fileâ€¦", OpenSubtitleFile_Click));
+        subtitles.Items.Add(CreateMenuItem("Subtitle delay âˆ’0.5 s", -500000L, SubtitleDelay_Click));
         subtitles.Items.Add(CreateMenuItem("Subtitle delay +0.5 s", 500000L, SubtitleDelay_Click));
         flyout.Items.Add(subtitles);
 
@@ -1373,7 +1727,7 @@ public sealed partial class HomePage : Page
         var duration = TimeSpan.FromMilliseconds(CurrentDurationMs);
         var position = TimeSpan.FromMilliseconds(CurrentPositionMs);
         var rate = CurrentPlaybackRate;
-        var content = $"Position: {FormatTime(position)}\nDuration: {FormatTime(duration)}\nSpeed: {rate:0.##}×\nEngine: {_activeEngine}\nSource: {NowPlayingTitle.Text}";
+        var content = $"Position: {FormatTime(position)}\nDuration: {FormatTime(duration)}\nSpeed: {rate:0.##}Ã—\nEngine: {_activeEngine}\nSource: {NowPlayingTitle.Text}";
         var dialog = new ContentDialog { Title = "Playback statistics", Content = content, CloseButtonText = "Close", XamlRoot = XamlRoot };
         await dialog.ShowAsync();
     }
@@ -1747,6 +2101,22 @@ public sealed partial class HomePage : Page
                     ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
                 }
                 break;
+            case SettingsService.SubtitlesFont:
+            case SettingsService.SubtitlesFontSize:
+            case SettingsService.SubtitlesBold:
+            case SettingsService.SubtitlesTextColor:
+            case SettingsService.SubtitlesTextOpacity:
+            case SettingsService.SubtitlesOutlineColor:
+            case SettingsService.SubtitlesOutlineThickness:
+            case SettingsService.SubtitlesBackground:
+            case SettingsService.SubtitlesBackgroundColor:
+            case SettingsService.SubtitlesBackgroundOpacity:
+            case SettingsService.SubtitlesMonospaceFont:
+                if (IsWindowsEngineActive)
+                {
+                    ApplyWindowsCaptionStyle();
+                }
+                break;
             case SettingsService.VideoAspectRatio:
             case SettingsService.VideoCrop:
             case SettingsService.VideoDeinterlace:
@@ -1882,6 +2252,13 @@ public sealed partial class HomePage : Page
 
         SetPositionMs(Math.Clamp(CurrentPositionMs + deltaMilliseconds, 0, CurrentDurationMs));
         ShowPlaybackControls();
+        ShowPlaybackFeedback(
+            deltaMilliseconds >= 0
+                ? $"+{deltaMilliseconds / 1000.0:0} s"
+                : $"{deltaMilliseconds / 1000.0:0} s",
+            SettingsService.SubtitlesFeedbackShortcuts,
+            SettingsService.SubtitlesFeedbackDuration,
+            0.5);
     }
 
     public void ChangeVolumeByStep(double direction)
@@ -1889,6 +2266,11 @@ public sealed partial class HomePage : Page
         var step = SettingsService.GetNumber(SettingsService.AudioVolumeStep, 1);
         VolumeSlider.Value = Math.Clamp(VolumeSlider.Value + direction * step, 0, VolumeSlider.Maximum);
         ShowPlaybackControls();
+        ShowPlaybackFeedback(
+            $"Volume {VolumeSlider.Value:0}%",
+            SettingsService.SubtitlesFeedbackShortcuts,
+            SettingsService.SubtitlesFeedbackDuration,
+            0.5);
     }
 
     public void TakeSnapshotFromShortcut() => TakeSnapshot_Click(this, new RoutedEventArgs());
@@ -1915,6 +2297,9 @@ public sealed partial class HomePage : Page
         or SettingsService.SubtitlesOutlineColor or SettingsService.SubtitlesBackground
         or SettingsService.SubtitlesBackgroundColor or SettingsService.SubtitlesBackgroundOpacity
         or SettingsService.SubtitlesVerticalPosition
+        or SettingsService.SubtitlesTextEncoding or SettingsService.SubtitlesSizeValues
+        or SettingsService.SubtitlesShadow or SettingsService.SubtitlesShadowColor
+        or SettingsService.SubtitlesShadowDistance or SettingsService.SubtitlesIgnoreAssStyling
         or SettingsService.AudioEqualizer or SettingsService.AudioEqualizerTwoPass
         or SettingsService.AudioNormalizeLoudness or SettingsService.AudioNormalizeTarget
         or SettingsService.AudioNightMode or SettingsService.AudioReplayGain
@@ -3431,7 +3816,12 @@ public sealed partial class HomePage : Page
             App.MainWindow?.SetImmersivePlayback(true, PlaybackHeaderBar);
         }
 
-        FullScreenButton.Content = isFullScreen ? "\uE73F" : "\uE740";
+        ShowPlaybackFeedback(
+            isFullScreen ? "Full screen" : "Windowed",
+            SettingsService.SubtitlesFeedbackShortcuts,
+            SettingsService.SubtitlesFeedbackDuration,
+            0.5);
+        FullScreenButton.Content = isFullScreen ? "\uE1CE" : "\uE1D0";
         AutomationProperties.SetName(FullScreenButton, isFullScreen ? "Exit full screen" : "Full screen");
     }
 
@@ -3931,7 +4321,7 @@ public sealed partial class HomePage : Page
             SetLibraryPreviewFallback(_smartResumeFile);
             LibraryPreviewEyebrow.Text = "Smart Resume";
             LibraryNowPlayingTitle.Text = string.IsNullOrWhiteSpace(resume.Title) ? _smartResumeFile.Name : resume.Title;
-            var metadata = string.Join(" · ", new[] { resume.Artist, resume.Album }
+            var metadata = string.Join(" Â· ", new[] { resume.Artist, resume.Album }
                 .Where(value => !string.IsNullOrWhiteSpace(value)));
             LibraryNowPlayingSubtitle.Text = GetLibraryMediaSubtitle(_smartResumeFile, metadata);
             UpdateLibraryCardProgress(resume);
@@ -3979,8 +4369,8 @@ public sealed partial class HomePage : Page
     private void SetLibraryPreviewFallback(StorageFile? file)
     {
         LibraryResumeFallback.Text = file is not null && IsSupportedAudioType(file.FileType)
-            ? "\uE8D6"
-            : "\uE714";
+            ? "\uE33C"
+            : "\uE2CA";
     }
 
     private static string GetLibraryMediaSubtitle(StorageFile? file, string? metadata)
@@ -5079,7 +5469,7 @@ public sealed partial class HomePage : Page
     private void UpdatePlayButton()
     {
         var isPlaying = IsPlaybackPlaying;
-        var glyph = isPlaying ? "\uE769" : "\uE768";
+        var glyph = isPlaying ? "\uE39E" : "\uE3D0";
         var name = isPlaying ? "Pause" : "Play";
         PlayButton.Content = glyph;
         MiniPlayButton.Content = glyph;
@@ -5380,7 +5770,7 @@ public sealed partial class HomePage : Page
 
     /// <summary>
     /// The Open button docks beside the topmost section heading, as drawn:
-    /// Smart Resume/Now Playing first, then Recents, then Library — or the
+    /// Smart Resume/Now Playing first, then Recents, then Library â€” or the
     /// drilled-in header (folder/collection) when inside one.
     /// </summary>
     private void PlaceTopOpenButton()
@@ -5428,24 +5818,20 @@ public sealed partial class HomePage : Page
             return;
         }
 
-        // Size the columns to fill the available width instead of leaving
-        // the remainder as whitespace on the right.
+        // Fixed 300px cells everywhere (Recents, Library, folders): identical
+        // tile size and aligned columns across sections, matching the sketch.
         var columns = Math.Max(1, (int)(width / 300));
-        var itemWidth = width / columns;
-        foreach (var grid in new[] { MediaGrid, FolderGrid })
-        {
-            if (grid.ItemsPanelRoot is ItemsWrapGrid wrap)
-            {
-                wrap.ItemWidth = itemWidth;
-                wrap.ItemHeight = Math.Max(248, 248 * itemWidth / 300);
-            }
-        }
 
-        // Keep the collapsed Recents row exactly filled to the width.
-        if (!_recentsExpanded && columns != _recentsVisibleCount)
+        // Keep the collapsed Recents row filled to the width (a partially
+        // visible next item signals more in Show more).
+        if (!_recentsExpanded)
         {
-            _recentsVisibleCount = columns;
-            RefreshMediaView();
+            var recentsColumns = Math.Max(1, (int)Math.Ceiling(width / 300.0));
+            if (recentsColumns != _recentsVisibleCount)
+            {
+                _recentsVisibleCount = recentsColumns;
+                RefreshMediaView();
+            }
         }
 
         // Smart Resume/Now Playing card preview shrinks (then hides) as the
@@ -5636,13 +6022,13 @@ public sealed partial class HomePage : Page
                 _ => "No folders yet"
             };
             EmptyStateDescription.Text = "Add a folder to keep it in your library.";
-            EmptyStateIcon.Glyph = "\uE8B7";
+            EmptyStateIcon.Glyph = "\uE24A";
         }
         else if (_selectedFolderPath is not null)
         {
             EmptyStateTitle.Text = "No media in this folder";
             EmptyStateDescription.Text = "This folder has no matching media in your library.";
-            EmptyStateIcon.Glyph = "\uE8B7";
+            EmptyStateIcon.Glyph = "\uE24A";
         }
         else if (_activeCategory == "Recently watched" || _activeCategory == "Recent")
         {
@@ -5650,13 +6036,13 @@ public sealed partial class HomePage : Page
             EmptyStateDescription.Text = SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
                 ? "Media you play will appear here."
                 : "Recently watched is disabled in Privacy settings.";
-            EmptyStateIcon.Glyph = "\uE823";
+            EmptyStateIcon.Glyph = "\uE1A0";
         }
         else if (_activeCategory == "Unwatched")
         {
             EmptyStateTitle.Text = "You're all caught up";
             EmptyStateDescription.Text = "New media you haven't watched will appear here.";
-            EmptyStateIcon.Glyph = "\uE8DD";
+            EmptyStateIcon.Glyph = "\uE184";
         }
         else
         {
@@ -5666,7 +6052,7 @@ public sealed partial class HomePage : Page
             EmptyStateDescription.Text = _activeCategory is "Albums" or "Artists" or "Genres"
                 ? "Add tagged music files to build this collection."
                 : "Open a file, folder, or network stream to add media to this view.";
-            EmptyStateIcon.Glyph = _activeSection == "Music" ? "\uE8D6" : "\uE8A5";
+            EmptyStateIcon.Glyph = _activeSection == "Music" ? "\uE33C" : "\uEA22";
         }
     }
 
@@ -5828,7 +6214,7 @@ public sealed partial class HomePage : Page
                 var brushes = GetTileBrushes();
                 return new MediaItem
                 {
-                    Title = $"{group.Key}  ·  {group.Select(entry => entry.Track).Distinct().Count()}",
+                    Title = $"{group.Key}  Â·  {group.Select(entry => entry.Track).Distinct().Count()}",
                     MetadataGroupType = field,
                     MetadataGroupKey = group.Key,
                     FileType = ".group",
@@ -6100,6 +6486,14 @@ public sealed partial class HomePage : Page
             _subtitleFiles.AddRange(subtitleFiles);
         }
         await AttachAdjacentSubtitlesAsync(file);
+        if (!IsSupportedAudioType(file.FileType))
+        {
+            ShowPlaybackFeedback(
+                file.Name,
+                SettingsService.SubtitlesShowFileName,
+                SettingsService.SubtitlesFileNameDuration,
+                1);
+        }
         var savedPosition = startAt ?? GetSavedResumePosition(file);
         if (startAt is null && savedPosition is not null && SettingsService.Get(SettingsService.PlaybackContinue, "Always")
                 .Equals("Ask", StringComparison.OrdinalIgnoreCase))
@@ -6231,6 +6625,11 @@ public sealed partial class HomePage : Page
         UpdateLibraryNowPlayingBar();
         UpdatePictureInPictureTitle();
         PublishMediaSessionMetadata(title, uri.Host);
+        ShowPlaybackFeedback(
+            title,
+            SettingsService.SubtitlesShowFileName,
+            SettingsService.SubtitlesFileNameDuration,
+            1);
 
         var engine = ResolvePlaybackEngine(null, uri);
         if (engine == PlaybackEngineKind.Windows && EnsureWindowsMediaPlayer())
@@ -6407,6 +6806,7 @@ public sealed partial class HomePage : Page
             ApplyWindowsAudioOutputDevice(player, SettingsService.Get(SettingsService.AudioOutputDevice));
             ApplyWindowsAudioEffects(player);
             ApplyWindowsMediaRole(player);
+            ApplyWindowsCaptionStyle();
             return true;
         }
         catch (Exception exception)
@@ -6505,6 +6905,7 @@ public sealed partial class HomePage : Page
 
     private void ConfigureWindowsCaptionTracks(MediaPlaybackItem item)
     {
+        UnsubscribeSubtitleOverlayCues();
         var subtitlesEnabled = SettingsService.IsOn(SettingsService.SubtitlesEnabled, true);
         var tracks = item.TimedMetadataTracks;
         var captions = new List<uint>();
@@ -6573,12 +6974,26 @@ public sealed partial class HomePage : Page
 
         _selectedWindowsCaptionIndex = selected.HasValue ? (int)selected.Value : null;
 
+        // With the libVLC appearance renderer selected, the Windows engine
+        // disables platform presentation for the chosen track and PLAY
+        // renders its cues through the styled overlay instead.
+        var useOverlay = subtitlesEnabled
+            && selected.HasValue
+            && SubtitleRendererPreference.Equals("libVLC", StringComparison.OrdinalIgnoreCase);
         foreach (var index in captions)
         {
             var enabled = subtitlesEnabled && selected.HasValue && index == selected.Value;
-            tracks.SetPresentationMode(index, enabled
+            tracks.SetPresentationMode(index, enabled && !useOverlay
                 ? TimedMetadataTrackPresentationMode.PlatformPresented
                 : TimedMetadataTrackPresentationMode.Disabled);
+        }
+
+        if (useOverlay)
+        {
+            _overlaySubtitleTrack = tracks[(int)selected!.Value];
+            _overlaySubtitleTrack.CueEntered += WindowsSubtitleCueEntered;
+            _overlaySubtitleTrack.CueExited += WindowsSubtitleCueExited;
+            ApplyWindowsCaptionStyle();
         }
     }
 
@@ -6692,6 +7107,7 @@ public sealed partial class HomePage : Page
         if (_windowsPlaybackItem is not null)
         {
             _windowsPlaybackItem.TimedMetadataTracksChanged -= WindowsPlaybackItem_TimedMetadataTracksChanged;
+            UnsubscribeSubtitleOverlayCues();
             _windowsPlaybackItem = null;
         }
 
@@ -6774,25 +7190,47 @@ public sealed partial class HomePage : Page
             // same directory directly; the matched files are then opened
             // through StorageFile so playback still gets a brokered handle.
             var exactOnly = IsExactSubtitleMatching();
-            var candidates = System.IO.Directory.EnumerateFiles(folderPath)
-                .Where(path => subtitleExtensions.Contains(
-                    System.IO.Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
-                .Where(path => SubtitleMatchesMedia(
-                    System.IO.Path.GetFileName(path), stem, exactOnly))
-                .OrderBy(path => SubtitleMatchesMedia(
-                    System.IO.Path.GetFileName(path), stem, exactOnly: true) ? 0 : 1)
-                .ThenBy(path => System.IO.Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
-
-            foreach (var path in candidates)
+            var folders = new List<string> { folderPath };
+            foreach (var extra in SettingsService.Get(SettingsService.SubtitlesExtraFolders, string.Empty)
+                .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             {
-                var candidate = await TryGetFileFromPathAsync(path);
-                if (candidate is null
-                    || _subtitleFiles.Any(existing => string.Equals(existing.Path, candidate.Path, StringComparison.OrdinalIgnoreCase)))
+                if (System.IO.Directory.Exists(extra))
+                {
+                    folders.Add(extra);
+                }
+            }
+
+            foreach (var folder in folders)
+            {
+                IEnumerable<string> candidates;
+                try
+                {
+                    candidates = System.IO.Directory.EnumerateFiles(folder)
+                        .Where(path => subtitleExtensions.Contains(
+                            System.IO.Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+                        .Where(path => SubtitleMatchesMedia(
+                            System.IO.Path.GetFileName(path), stem, exactOnly))
+                        .OrderBy(path => SubtitleMatchesMedia(
+                            System.IO.Path.GetFileName(path), stem, exactOnly: true) ? 0 : 1)
+                        .ThenBy(path => System.IO.Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                }
+                catch (Exception)
                 {
                     continue;
                 }
 
-                _subtitleFiles.Add(candidate);
+                foreach (var path in candidates)
+                {
+                    var candidate = await TryGetFileFromPathAsync(path);
+                    if (candidate is null
+                        || _subtitleFiles.Any(existing => string.Equals(existing.Path, candidate.Path, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+
+                    _subtitleFiles.Add(candidate);
+                }
             }
         }
         catch (Exception)

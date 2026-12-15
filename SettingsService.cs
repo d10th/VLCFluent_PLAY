@@ -159,6 +159,21 @@ public static class SettingsService
     public const string SubtitlesBackgroundOpacity = "Subtitles.BackgroundOpacity";
     public const string SubtitlesVerticalPosition = "Subtitles.VerticalPosition";
     public const string SubtitlesDelay = "Subtitles.Delay";
+    public const string SubtitlesTextEncoding = "Subtitles.TextEncoding";
+    public const string SubtitlesSizeValues = "Subtitles.SizeValues";
+    public const string SubtitlesOutlineThickness = "Subtitles.OutlineThickness";
+    public const string SubtitlesShadow = "Subtitles.Shadow";
+    public const string SubtitlesShadowColor = "Subtitles.ShadowColor";
+    public const string SubtitlesShadowDistance = "Subtitles.ShadowDistance";
+    public const string SubtitlesShadowAngle = "Subtitles.ShadowAngle";
+    public const string SubtitlesIgnoreAssStyling = "Subtitles.IgnoreAssStyling";
+    public const string SubtitlesTextDirection = "Subtitles.TextDirection";
+    public const string SubtitlesMonospaceFont = "Subtitles.MonospaceFont";
+    public const string SubtitlesExtraFolders = "Subtitles.ExtraFolders";
+    public const string SubtitlesFeedbackShortcuts = "Subtitles.FeedbackShortcuts";
+    public const string SubtitlesFeedbackDuration = "Subtitles.FeedbackDuration";
+    public const string SubtitlesShowFileName = "Subtitles.ShowFileName";
+    public const string SubtitlesFileNameDuration = "Subtitles.FileNameDuration";
 
     public const string LibraryFolderRecursion = "Library.FolderRecursion";
     public const string LibraryShowHidden = "Library.ShowHiddenFiles";
@@ -678,6 +693,30 @@ public static class SettingsService
 
         options.Add($"--freetype-color={ToVlcRgb(Get(SubtitlesTextColor, "#FFFFFF"))}");
         options.Add($"--freetype-opacity={PercentToByte(GetPercent(SubtitlesTextOpacity, 100))}");
+        options.Add($"--freetype-outline-color={ToVlcRgb(Get(SubtitlesOutlineColor, "#000000"))}");
+        options.Add("--freetype-outline");
+
+        if (IsOn(SubtitlesShadow))
+        {
+            options.Add("--freetype-shadow");
+            options.Add($"--freetype-shadow-color={ToVlcRgb(Get(SubtitlesShadowColor, "#000000"))}");
+            options.Add($"--freetype-shadow-distance={Get(SubtitlesShadowDistance, "Small") switch
+            {
+                "Large" => 3,
+                "Medium" => 2,
+                _ => 1
+            }}");
+        }
+
+        if (Get(SubtitlesTextEncoding, "Automatic").Equals("UTF-8", StringComparison.OrdinalIgnoreCase))
+        {
+            options.Add("--subsdec-encoding=UTF-8");
+        }
+
+        if (IsOn(SubtitlesIgnoreAssStyling))
+        {
+            options.Add("--no-subsdec-ass");
+        }
 
         if (Get(SubtitlesBackground, "None").Equals("Box", StringComparison.OrdinalIgnoreCase))
         {
@@ -689,13 +728,27 @@ public static class SettingsService
             options.Add("--freetype-background-opacity=0");
         }
 
-        options.Add($"--freetype-rel-fontsize={Get(SubtitlesFontSize, "Automatic") switch
+        if (Get(SubtitlesSizeValues, "Relative").Equals("Pixels", StringComparison.OrdinalIgnoreCase))
         {
-            "Medium" => 19,
-            "Large" => 24,
-            "Small" => 10,
-            _ => 16
-        }}");
+            var absolute = Get(SubtitlesFontSize, "Automatic") switch
+            {
+                "Medium" => 38,
+                "Large" => 48,
+                "Small" => 24,
+                _ => 32
+            };
+            options.Add($"--freetype-fontsize={absolute}");
+        }
+        else
+        {
+            options.Add($"--freetype-rel-fontsize={Get(SubtitlesFontSize, "Automatic") switch
+            {
+                "Medium" => 19,
+                "Large" => 24,
+                "Small" => 10,
+                _ => 16
+            }}");
+        }
 
         options.Add($"--sub-margin={Get(SubtitlesVerticalPosition, "Bottom") switch
         {

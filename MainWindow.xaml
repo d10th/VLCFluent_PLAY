@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <Window
     x:Class="VLCFluent.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -67,7 +67,7 @@
             Visibility="Collapsed"
             Click="TitleBarSearchButton_Click"
             AutomationProperties.Name="Search media">
-            <FontIcon Glyph="&#xE721;" FontSize="16" />
+            <FontIcon Glyph="&#xE30C;" FontSize="16" />
         </Button>
 
         <!-- Network icon sits right after the PLAY title; its left margin is
@@ -76,7 +76,7 @@
             x:Name="NetworkStatusIcon"
             Grid.Row="0"
             Canvas.ZIndex="20"
-            Glyph="&#xE701;"
+            Glyph="&#xE4EA;"
             FontSize="14"
             Width="14"
             HorizontalAlignment="Left"
@@ -135,16 +135,16 @@
             <NavigationView.MenuItems>
                 <NavigationViewItem Content="Home" IsSelected="True" Tag="home">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE80F;" />
+                        <FontIcon Glyph="&#xE2C2;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Videos" Tag="videos">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8B2;" />
+                        <FontIcon Glyph="&#xE792;" />
                     </NavigationViewItem.Icon>
                     <NavigationViewItem.MenuItems>
                         <NavigationViewItem Content="Add folder" Tag="videos-add">
-                            <NavigationViewItem.Icon><FontIcon Glyph="&#xE8B7;" /></NavigationViewItem.Icon>
+                            <NavigationViewItem.Icon><FontIcon Glyph="&#xE24A;" /></NavigationViewItem.Icon>
                         </NavigationViewItem>
                         <NavigationViewItem Content="Shows" Tag="videos-shows" />
                         <NavigationViewItem Content="Films" Tag="videos-films" />
@@ -153,11 +153,11 @@
                 </NavigationViewItem>
                 <NavigationViewItem Content="Music" Tag="music">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8D6;" />
+                        <FontIcon Glyph="&#xE33C;" />
                     </NavigationViewItem.Icon>
                     <NavigationViewItem.MenuItems>
                         <NavigationViewItem Content="Add music" Tag="music-add">
-                            <NavigationViewItem.Icon><FontIcon Glyph="&#xE710;" /></NavigationViewItem.Icon>
+                            <NavigationViewItem.Icon><FontIcon Glyph="&#xE3D4;" /></NavigationViewItem.Icon>
                         </NavigationViewItem>
                         <NavigationViewItem Content="Songs" Tag="music-songs" />
                         <NavigationViewItem Content="Albums" Tag="music-albums" />
@@ -167,11 +167,11 @@
                 </NavigationViewItem>
                 <NavigationViewItem Content="Network" Tag="network">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE968;" />
+                        <FontIcon Glyph="&#xE288;" />
                     </NavigationViewItem.Icon>
                     <NavigationViewItem.MenuItems>
                         <NavigationViewItem Content="Add network stream" Tag="network-add">
-                            <NavigationViewItem.Icon><FontIcon Glyph="&#xE710;" /></NavigationViewItem.Icon>
+                            <NavigationViewItem.Icon><FontIcon Glyph="&#xE3D4;" /></NavigationViewItem.Icon>
                         </NavigationViewItem>
                         <NavigationViewItem Content="Podcasts" Tag="network-podcasts" />
                         <NavigationViewItem Content="Radio" Tag="network-radio" />
@@ -179,44 +179,44 @@
                 </NavigationViewItem>
                 <NavigationViewItem x:Name="PlaylistNavItem" Content="Playlists" Tag="playlists">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE90B;" />
+                        <FontIcon Glyph="&#xE6AA;" />
                     </NavigationViewItem.Icon>
                     <NavigationViewItem.MenuItems>
                         <NavigationViewItem x:Name="CreatePlaylistNavItem" Content="Create playlist" Tag="playlist-create">
-                            <NavigationViewItem.Icon><FontIcon Glyph="&#xE710;" /></NavigationViewItem.Icon>
+                            <NavigationViewItem.Icon><FontIcon Glyph="&#xE3D4;" /></NavigationViewItem.Icon>
                         </NavigationViewItem>
                     </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Recently watched" Tag="recent">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE823;" />
+                        <FontIcon Glyph="&#xE1A0;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
                 <NavigationViewItem Content="Add media" Tag="add-media">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE710;" />
+                        <FontIcon Glyph="&#xE3D4;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Open disc" Tag="disc-add">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE958;" />
+                        <FontIcon Glyph="&#xE564;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Open capture device" Tag="capture-add">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE712;" />
+                        <FontIcon Glyph="&#xE434;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Keyboard Shortcuts" Tag="shortcuts">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE92E;" />
+                        <FontIcon Glyph="&#xE2D8;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Settings" Tag="settings">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE713;" />
+                        <FontIcon Glyph="&#xE270;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
