@@ -4343,11 +4343,20 @@ public sealed partial class HomePage : Page
         }
 
         var window = new Window { Title = NowPlayingTitle.Text };
-        var host = new Grid();
+        // Fill the whole window (including the title-bar/frame area) so no
+        // window background band shows above the picture.
+        window.ExtendsContentIntoTitleBar = true;
+        var host = new Grid { Background = new SolidColorBrush(Microsoft.UI.Colors.Black) };
         window.Content = host;
         // Content must be set before this so the PiP window picks up the app
         // theme (its own XamlRoot would otherwise render in Light).
         PlayGlass.ApplyWindowBackdrop(window);
+        // The borderless frame inset (outside the content area) paints with
+        // the window backdrop, which showed as a pale band over the video
+        // when the desktop behind the PiP window is bright. The PiP content
+        // is opaque, so drop the backdrop there; theme tracking from
+        // ApplyWindowBackdrop still applies.
+        window.SystemBackdrop = null;
         _pictureInPictureWindow = window;
         _pictureInPictureHost = host;
         _isPictureInPicture = true;
@@ -4369,6 +4378,16 @@ public sealed partial class HomePage : Page
         {
             window.AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
         }
+
+        try
+        {
+            window.AppWindow.TitleBar.ExtendsContentIntoTitleBar = true;
+        }
+        catch (Exception)
+        {
+            // Optional full-bleed content; borderless presentation still applies.
+        }
+
         window.AppWindow.Resize(new Windows.Graphics.SizeInt32(760, 480));
 
         SetImmersivePlayer(false);

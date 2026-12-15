@@ -189,11 +189,6 @@
                         </NavigationViewItem>
                     </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
-                <NavigationViewItem Content="Recently watched" Tag="recent">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE1A0;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
                 <NavigationViewItem Content="Add media" Tag="add-media">
