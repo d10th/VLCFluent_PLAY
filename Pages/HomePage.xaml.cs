@@ -8151,7 +8151,10 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                         ? "MovieCardWrapPanel"
                         : title == "Music" && recentsExpanded
                             ? "LibraryMusicWrapPanel"
-                            : recentsExpanded ? "RecentsWrapPanel" : "RecentsRowPanel"
+                            // Wide episode tiles are ~214px of content; the
+                            // 296px movie panel left a dead band under every
+                            // expanded row (huge vertical gaps in Shows).
+                            : recentsExpanded ? "LibraryWideWrapPanel" : "RecentsRowPanel"
                     : libraryPanelKey],
             ItemsSource = items
         };
