@@ -8250,10 +8250,12 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
     }
 
     /// <summary>Recents as categorized subsections, mirroring the Library.
-    /// Collapsed, each category shows one filled row (recently played
-    /// first, topped up with that category's unplayed items so the row
-    /// never sits half-empty); expanded, each wraps its played items
-    /// (up to 30). Returns true when any subsection has content.</summary>
+    /// Each category orders played items first (by recency) then unplayed
+    /// ones. Collapsed, it shows one filled row plus a peek of the next
+    /// item when more exist (so the row reaches the edge instead of
+    /// leaving a gap); expanded, it wraps up to 30. Show more appears
+    /// whenever the category has more items than fit the row. Returns
+    /// true when any subsection has content.</summary>
     private bool BuildRecentsCategorySections(List<MediaItem> allRecents)
     {
         RecentsCategorySections.Children.Clear();
@@ -8265,24 +8267,27 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 .Where(item => GetItemCategory(item) == category)
                 .ToList();
             var expanded = _expandedRecentsCategories.Contains(category);
+            var recentKeys = new HashSet<string>(
+                categoryRecents.Select(item => item.File?.Path ?? item.Title),
+                StringComparer.OrdinalIgnoreCase);
+            var allCategoryItems = categoryRecents
+                .Concat(_libraryItems.Where(item => GetItemCategory(item) == category
+                    && !recentKeys.Contains(item.File?.Path ?? item.Title)))
+                .ToList();
             List<MediaItem> visible;
             if (expanded)
             {
-                visible = categoryRecents.Take(30).ToList();
+                visible = allCategoryItems.Take(30).ToList();
+            }
+            else if (allCategoryItems.Count > rowCount)
+            {
+                // One extra item peeks at the edge, signalling more below
+                // and filling the row instead of leaving a gap.
+                visible = allCategoryItems.Take(rowCount + 1).ToList();
             }
             else
             {
-                visible = categoryRecents.Take(rowCount).ToList();
-                if (visible.Count < rowCount)
-                {
-                    var recentKeys = new HashSet<string>(
-                        categoryRecents.Select(item => item.File?.Path ?? item.Title),
-                        StringComparer.OrdinalIgnoreCase);
-                    visible.AddRange(_libraryItems
-                        .Where(item => GetItemCategory(item) == category
-                            && !recentKeys.Contains(item.File?.Path ?? item.Title))
-                        .Take(rowCount - visible.Count));
-                }
+                visible = allCategoryItems;
             }
 
             if (visible.Count == 0)
@@ -8292,7 +8297,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
             var section = CreateCategorySection(
                 category, visible, isRecents: true, recentsExpanded: expanded);
-            if (categoryRecents.Count > rowCount)
+            if (allCategoryItems.Count > rowCount)
             {
                 var showMoreButton = new Button
                 {
