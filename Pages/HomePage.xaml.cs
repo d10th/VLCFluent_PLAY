@@ -10014,6 +10014,17 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         }
     }
 
+    // PointerEntered is direct-routed and unreliable from child hit
+    // targets (poster image/text), so hover-show also runs on Moved
+    // (bubbling) — idempotent visibility set.
+    private void MediaTile_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (FindPlayOverlayButton((DependencyObject)sender) is { } button)
+        {
+            button.Visibility = Visibility.Visible;
+        }
+    }
+
     private void MediaTile_PointerExited(object sender, PointerRoutedEventArgs e)
     {
         if (FindPlayOverlayButton((DependencyObject)sender) is { } button)

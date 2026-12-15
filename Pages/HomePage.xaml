@@ -24,46 +24,46 @@
         </ItemsPanelTemplate>
         <DataTemplate x:Key="RecentsTileTemplate">
             <StackPanel Width="284" Spacing="8" Background="Transparent"
-                        PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
+                        PointerEntered="MediaTile_PointerEntered" PointerMoved="MediaTile_PointerMoved" PointerExited="MediaTile_PointerExited">
                 <StackPanel.ContextFlyout>
-                    <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
-                        <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="24" /></MenuFlyoutItem.Icon>
+                    <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayCompactMenuFlyoutPresenterStyle}">
+                        <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                     </MenuFlyout>
                 </StackPanel.ContextFlyout>
@@ -71,13 +71,13 @@
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                         Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                     <Grid>
-                        <FontIcon Glyph="&#xEA22;" FontSize="40" Foreground="{Binding Foreground}" />
+                        <FontIcon Glyph="{Binding IconGlyph}" FontSize="40" Foreground="{Binding Foreground}" />
                         <Image Source="{Binding Thumbnail}" Stretch="{Binding ArtworkStretch}" IsHitTestVisible="False" />
                         <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
                                 AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                Background="#B3000000" Foreground="White" BorderThickness="0"
-                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
-                            <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                                Background="{ThemeResource BrandAccentBrush}" Foreground="White" BorderThickness="0"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
+                            <FontIcon Glyph="&#xE102;" FontFamily="Segoe Fluent Icons" FontSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -96,46 +96,46 @@
         </ItemsPanelTemplate>
         <DataTemplate x:Key="MovieTileTemplate">
             <StackPanel Width="160" Spacing="8" Background="Transparent"
-                        PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
+                        PointerEntered="MediaTile_PointerEntered" PointerMoved="MediaTile_PointerMoved" PointerExited="MediaTile_PointerExited">
                 <StackPanel.ContextFlyout>
-                    <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
-                        <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="24" /></MenuFlyoutItem.Icon>
+                    <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayCompactMenuFlyoutPresenterStyle}">
+                        <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                     </MenuFlyout>
                 </StackPanel.ContextFlyout>
@@ -150,9 +150,9 @@
                                HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False" />
                         <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
                                 AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                Background="#B3000000" Foreground="White" BorderThickness="0"
-                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
-                            <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                                Background="{ThemeResource BrandAccentBrush}" Foreground="White" BorderThickness="0"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
+                            <FontIcon Glyph="&#xE102;" FontFamily="Segoe Fluent Icons" FontSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -169,46 +169,46 @@
         </ItemsPanelTemplate>
         <DataTemplate x:Key="MusicTileTemplate">
             <StackPanel Width="176" Spacing="8" Background="Transparent"
-                        PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
+                        PointerEntered="MediaTile_PointerEntered" PointerMoved="MediaTile_PointerMoved" PointerExited="MediaTile_PointerExited">
                 <StackPanel.ContextFlyout>
-                    <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
-                        <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="24" /></MenuFlyoutItem.Icon>
+                    <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayCompactMenuFlyoutPresenterStyle}">
+                        <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                     </MenuFlyout>
                 </StackPanel.ContextFlyout>
@@ -223,9 +223,9 @@
                                HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False" />
                         <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
                                 AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                Background="#B3000000" Foreground="White" BorderThickness="0"
-                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
-                            <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                                Background="{ThemeResource BrandAccentBrush}" Foreground="White" BorderThickness="0"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
+                            <FontIcon Glyph="&#xE102;" FontFamily="Segoe Fluent Icons" FontSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -245,46 +245,46 @@
         </ItemsPanelTemplate>
         <DataTemplate x:Key="MovieCardTemplate">
             <StackPanel Width="180" Background="Transparent"
-                        PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
+                        PointerEntered="MediaTile_PointerEntered" PointerMoved="MediaTile_PointerMoved" PointerExited="MediaTile_PointerExited">
                 <StackPanel.ContextFlyout>
-                    <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
-                        <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="24" /></MenuFlyoutItem.Icon>
+                    <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayCompactMenuFlyoutPresenterStyle}">
+                        <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                     </MenuFlyout>
                 </StackPanel.ContextFlyout>
@@ -311,9 +311,9 @@
                         </StackPanel>
                         <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
                                 AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                Background="#B3000000" Foreground="White" BorderThickness="0"
-                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
-                            <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                                Background="{ThemeResource BrandAccentBrush}" Foreground="White" BorderThickness="0"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
+                            <FontIcon Glyph="&#xE102;" FontFamily="Segoe Fluent Icons" FontSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -321,46 +321,46 @@
         </DataTemplate>
         <DataTemplate x:Key="ShowCardTemplate">
             <StackPanel Width="284" Background="Transparent"
-                        PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
+                        PointerEntered="MediaTile_PointerEntered" PointerMoved="MediaTile_PointerMoved" PointerExited="MediaTile_PointerExited">
                 <StackPanel.ContextFlyout>
-                    <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
-                        <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="24" /></MenuFlyoutItem.Icon>
+                    <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayCompactMenuFlyoutPresenterStyle}">
+                        <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="24" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="16" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
                     </MenuFlyout>
                 </StackPanel.ContextFlyout>
@@ -387,9 +387,9 @@
                         </StackPanel>
                         <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
                                 AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                Background="#B3000000" Foreground="White" BorderThickness="0"
-                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
-                            <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                                Background="{ThemeResource BrandAccentBrush}" Foreground="White" BorderThickness="0"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
+                            <FontIcon Glyph="&#xE102;" FontFamily="Segoe Fluent Icons" FontSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -686,46 +686,46 @@
                             Width="284"
                             Spacing="8"
                             Background="Transparent"
-                            PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
+                            PointerEntered="MediaTile_PointerEntered" PointerMoved="MediaTile_PointerMoved" PointerExited="MediaTile_PointerExited">
                             <StackPanel.ContextFlyout>
-                                <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
-                                    <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayCompactMenuFlyoutPresenterStyle}">
+                                    <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="24" /></MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
-                                    <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                                    <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="24" /></MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="24" /></MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="24" /></MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                     <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                                    <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+                                    <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                 </MenuFlyout>
                             </StackPanel.ContextFlyout>
@@ -749,9 +749,9 @@
                                         IsHitTestVisible="False" />
                                     <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
                                             AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                            Background="#B3000000" Foreground="White" BorderThickness="0"
-                                            HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
-                                        <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                                            Background="{ThemeResource BrandAccentBrush}" Foreground="White" BorderThickness="0"
+                                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
+                                        <FontIcon Glyph="&#xE102;" FontFamily="Segoe Fluent Icons" FontSize="20" />
                                     </Button>
                                 </Grid>
                             </Border>
@@ -786,20 +786,20 @@
                 <GridView.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Width="284" Spacing="8" Background="Transparent"
-                                    PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
+                                    PointerEntered="MediaTile_PointerEntered" PointerMoved="MediaTile_PointerMoved" PointerExited="MediaTile_PointerExited">
                             <StackPanel.ContextFlyout>
-                                <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
-                                    <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayCompactMenuFlyoutPresenterStyle}">
+                                    <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
                                 </MenuFlyout>
                             </StackPanel.ContextFlyout>
@@ -814,9 +814,9 @@
                                            IsHitTestVisible="False" />
                                     <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
                                             AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                            Background="#B3000000" Foreground="White" BorderThickness="0"
-                                            HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
-                                        <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                                            Background="{ThemeResource BrandAccentBrush}" Foreground="White" BorderThickness="0"
+                                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
+                                        <FontIcon Glyph="&#xE102;" FontFamily="Segoe Fluent Icons" FontSize="20" />
                                     </Button>
                                 </Grid>
                             </Border>
