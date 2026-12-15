@@ -13,7 +13,13 @@ public sealed record OnlineMetadataResult(
     string? Album,
     string? Artist = null,
     string? TrackTitle = null,
-    bool IsMoviePoster = false);
+    bool IsMoviePoster = false,
+    string? VideoKind = null,
+    string? ShowName = null,
+    int? SeasonNumber = null,
+    int? EpisodeNumber = null,
+    string? EpisodeTitle = null,
+    string? VideoGenres = null);
 
 /// <summary>
 /// Looks up titles and cover art on the internet for library items:
@@ -57,6 +63,52 @@ public static class OnlineMetadataService
             AppLogger.Log("Warning", $"Online metadata lookup failed for {file.Name}: {exception.Message}");
             return null;
         }
+    }
+
+    /// <summary>Copies a fetched video classification onto the record
+    /// (kind, show/season/episode identity, genres). Returns true when any
+    /// classification field changed.</summary>
+    public static bool ApplyClassification(LibraryMediaRecord record, OnlineMetadataResult result)
+    {
+        var changed = false;
+        void SetString(string? value, Action<string> setter, Func<string> getter)
+        {
+            if (!string.IsNullOrWhiteSpace(value) && !string.Equals(value, getter(), StringComparison.Ordinal))
+            {
+                setter(value);
+                changed = true;
+            }
+        }
+
+        SetString(result.VideoKind, value => record.VideoKind = value, () => record.VideoKind);
+        SetString(result.ShowName, value => record.ShowName = value, () => record.ShowName);
+        SetString(result.EpisodeTitle, value => record.EpisodeTitle = value, () => record.EpisodeTitle);
+        SetString(result.VideoGenres, value => record.VideoGenres = value, () => record.VideoGenres);
+        if (result.SeasonNumber is { } season && record.SeasonNumber != season)
+        {
+            record.SeasonNumber = season;
+            changed = true;
+        }
+
+        if (result.EpisodeNumber is { } episode && record.EpisodeNumber != episode)
+        {
+            record.EpisodeNumber = episode;
+            changed = true;
+        }
+
+        if (VideoClassification.IsMovieKind(record.VideoKind) && result.IsMoviePoster && !record.IsMoviePoster)
+        {
+            record.IsMoviePoster = true;
+            changed = true;
+        }
+        else if (VideoClassification.IsEpisodeKind(record.VideoKind) && record.IsMoviePoster
+            && !string.IsNullOrWhiteSpace(result.ShowName))
+        {
+            record.IsMoviePoster = false;
+            changed = true;
+        }
+
+        return changed;
     }
 
     private static bool IsAudioFile(StorageFile file) =>
@@ -389,9 +441,12 @@ public static class OnlineMetadataService
         }
 
         string? coverPath = null;
-        if (!string.IsNullOrWhiteSpace(found.Value.Image))
+        var coverUrl = !string.IsNullOrWhiteSpace(found.Value.Image)
+            ? found.Value.Image
+            : show.Value.Image;
+        if (!string.IsNullOrWhiteSpace(coverUrl))
         {
-            var bytes = await Client.GetByteArrayAsync(found.Value.Image);
+            var bytes = await Client.GetByteArrayAsync(coverUrl);
             if (bytes.Length > 0)
             {
                 coverPath = await SaveCoverAsync(bytes, fileNameWithoutExtension);
@@ -399,10 +454,25 @@ public static class OnlineMetadataService
         }
 
         var title = $"{show.Value.Name} \u2014 {found.Value.Name}";
-        return new OnlineMetadataResult(title, coverPath, null);
+        return new OnlineMetadataResult(
+            title,
+            coverPath,
+            null,
+            VideoKind: VideoClassification.EpisodeKind(IsAnimeShow(show.Value)),
+            ShowName: show.Value.Name,
+            SeasonNumber: season,
+            EpisodeNumber: episode,
+            EpisodeTitle: found.Value.Name,
+            VideoGenres: show.Value.Genres);
     }
 
-    private readonly record struct ShowRef(long Id, string Name);
+    private readonly record struct ShowRef(long Id, string Name, string Genres = "", string Language = "", string? Image = null);
+
+    private static bool IsAnimeShow(ShowRef show) =>
+        VideoClassification.GenresIndicateAnime(show.Genres)
+        || (show.Language.Equals("Japanese", StringComparison.OrdinalIgnoreCase)
+            && show.Genres.Split(new[] { ';', ',', '/' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Any(genre => genre.Equals("Animation", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>Movie poster/title via Wikipedia's REST summary API (keyless).
     /// Tries "{Name} ({Year} film)", then "{Name} (film)", then the bare
@@ -421,6 +491,8 @@ public static class OnlineMetadataService
 
         var displayTitle = year is not null ? $"{movieName} ({year.Value})" : movieName;
         string? coverPath = null;
+        string? genres = null;
+        var isAnime = false;
         var confirmed = false;
         foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -431,6 +503,16 @@ public static class OnlineMetadataService
                 using var document = JsonDocument.Parse(await Client.GetStringAsync(url));
                 confirmed = true;
                 var root = document.RootElement;
+                var description = root.TryGetProperty("description", out var descriptionElement)
+                    ? descriptionElement.GetString()
+                    : null;
+                var extract = root.TryGetProperty("extract", out var extractElement)
+                    ? extractElement.GetString()
+                    : null;
+                var blurb = $"{description} {extract}";
+                isAnime = blurb.Contains("anime", StringComparison.OrdinalIgnoreCase)
+                    || blurb.Contains("Japanese animated", StringComparison.OrdinalIgnoreCase);
+                genres = description;
                 var thumbnailUrl = root.TryGetProperty("thumbnail", out var thumbnail)
                     && thumbnail.TryGetProperty("source", out var source)
                     ? source.GetString()?.Split('?')[0]
@@ -452,7 +534,13 @@ public static class OnlineMetadataService
         }
 
         return confirmed
-            ? new OnlineMetadataResult(displayTitle, coverPath, null, IsMoviePoster: true)
+            ? new OnlineMetadataResult(
+                displayTitle,
+                coverPath,
+                null,
+                IsMoviePoster: true,
+                VideoKind: VideoClassification.MovieKind(isAnime),
+                VideoGenres: genres)
             : null;
     }
 
@@ -537,10 +625,19 @@ public static class OnlineMetadataService
             coverPath = (await FetchWikiMovieAsync(movieName, year, record.Path))?.CoverPath;
         }
 
+        var genre = chosen.Value.TryGetProperty("primaryGenreName", out var genreElement)
+            ? genreElement.GetString()
+            : null;
         var title = year is not null && !trackName.Contains(year.Value.ToString(), StringComparison.Ordinal)
             ? $"{trackName} ({year.Value})"
             : trackName;
-        return new OnlineMetadataResult(title, coverPath, null, IsMoviePoster: true);
+        return new OnlineMetadataResult(
+            title,
+            coverPath,
+            null,
+            IsMoviePoster: true,
+            VideoKind: VideoClassification.MovieKind(VideoClassification.GenresIndicateAnime(genre)),
+            VideoGenres: genre);
     }
 
     private static (string Name, int? Year) CleanMovieName(string source)
@@ -603,10 +700,7 @@ public static class OnlineMetadataService
             var root = document.RootElement;
             if (root.TryGetProperty("id", out var id))
             {
-                var name = root.TryGetProperty("name", out var nameElement)
-                    ? nameElement.GetString() ?? showQuery
-                    : showQuery;
-                return new ShowRef(id.GetInt64(), name);
+                return ParseShowRef(root, showQuery);
             }
         }
         catch (HttpRequestException)
@@ -622,10 +716,35 @@ public static class OnlineMetadataService
         }
 
         var first = search.RootElement[0].GetProperty("show");
-        var showName = first.TryGetProperty("name", out var foundName)
-            ? foundName.GetString() ?? showQuery
-            : showQuery;
-        return new ShowRef(first.GetProperty("id").GetInt64(), showName);
+        return ParseShowRef(first, showQuery);
+    }
+
+    private static ShowRef ParseShowRef(JsonElement show, string fallbackName)
+    {
+        var name = show.TryGetProperty("name", out var nameElement)
+            ? nameElement.GetString() ?? fallbackName
+            : fallbackName;
+        var genres = string.Empty;
+        if (show.TryGetProperty("genres", out var genreElements)
+            && genreElements.ValueKind == JsonValueKind.Array)
+        {
+            genres = string.Join(", ", genreElements.EnumerateArray()
+                .Select(genre => genre.GetString())
+                .Where(genre => !string.IsNullOrWhiteSpace(genre)));
+        }
+
+        var language = show.TryGetProperty("language", out var languageElement)
+            ? languageElement.GetString() ?? string.Empty
+            : string.Empty;
+        string? image = null;
+        if (show.TryGetProperty("image", out var imageElement)
+            && imageElement.ValueKind == JsonValueKind.Object)
+        {
+            image = (imageElement.TryGetProperty("medium", out var medium) ? medium.GetString() : null)
+                ?? (imageElement.TryGetProperty("original", out var original) ? original.GetString() : null);
+        }
+
+        return new ShowRef(show.GetProperty("id").GetInt64(), name, genres, language, image);
     }
 
     private static string CleanShowName(string show)

@@ -107,6 +107,10 @@ public sealed partial class HomePage : Page
     private string? _selectedMetadataGroup;
     private string? _selectedMetadataGroupType;
     private string? _selectedFolderPath;
+    // Virtual video-folder drilling: show folder, then season folder.
+    // A selected season of -1 means the unnumbered "Episodes" group.
+    private string? _selectedVideoShow;
+    private int? _selectedVideoSeason;
     private bool _libraryRestored;
     private bool _libraryRestoreCompleted;
     private bool _isAudioPlayback;
@@ -655,11 +659,35 @@ public sealed partial class HomePage : Page
 
     private async void MediaGrid_ItemClick(object sender, ItemClickEventArgs args)
     {
-        if (args.ClickedItem is MediaItem { IsFolder: true } folder)
+        if (args.ClickedItem is MediaItem { IsVideoGroup: true } videoGroup)
+        {
+            if (videoGroup.VideoGroupType == "Season")
+            {
+                _selectedVideoShow = videoGroup.VideoGroupShowName ?? _selectedVideoShow;
+                _selectedVideoSeason = videoGroup.VideoGroupSeasonNumber ?? -1;
+                PageTitle.Text = $"{_selectedVideoShow} — {FormatSeasonLabel(_selectedVideoSeason.Value)}";
+            }
+            else
+            {
+                _selectedVideoShow = videoGroup.VideoGroupShowName ?? videoGroup.Title;
+                _selectedVideoSeason = null;
+                PageTitle.Text = _selectedVideoShow;
+            }
+
+            _selectedFolderPath = null;
+            _selectedMetadataGroup = null;
+            _selectedMetadataGroupType = null;
+            MetadataGroupBackButton.Visibility = Visibility.Visible;
+            UpdateLibraryTabs();
+            RefreshMediaView();
+        }
+        else if (args.ClickedItem is MediaItem { IsFolder: true } folder)
         {
             _selectedFolderPath = folder.FolderPath;
             _selectedMetadataGroup = null;
             _selectedMetadataGroupType = null;
+            _selectedVideoShow = null;
+            _selectedVideoSeason = null;
             PageTitle.Text = folder.Title;
             MetadataGroupBackButton.Visibility = Visibility.Visible;
             UpdateLibraryTabs();
@@ -669,6 +697,8 @@ public sealed partial class HomePage : Page
         {
             _selectedMetadataGroup = group.MetadataGroupKey;
             _selectedMetadataGroupType = group.MetadataGroupType;
+            _selectedVideoShow = null;
+            _selectedVideoSeason = null;
             PageTitle.Text = group.MetadataGroupKey;
             MetadataGroupBackButton.Visibility = Visibility.Visible;
             UpdateLibraryTabs();
@@ -710,7 +740,7 @@ public sealed partial class HomePage : Page
         public bool IsFolder { get; init; }
         public string FolderPath { get; init; } = string.Empty;
         public string FolderMetaText { get; init; } = string.Empty;
-        public string IconGlyph => IsFolder ? "\uE24A" : "\uEA22";
+        public string IconGlyph => IsFolder || IsVideoGroup ? "\uE24A" : "\uEA22";
         public string FileType { get; init; } = string.Empty;
         public string Artist
         {
@@ -738,6 +768,21 @@ public sealed partial class HomePage : Page
         }
         public string? MetadataGroupType { get; init; }
         public string? MetadataGroupKey { get; init; }
+        // Automatic video categorization copied from the library record.
+        public string VideoKind { get; internal set; } = VideoClassification.Unknown;
+        public string ShowName { get; internal set; } = string.Empty;
+        public int? SeasonNumber { get; internal set; }
+        public int? EpisodeNumber { get; internal set; }
+        public string EpisodeTitle { get; internal set; } = string.Empty;
+        public bool IsEpisodicVideo => VideoClassification.IsEpisodeKind(VideoKind);
+        public bool IsMovieVideo => VideoClassification.IsMovieKind(VideoKind);
+        public bool IsAnimeVideo => VideoClassification.IsAnimeKind(VideoKind);
+        // Virtual folder tiles (a show or a season) built for the
+        // Shows/Anime categories; clicking one drills in instead of playing.
+        public string? VideoGroupType { get; init; }
+        public string? VideoGroupShowName { get; init; }
+        public int? VideoGroupSeasonNumber { get; init; }
+        public bool IsVideoGroup => !string.IsNullOrWhiteSpace(VideoGroupType);
         public string TypeLabel => FileType.TrimStart('.').ToUpperInvariant();
 
         // Preview shape follows the artwork's natural aspect so each kind
@@ -815,11 +860,52 @@ public sealed partial class HomePage : Page
             }
         }
 
-        public string MetaText => IsFolder
-            ? FolderMetaText
-            : string.IsNullOrEmpty(_durationText)
-                ? TypeLabel
-                : $"{_durationText}  ·  {TypeLabel}";
+        public string MetaText
+        {
+            get
+            {
+                if (IsFolder || IsVideoGroup)
+                {
+                    return FolderMetaText;
+                }
+
+                var parts = new List<string>();
+                if (IsEpisodicVideo && (SeasonNumber is not null || EpisodeNumber is not null))
+                {
+                    string episodeLabel;
+                    if (SeasonNumber is { } season && EpisodeNumber is { } episode)
+                    {
+                        episodeLabel = $"S{season:00} · E{episode:00}";
+                    }
+                    else if (EpisodeNumber is { } episodeOnly)
+                    {
+                        episodeLabel = $"Episode {episodeOnly}";
+                    }
+                    else
+                    {
+                        episodeLabel = $"Season {SeasonNumber}";
+                    }
+
+                    parts.Add(episodeLabel);
+                }
+                else if (IsMovieVideo)
+                {
+                    parts.Add("Film");
+                }
+                else if (IsAnimeVideo)
+                {
+                    parts.Add("Anime");
+                }
+
+                if (!string.IsNullOrEmpty(_durationText))
+                {
+                    parts.Add(_durationText);
+                }
+
+                parts.Add(TypeLabel);
+                return string.Join("  ·  ", parts);
+            }
+        }
 
         public void SetDurationText(string durationText) => DurationText = durationText;
 
@@ -3788,7 +3874,8 @@ public sealed partial class HomePage : Page
         var showLibraryHeader = !_isImmersivePlayer && !_isFullScreen;
         // At the roots the section headings lead; the header row (back +
         // folder/collection name) only appears when drilled in.
-        var drilledIn = _selectedFolderPath is not null || _selectedMetadataGroupType is not null;
+        var drilledIn = _selectedFolderPath is not null || _selectedMetadataGroupType is not null
+            || _selectedVideoShow is not null;
         var showHeader = showLibraryHeader && drilledIn;
         HeaderBar.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
         ContentGrid.RowDefinitions[0].Height = showHeader ? GridLength.Auto : new GridLength(0);
@@ -4902,7 +4989,7 @@ public sealed partial class HomePage : Page
 
     private async Task LoadLibraryThumbnailsAsync()
     {
-        var pending = new List<Task<bool>>();
+        var pending = new List<Task<(bool Changed, bool ThumbnailLoaded)>>();
         using var gate = new SemaphoreSlim(4);
         foreach (var item in _libraryItems.ToArray())
         {
@@ -4917,9 +5004,16 @@ public sealed partial class HomePage : Page
         }
 
         var results = await Task.WhenAll(pending);
-        if (results.Any(changed => changed))
+        var tagsChanged = results.Any(result => result.Changed);
+        if (tagsChanged)
         {
             await MediaLibraryStore.SaveAsync(_libraryData);
+        }
+
+        // Group tiles borrow a representative episode thumbnail, so a
+        // refresh is also needed when artwork arrived without tag changes.
+        if (tagsChanged || results.Any(result => result.ThumbnailLoaded))
+        {
             RefreshMediaView();
         }
 
@@ -4929,7 +5023,7 @@ public sealed partial class HomePage : Page
         }
     }
 
-    private async Task<bool> LoadItemThumbnailAsync(MediaItem item, StorageFile file, SemaphoreSlim gate)
+    private async Task<(bool Changed, bool ThumbnailLoaded)> LoadItemThumbnailAsync(MediaItem item, StorageFile file, SemaphoreSlim gate)
     {
         await gate.WaitAsync();
         try
@@ -4949,7 +5043,7 @@ public sealed partial class HomePage : Page
                 item.SetDurationText(durationText);
             }
 
-            return tagsChanged;
+            return (tagsChanged, bitmap is not null);
         }
         finally
         {
@@ -5005,6 +5099,12 @@ public sealed partial class HomePage : Page
                 var genre = string.Join(", ", music.Genre);
                 item.Genre = genre;
                 record.Genre = genre;
+                changed = true;
+            }
+
+            if (VideoClassification.ApplyLocal(record))
+            {
+                SyncVideoClassification(item, record);
                 changed = true;
             }
         }
@@ -5097,7 +5197,10 @@ public sealed partial class HomePage : Page
 
                 var record = _libraryData.Media.FirstOrDefault(entry =>
                     string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
-                if (record is null || record.OnlineFetchAttempted)
+                var needsClassification = record is not null
+                    && VideoClassification.IsVideoFileType(record.FileType)
+                    && !record.VideoClassificationAttempted;
+                if (record is null || (record.OnlineFetchAttempted && !needsClassification))
                 {
                     continue;
                 }
@@ -5139,6 +5242,19 @@ public sealed partial class HomePage : Page
                         item.IsMoviePoster = true;
                         changed = true;
                     }
+
+                    if (OnlineMetadataService.ApplyClassification(record, result))
+                    {
+                        changed = true;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(result.VideoKind)
+                        || !string.IsNullOrWhiteSpace(result.ShowName))
+                    {
+                        record.VideoClassificationAttempted = true;
+                    }
+
+                    SyncVideoClassification(item, record);
 
                     if (!string.IsNullOrWhiteSpace(result.Album)
                         && (string.IsNullOrWhiteSpace(record.Album)
@@ -6518,6 +6634,7 @@ public sealed partial class HomePage : Page
             {
                 libraryItem.LastPlayed = record.LastPlayed;
                 libraryItem.HasBeenPlayed = record.HasBeenPlayed || record.LastPlayed is not null;
+                SyncVideoClassification(libraryItem, record);
             }
             if (visiblePaths.Add(file.Path))
             {
@@ -6569,6 +6686,8 @@ public sealed partial class HomePage : Page
         _selectedFolderPath = null;
         _selectedMetadataGroup = null;
         _selectedMetadataGroupType = null;
+        _selectedVideoShow = null;
+        _selectedVideoSeason = null;
         PageTitle.Text = _activeSection;
         MetadataGroupBackButton.Visibility = Visibility.Collapsed;
         UpdateLibraryTabs();
@@ -6586,7 +6705,8 @@ public sealed partial class HomePage : Page
         {
             Border statusSlot;
             Border buttonSlot;
-            if (_selectedFolderPath is not null || _selectedMetadataGroupType is not null)
+            if (_selectedFolderPath is not null || _selectedMetadataGroupType is not null
+                || _selectedVideoShow is not null)
             {
                 statusSlot = HeaderStatusSlot;
                 buttonSlot = HeaderButtonSlot;
@@ -6761,10 +6881,12 @@ public sealed partial class HomePage : Page
         // Videos/Music keep separate folder grids; Home shows folders and
         // files mixed in the one library grid (Home has no category tabs).
         var folderView = _selectedFolderPath is null
+            && _selectedVideoShow is null
             && (_activeCategory is "Video folders" or "Music folders");
         var mixedHomeView = _activeSection == "Home"
             && _selectedFolderPath is null
             && _selectedMetadataGroupType is null
+            && _selectedVideoShow is null
             && _activeCategory == "Folders";
         var selectedFolder = _selectedFolderPath;
         var folderItems = BuildFolderItems(query);
@@ -6793,6 +6915,10 @@ public sealed partial class HomePage : Page
             categoryItems = audioItems.Where(item => GetMetadataValues(item, _selectedMetadataGroupType)
                 .Contains(_selectedMetadataGroup, StringComparer.OrdinalIgnoreCase));
         }
+        else if (_selectedVideoShow is not null)
+        {
+            categoryItems = BuildSelectedVideoShowItems();
+        }
         else
         {
             categoryItems = _activeCategory switch
@@ -6801,7 +6927,12 @@ public sealed partial class HomePage : Page
                 "Artists" => BuildMetadataGroups(audioItems, "Artist"),
                 "Genres" => BuildMetadataGroups(audioItems, "Genre"),
                 "Music" or "Songs" or "All music" => audioItems,
-                "Videos" or "Shows" or "Films" or "Anime" or "All videos" => _libraryItems.Where(IsVideoItem),
+                "Shows" => BuildVideoShowGroups(_libraryItems.Where(item =>
+                    IsVideoItem(item) && item.VideoKind == VideoClassification.Episode)),
+                "Films" => _libraryItems.Where(item => IsVideoItem(item) && item.IsMovieVideo)
+                    .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase),
+                "Anime" => BuildAnimeCategoryItems(),
+                "Videos" or "All videos" => _libraryItems.Where(IsVideoItem),
                 "Recently watched" or "Recent" => SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
                     ? _libraryItems
                         .Where(item => item.LastPlayed is not null)
@@ -6901,6 +7032,7 @@ public sealed partial class HomePage : Page
         RecentsSection.Visibility = visibleRecents.Count > 0
             && _selectedFolderPath is null
             && _selectedMetadataGroupType is null
+            && _selectedVideoShow is null
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         RecentsShowMoreButton.Content = _recentsExpanded ? "Show less" : "Show more";
@@ -6911,7 +7043,8 @@ public sealed partial class HomePage : Page
         // The page title only appears when drilled into a folder or a
         // metadata collection; at the roots the section headings lead, and
         // the Open button docks beside the topmost one.
-        var drilledIn = _selectedFolderPath is not null || _selectedMetadataGroupType is not null;
+        var drilledIn = _selectedFolderPath is not null || _selectedMetadataGroupType is not null
+            || _selectedVideoShow is not null;
         HeaderBar.Visibility = drilledIn ? Visibility.Visible : Visibility.Collapsed;
         LibraryHeadingRow.Visibility = drilledIn ? Visibility.Collapsed : Visibility.Visible;
         LibraryHeading.Text = _activeSection == "Home" ? "Library" : _activeSection;
@@ -6934,6 +7067,34 @@ public sealed partial class HomePage : Page
             EmptyStateTitle.Text = "No media in this folder";
             EmptyStateDescription.Text = "This folder has no matching media in your library.";
             EmptyStateIcon.Glyph = "\uE24A";
+        }
+        else if (_selectedVideoSeason is not null)
+        {
+            EmptyStateTitle.Text = "No episodes in this season";
+            EmptyStateDescription.Text = "Episodes in this season will appear here.";
+            EmptyStateIcon.Glyph = "\uEA22";
+        }
+        else if (_selectedVideoShow is not null)
+        {
+            EmptyStateTitle.Text = "No episodes in this show";
+            EmptyStateDescription.Text = "Episodes from this show will appear here.";
+            EmptyStateIcon.Glyph = "\uEA22";
+        }
+        else if (_activeCategory is "Shows" or "Films" or "Anime")
+        {
+            EmptyStateTitle.Text = _activeCategory switch
+            {
+                "Shows" => "No shows yet",
+                "Films" => "No films yet",
+                _ => "No anime yet"
+            };
+            EmptyStateDescription.Text = _activeCategory switch
+            {
+                "Shows" => "TV episodes you add are grouped here by show and season.",
+                "Films" => "Feature-length movies you add will appear here.",
+                _ => "Anime episodes and films you add will appear here."
+            };
+            EmptyStateIcon.Glyph = _activeCategory == "Films" ? "\uEA22" : "\uE24A";
         }
         else if (_activeCategory == "Recently watched" || _activeCategory == "Recent")
         {
@@ -7025,6 +7186,7 @@ public sealed partial class HomePage : Page
         // Videos and Music sections keep folder/list tabs.
         var showTabs = _selectedFolderPath is null
             && _selectedMetadataGroupType is null
+            && _selectedVideoShow is null
             && (_activeSection is "Videos" or "Music");
         LibrarySectionTabs.Visibility = showTabs ? Visibility.Visible : Visibility.Collapsed;
         VideoFoldersTab.Visibility = showTabs && _activeSection == "Videos" ? Visibility.Visible : Visibility.Collapsed;
@@ -7078,6 +7240,8 @@ public sealed partial class HomePage : Page
         _selectedFolderPath = folder.Path;
         _selectedMetadataGroup = null;
         _selectedMetadataGroupType = null;
+        _selectedVideoShow = null;
+        _selectedVideoSeason = null;
         PageTitle.Text = folder.Title;
         MetadataGroupBackButton.Visibility = Visibility.Visible;
         UpdateLibraryTabs();
@@ -7130,10 +7294,193 @@ public sealed partial class HomePage : Page
             });
     }
 
+    private static int NormalizedSeason(MediaItem item) => item.SeasonNumber ?? -1;
+
+    private static int SeasonGroupRank(int season) => season < 0 ? 2 : season == 0 ? 1 : 0;
+
+    private static string FormatSeasonLabel(int season) => season switch
+    {
+        -1 => "Episodes",
+        0 => "Specials",
+        _ => $"Season {season}"
+    };
+
+    private static string Plural(int count, string singular, string plural) =>
+        count == 1 ? singular : plural;
+
+    private static string GetVideoShowName(MediaItem item)
+    {
+        if (!string.IsNullOrWhiteSpace(item.ShowName))
+        {
+            return item.ShowName.Trim();
+        }
+
+        if (item.File is not null)
+        {
+            var directory = System.IO.Path.GetDirectoryName(item.File.Path);
+            var segments = directory?.Split(new[] { System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar },
+                StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
+            for (var index = segments.Length - 1; index >= 0; index--)
+            {
+                var segment = segments[index];
+                if (Regex.IsMatch(segment, @"^(Season|Series)\b", RegexOptions.IgnoreCase))
+                {
+                    continue;
+                }
+
+                if (segment.Equals("Downloads", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("Videos", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("TV Shows", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("Shows", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("Anime", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("Media", StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                return VideoClassification.CleanShowName(segment);
+            }
+        }
+
+        return "Unknown show";
+    }
+
+    private static MediaItem CreateVideoGroupTile(
+        string title, string metaText, string groupType, string showName, int? seasonNumber,
+        IEnumerable<MediaItem> episodes)
+    {
+        var brushes = GetTileBrushes();
+        var tile = new MediaItem
+        {
+            Title = title,
+            IsFolder = true,
+            FolderMetaText = metaText,
+            VideoGroupType = groupType,
+            VideoGroupShowName = showName,
+            VideoGroupSeasonNumber = seasonNumber,
+            // Wide folder-style preview (not the square music-group shape):
+            // the representative episode still fills the band.
+            FileType = ".folder",
+            Accent = brushes.Accent,
+            Foreground = brushes.Foreground,
+            TitleBrush = brushes.Title
+        };
+        var representative = episodes.FirstOrDefault(item => item.Thumbnail is not null)
+            ?? episodes.FirstOrDefault();
+        if (representative?.Thumbnail is not null)
+        {
+            tile.SetThumbnail(representative.Thumbnail);
+        }
+
+        return tile;
+    }
+
+    private static List<MediaItem> OrderEpisodes(IEnumerable<MediaItem> episodes) => episodes
+        .OrderBy(item => SeasonGroupRank(NormalizedSeason(item)))
+        .ThenBy(item => NormalizedSeason(item))
+        .ThenBy(item => item.EpisodeNumber ?? int.MaxValue)
+        .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
+        .ToList();
+
+    private static IEnumerable<MediaItem> BuildVideoShowGroups(IEnumerable<MediaItem> episodes)
+    {
+        return episodes
+            .GroupBy(GetVideoShowName, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase)
+            .Select(group =>
+            {
+                var ordered = OrderEpisodes(group);
+                var seasonCount = ordered.Select(NormalizedSeason).Distinct().Count();
+                var count = ordered.Count;
+                var metaText = seasonCount > 1
+                    ? $"{seasonCount} seasons · {count} {Plural(count, "episode", "episodes")}"
+                    : $"{count} {Plural(count, "episode", "episodes")}";
+                return CreateVideoGroupTile(group.Key, metaText, "Show", group.Key, null, ordered);
+            })
+            .ToList();
+    }
+
+    private static IEnumerable<MediaItem> BuildVideoSeasonGroups(IEnumerable<MediaItem> episodes, string showName)
+    {
+        return episodes
+            .GroupBy(NormalizedSeason)
+            .OrderBy(group => SeasonGroupRank(group.Key))
+            .ThenBy(group => group.Key)
+            .Select(group =>
+            {
+                var ordered = OrderEpisodes(group);
+                var metaText = $"{ordered.Count} {Plural(ordered.Count, "episode", "episodes")}";
+                return CreateVideoGroupTile(
+                    FormatSeasonLabel(group.Key),
+                    metaText,
+                    "Season",
+                    showName,
+                    group.Key,
+                    ordered);
+            })
+            .ToList();
+    }
+
+    private IEnumerable<MediaItem> BuildSelectedVideoShowItems()
+    {
+        if (_selectedVideoShow is null)
+        {
+            return Enumerable.Empty<MediaItem>();
+        }
+
+        var episodes = _libraryItems.Where(item =>
+            IsVideoItem(item)
+            && item.IsEpisodicVideo
+            && string.Equals(GetVideoShowName(item), _selectedVideoShow, StringComparison.OrdinalIgnoreCase)
+            && (_activeCategory switch
+            {
+                "Anime" => item.VideoKind == VideoClassification.AnimeEpisode,
+                "Shows" => item.VideoKind == VideoClassification.Episode,
+                _ => true
+            }));
+        if (_selectedVideoSeason is null)
+        {
+            return BuildVideoSeasonGroups(episodes, _selectedVideoShow);
+        }
+
+        return OrderEpisodes(episodes.Where(item => NormalizedSeason(item) == _selectedVideoSeason.Value));
+    }
+
+    private IEnumerable<MediaItem> BuildAnimeCategoryItems()
+    {
+        var showGroups = BuildVideoShowGroups(_libraryItems.Where(item =>
+            IsVideoItem(item) && item.VideoKind == VideoClassification.AnimeEpisode));
+        var movies = _libraryItems
+            .Where(item => IsVideoItem(item) && item.VideoKind == VideoClassification.AnimeMovie)
+            .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase);
+        return showGroups.Concat(movies);
+    }
+
+    /// <summary>Copies the record's video classification onto a tile.</summary>
+    private static void SyncVideoClassification(MediaItem item, LibraryMediaRecord record)
+    {
+        item.VideoKind = string.IsNullOrWhiteSpace(record.VideoKind)
+            ? VideoClassification.Unknown
+            : record.VideoKind;
+        item.ShowName = record.ShowName ?? string.Empty;
+        item.SeasonNumber = record.SeasonNumber;
+        item.EpisodeNumber = record.EpisodeNumber;
+        item.EpisodeTitle = record.EpisodeTitle ?? string.Empty;
+        if (VideoClassification.IsMovieKind(record.VideoKind))
+        {
+            item.IsMoviePoster = record.IsMoviePoster;
+        }
+        else if (VideoClassification.IsEpisodeKind(record.VideoKind))
+        {
+            item.IsMoviePoster = false;
+        }
+    }
+
     private static MediaItem ToMediaItem(LibraryMediaRecord record, StorageFile file)
     {
         var brushes = GetTileBrushes();
         var isAudio = IsSupportedAudioType(record.FileType);
+        VideoClassification.ApplyLocal(record);
         var cleanedTagTitle = OnlineMetadataService.CleanTagText(record.TagTitle);
         var artist = OnlineMetadataService.CleanTagText(record.Artist);
         if (isAudio
@@ -7169,6 +7516,13 @@ public sealed partial class HomePage : Page
             Genre = record.Genre,
             TagTitle = cleanedTagTitle,
             IsMoviePoster = record.IsMoviePoster,
+            VideoKind = string.IsNullOrWhiteSpace(record.VideoKind)
+                ? VideoClassification.Unknown
+                : record.VideoKind,
+            ShowName = record.ShowName ?? string.Empty,
+            SeasonNumber = record.SeasonNumber,
+            EpisodeNumber = record.EpisodeNumber,
+            EpisodeTitle = record.EpisodeTitle ?? string.Empty,
             LastPlayed = record.LastPlayed,
             HasBeenPlayed = record.HasBeenPlayed || record.LastPlayed is not null,
             Accent = brushes.Accent,
@@ -7265,6 +7619,11 @@ public sealed partial class HomePage : Page
                 record.HasBeenPlayed = true;
                 mediaStateChanged = true;
             }
+
+            if (VideoClassification.ApplyLocal(record))
+            {
+                mediaStateChanged = true;
+            }
         }
         if (mediaStateChanged)
         {
@@ -7315,6 +7674,10 @@ public sealed partial class HomePage : Page
             {
                 libraryItem = ToMediaItem(record, file);
                 _libraryItems.Add(libraryItem);
+            }
+            else
+            {
+                SyncVideoClassification(libraryItem, record);
             }
 
             if (_mediaItems.All(item => !string.Equals(item.File?.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
@@ -7420,11 +7783,23 @@ public sealed partial class HomePage : Page
 
     private void MetadataGroupBackButton_Click(object sender, RoutedEventArgs e)
     {
-        _selectedFolderPath = null;
-        _selectedMetadataGroup = null;
-        _selectedMetadataGroupType = null;
-        PageTitle.Text = _activeSection;
-        MetadataGroupBackButton.Visibility = Visibility.Collapsed;
+        if (_selectedVideoSeason is not null && _selectedVideoShow is not null)
+        {
+            // Season -> back to the show's season list.
+            _selectedVideoSeason = null;
+            PageTitle.Text = _selectedVideoShow;
+        }
+        else
+        {
+            _selectedFolderPath = null;
+            _selectedMetadataGroup = null;
+            _selectedMetadataGroupType = null;
+            _selectedVideoShow = null;
+            _selectedVideoSeason = null;
+            PageTitle.Text = _activeSection;
+            MetadataGroupBackButton.Visibility = Visibility.Collapsed;
+        }
+
         UpdateLibraryTabs();
         RefreshMediaView();
     }

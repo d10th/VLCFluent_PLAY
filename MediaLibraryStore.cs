@@ -37,6 +37,16 @@ public sealed class LibraryMediaRecord
     // True when the online art is a movie poster (portrait) rather than an
     // episode still (landscape); drives the tile preview shape.
     public bool IsMoviePoster { get; set; }
+    // Automatic video categorization (see VideoClassification): Unknown,
+    // Movie, Episode, AnimeMovie or AnimeEpisode, plus the show/season/
+    // episode identity used to build the virtual show folders.
+    public string VideoKind { get; set; } = "Unknown";
+    public string ShowName { get; set; } = string.Empty;
+    public int? SeasonNumber { get; set; }
+    public int? EpisodeNumber { get; set; }
+    public string EpisodeTitle { get; set; } = string.Empty;
+    public string VideoGenres { get; set; } = string.Empty;
+    public bool VideoClassificationAttempted { get; set; }
     public DateTimeOffset? LastPlayed { get; set; }
     public bool HasBeenPlayed { get; set; }
     public long PositionMs { get; set; }
