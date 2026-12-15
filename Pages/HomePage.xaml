@@ -12,6 +12,15 @@
     Background="Transparent"
     mc:Ignorable="d">
 
+    <Page.Resources>
+        <ItemsPanelTemplate x:Key="RecentsRowPanel">
+            <StackPanel Orientation="Horizontal" Spacing="16" />
+        </ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="RecentsWrapPanel">
+            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
+        </ItemsPanelTemplate>
+    </Page.Resources>
+
     <Grid x:Name="ContentGrid">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -173,14 +182,13 @@
                           HorizontalAlignment="Stretch"
                           IsItemClickEnabled="True"
                           ItemClick="MediaGrid_ItemClick"
-                          ScrollViewer.HorizontalScrollMode="Auto"
+                          ScrollViewer.HorizontalScrollMode="Disabled"
                           ScrollViewer.VerticalScrollMode="Disabled"
                           ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                           ScrollViewer.VerticalScrollBarVisibility="Disabled">
                     <GridView.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="1"
-                                           ItemWidth="300" ItemHeight="248" />
+                            <StackPanel Orientation="Horizontal" Spacing="16" />
                         </ItemsPanelTemplate>
                     </GridView.ItemsPanel>
                     <GridView.ItemTemplate>
@@ -824,5 +832,15 @@
                 </Grid>
             </Grid>
         </Border>
+
+        <Button x:Name="BackToTopButton" Canvas.ZIndex="11"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,24"
+                Padding="12,8" CornerRadius="20" Visibility="Collapsed"
+                Click="BackToTopButton_Click" AutomationProperties.Name="Back to top">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <FontIcon Glyph="&#xE08E;" FontSize="14" VerticalAlignment="Center" />
+                <TextBlock Text="Back to top" VerticalAlignment="Center" />
+            </StackPanel>
+        </Button>
     </Grid>
 </Page>

@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Windowing;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -333,7 +333,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// The title-bar search bar belongs to the library screens (Home,
-    /// Videos, Music), and only while nothing is playing â€” the player and
+    /// Videos, Music), and only while nothing is playing — the player and
     /// other pages keep their own chrome.
     /// </summary>
     private void UpdateTitleBarSearchVisibility()
@@ -732,7 +732,7 @@ public sealed partial class MainWindow : Window
             var duplicateDialog = new ContentDialog
             {
                 Title = "Playlist already exists",
-                Content = $"A playlist named â€˜{name}â€™ already exists.",
+                Content = $"A playlist named ‘{name}’ already exists.",
                 CloseButtonText = "OK",
                 XamlRoot = WindowRoot.XamlRoot
             };
@@ -885,7 +885,7 @@ public sealed partial class MainWindow : Window
             ApplicationLanguages.PrimaryLanguageOverride = SettingsService.Get(SettingsService.AppearanceLanguage, "English") switch
             {
                 "Deutsch" => "de-DE",
-                "FranÃ§ais" => "fr-FR",
+                "Français" => "fr-FR",
                 _ => string.Empty
             };
         }

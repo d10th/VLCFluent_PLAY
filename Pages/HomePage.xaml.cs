@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Windowing;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml;
@@ -186,6 +186,8 @@ public sealed partial class HomePage : Page
         ContentGrid.PointerMoved += ContentGrid_PointerMoved;
         ContentGrid.SizeChanged += ContentGrid_SizeChanged;
         LibraryPreviewHost.SizeChanged += LibraryPreviewHost_SizeChanged;
+        LibraryScrollViewer.SizeChanged += (s, _) =>
+            LibraryContentGrid.MinHeight = Math.Max(0, LibraryScrollViewer.ViewportHeight - 20);
         PlaybackView.PointerMoved += ContentGrid_PointerMoved;
         PlaybackView.SizeChanged += (_, _) => ApplyVideoSurfacePlacement();
         // Slider marks pointer events handled on its internal track; listen with
@@ -728,7 +730,7 @@ public sealed partial class HomePage : Page
             ? FolderMetaText
             : string.IsNullOrEmpty(_durationText)
                 ? TypeLabel
-                : $"{_durationText}  Â·  {TypeLabel}";
+                : $"{_durationText}  ·  {TypeLabel}";
 
         public void SetDurationText(string durationText) => DurationText = durationText;
 
@@ -891,7 +893,7 @@ public sealed partial class HomePage : Page
             if (_currentFile is not null && HasPlaybackSource)
             {
                 var position = CurrentPositionMs;
-                var display = $"{NowPlayingTitle.Text}  Â·  {FormatTime(TimeSpan.FromMilliseconds(position))}";
+                var display = $"{NowPlayingTitle.Text}  ·  {FormatTime(TimeSpan.FromMilliseconds(position))}";
                 _bookmarks.Add(new PlaybackBookmark(_currentFile.Path, NowPlayingTitle.Text, position, display));
             }
         };
@@ -1030,14 +1032,14 @@ public sealed partial class HomePage : Page
             });
         }
         flyout.Items.Add(tracks);
-        flyout.Items.Add(CreateMenuItem("Open subtitle fileâ€¦", OpenSubtitleFile_Click));
-        flyout.Items.Add(CreateMenuItem("Download subtitles from the internetâ€¦", DownloadSubtitles_Click));
+        flyout.Items.Add(CreateMenuItem("Open subtitle file…", OpenSubtitleFile_Click));
+        flyout.Items.Add(CreateMenuItem("Download subtitles from the internet…", DownloadSubtitles_Click));
         flyout.Items.Add(new MenuFlyoutSeparator());
-        flyout.Items.Add(CreateMenuItem("Subtitle delay âˆ’0.5 s", -500000L, SubtitleDelay_Click));
+        flyout.Items.Add(CreateMenuItem("Subtitle delay −0.5 s", -500000L, SubtitleDelay_Click));
         flyout.Items.Add(CreateMenuItem("Subtitle delay +0.5 s", 500000L, SubtitleDelay_Click));
         flyout.Items.Add(new MenuFlyoutItem
         {
-            Text = $"Caption style: {(SubtitleRendererPreference.Equals("Windows", StringComparison.OrdinalIgnoreCase) ? "Windows" : "PLAY")} Â· Engine: {PlaybackEnginePreference}",
+            Text = $"Caption style: {(SubtitleRendererPreference.Equals("Windows", StringComparison.OrdinalIgnoreCase) ? "Windows" : "PLAY")} · Engine: {PlaybackEnginePreference}",
             IsEnabled = false
         });
         flyout.ShowAt(SubtitlesButton);
@@ -1323,7 +1325,7 @@ public sealed partial class HomePage : Page
         };
         var statusText = new TextBlock
         {
-            Text = "Searching OpenSubtitlesâ€¦",
+            Text = "Searching OpenSubtitles…",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.75
         };
@@ -1384,7 +1386,7 @@ public sealed partial class HomePage : Page
             resultsList.Items.Clear();
             ring.IsActive = true;
             ring.Visibility = Visibility.Visible;
-            statusText.Text = $"Searching for \u201c{query}\u201dâ€¦";
+            statusText.Text = $"Searching for \u201c{query}\u201d…";
 
             try
             {
@@ -1401,7 +1403,7 @@ public sealed partial class HomePage : Page
                     var title = new TextBlock { Text = result.Name, TextTrimming = TextTrimming.CharacterEllipsis };
                     var detail = new TextBlock
                     {
-                        Text = $"{OnlineSubtitleService.LanguageDisplayName(result.LanguageId)} Â· {result.Format.ToUpperInvariant()} Â· {result.Downloads:N0} downloads",
+                        Text = $"{OnlineSubtitleService.LanguageDisplayName(result.LanguageId)} · {result.Format.ToUpperInvariant()} · {result.Downloads:N0} downloads",
                         Opacity = 0.7,
                         FontSize = 12
                     };
@@ -1454,7 +1456,7 @@ public sealed partial class HomePage : Page
             {
                 dialog.IsPrimaryButtonEnabled = false;
                 searchButton.IsEnabled = false;
-                statusText.Text = $"Downloading {selected.Name}â€¦";
+                statusText.Text = $"Downloading {selected.Name}…";
                 ring.IsActive = true;
                 ring.Visibility = Visibility.Visible;
 
@@ -1571,7 +1573,7 @@ public sealed partial class HomePage : Page
         var speed = new MenuFlyoutSubItem { Text = "Speed" };
         foreach (var rate in new[] { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f })
         {
-            speed.Items.Add(CreateMenuItem($"{rate:0.##}Ã—", rate, PlaybackRate_Click));
+            speed.Items.Add(CreateMenuItem($"{rate:0.##}×", rate, PlaybackRate_Click));
         }
         playback.Items.Add(speed);
         var repeat = new MenuFlyoutSubItem { Text = "Repeat" };
@@ -1603,7 +1605,7 @@ public sealed partial class HomePage : Page
         {
             AppendTrackChoices(audioTracks, null, AudioTrack_Click);
         }
-        audio.Items.Add(CreateMenuItem("Audio delay âˆ’0.5 s", -500000L, AudioDelay_Click));
+        audio.Items.Add(CreateMenuItem("Audio delay −0.5 s", -500000L, AudioDelay_Click));
         audio.Items.Add(CreateMenuItem("Audio delay +0.5 s", 500000L, AudioDelay_Click));
         audio.Items.Add(audioTracks);
         flyout.Items.Add(audio);
@@ -1647,9 +1649,9 @@ public sealed partial class HomePage : Page
         flyout.Items.Add(video);
 
         var subtitles = new MenuFlyoutSubItem { Text = "Subtitles" };
-        subtitles.Items.Add(CreateMenuItem("Choose subtitle trackâ€¦", ChooseSubtitleTrack_Click));
-        subtitles.Items.Add(CreateMenuItem("Open subtitle fileâ€¦", OpenSubtitleFile_Click));
-        subtitles.Items.Add(CreateMenuItem("Subtitle delay âˆ’0.5 s", -500000L, SubtitleDelay_Click));
+        subtitles.Items.Add(CreateMenuItem("Choose subtitle track…", ChooseSubtitleTrack_Click));
+        subtitles.Items.Add(CreateMenuItem("Open subtitle file…", OpenSubtitleFile_Click));
+        subtitles.Items.Add(CreateMenuItem("Subtitle delay −0.5 s", -500000L, SubtitleDelay_Click));
         subtitles.Items.Add(CreateMenuItem("Subtitle delay +0.5 s", 500000L, SubtitleDelay_Click));
         flyout.Items.Add(subtitles);
 
@@ -1727,7 +1729,7 @@ public sealed partial class HomePage : Page
         var duration = TimeSpan.FromMilliseconds(CurrentDurationMs);
         var position = TimeSpan.FromMilliseconds(CurrentPositionMs);
         var rate = CurrentPlaybackRate;
-        var content = $"Position: {FormatTime(position)}\nDuration: {FormatTime(duration)}\nSpeed: {rate:0.##}Ã—\nEngine: {_activeEngine}\nSource: {NowPlayingTitle.Text}";
+        var content = $"Position: {FormatTime(position)}\nDuration: {FormatTime(duration)}\nSpeed: {rate:0.##}×\nEngine: {_activeEngine}\nSource: {NowPlayingTitle.Text}";
         var dialog = new ContentDialog { Title = "Playback statistics", Content = content, CloseButtonText = "Close", XamlRoot = XamlRoot };
         await dialog.ShowAsync();
     }
@@ -3685,6 +3687,7 @@ public sealed partial class HomePage : Page
         ContentGrid.RowDefinitions[0].Height = showHeader ? GridLength.Auto : new GridLength(0);
         UpdatePlaybackHeaderVisibility();
         UpdateTransportVisualMode();
+        UpdateBackToTopButton();
     }
 
     private void UpdatePlaybackHeaderVisibility()
@@ -4344,7 +4347,7 @@ public sealed partial class HomePage : Page
             SetLibraryPreviewFallback(_smartResumeFile);
             LibraryPreviewEyebrow.Text = "Smart Resume";
             LibraryNowPlayingTitle.Text = string.IsNullOrWhiteSpace(resume.Title) ? _smartResumeFile.Name : resume.Title;
-            var metadata = string.Join(" Â· ", new[] { resume.Artist, resume.Album }
+            var metadata = string.Join(" · ", new[] { resume.Artist, resume.Album }
                 .Where(value => !string.IsNullOrWhiteSpace(value)));
             LibraryNowPlayingSubtitle.Text = GetLibraryMediaSubtitle(_smartResumeFile, metadata);
             UpdateLibraryCardProgress(resume);
@@ -5282,7 +5285,21 @@ public sealed partial class HomePage : Page
     }
 
     private void LibraryScrollViewer_ScrollChanged(object sender, ScrollViewerViewChangedEventArgs e)
-        => PositionPlaybackViewInLibraryPreview();
+    {
+        PositionPlaybackViewInLibraryPreview();
+        UpdateBackToTopButton();
+    }
+
+    private void UpdateBackToTopButton()
+    {
+        BackToTopButton.Visibility = LibraryView.Visibility == Visibility.Visible
+            && LibraryScrollViewer.VerticalOffset > 800
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+    }
+
+    private void BackToTopButton_Click(object sender, RoutedEventArgs e)
+        => LibraryScrollViewer.ChangeView(0, 0, null, true);
 
     private void ContentGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -5793,7 +5810,7 @@ public sealed partial class HomePage : Page
 
     /// <summary>
     /// The Open button docks beside the topmost section heading, as drawn:
-    /// Smart Resume/Now Playing first, then Recents, then Library â€” or the
+    /// Smart Resume/Now Playing first, then Recents, then Library — or the
     /// drilled-in header (folder/collection) when inside one.
     /// </summary>
     private void PlaceTopOpenButton()
@@ -5849,7 +5866,7 @@ public sealed partial class HomePage : Page
         // visible next item signals more in Show more).
         if (!_recentsExpanded)
         {
-            var recentsColumns = Math.Max(1, (int)Math.Ceiling(width / 300.0));
+            var recentsColumns = Math.Max(1, (int)(width / 300));
             if (recentsColumns != _recentsVisibleCount)
             {
                 _recentsVisibleCount = recentsColumns;
@@ -6028,15 +6045,11 @@ public sealed partial class HomePage : Page
                 .Take(_recentsVisibleCount - visibleRecents.Count));
         }
         RecentsGrid.ItemsSource = visibleRecents;
-        if (RecentsGrid.ItemsPanelRoot is ItemsWrapGrid recentsWrap)
-        {
-            // Collapsed: single horizontally scrollable row (next item peeks
-            // at the edge). Expanded: wraps inside the page scroller.
-            recentsWrap.MaximumRowsOrColumns = _recentsExpanded ? -1 : 1;
-        }
+        // Collapsed: single filled row (next item peeks at the edge).
+        // Expanded: wrapped grid inside the page scroller. Neither scrolls itself.
+        RecentsGrid.ItemsPanel = (ItemsPanelTemplate)Resources[
+            _recentsExpanded ? "RecentsWrapPanel" : "RecentsRowPanel"];
 
-        ScrollViewer.SetHorizontalScrollMode(
-            RecentsGrid, _recentsExpanded ? ScrollMode.Disabled : ScrollMode.Auto);
         RecentsSection.Visibility = visibleRecents.Count > 0
             && _selectedFolderPath is null
             && _selectedMetadataGroupType is null
@@ -6257,7 +6270,7 @@ public sealed partial class HomePage : Page
                 var brushes = GetTileBrushes();
                 return new MediaItem
                 {
-                    Title = $"{group.Key}  Â·  {group.Select(entry => entry.Track).Distinct().Count()}",
+                    Title = $"{group.Key}  ·  {group.Select(entry => entry.Track).Distinct().Count()}",
                     MetadataGroupType = field,
                     MetadataGroupKey = group.Key,
                     FileType = ".group",

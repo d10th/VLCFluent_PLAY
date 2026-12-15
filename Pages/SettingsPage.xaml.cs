@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.WinUI.Controls;
+using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -61,7 +61,7 @@ public sealed partial class SettingsPage : Page
         public required StorageFile Media { get; init; }
         public required List<StorageFile> Subtitles { get; init; }
         public bool Include { get; set; } = true;
-        public string Display => $"{Media.Name}  â†  {string.Join(", ", Subtitles.Select(file => file.Name))}";
+        public string Display => $"{Media.Name}  ←  {string.Join(", ", Subtitles.Select(file => file.Name))}";
     }
 
     private sealed record SettingsCategory(
@@ -75,7 +75,7 @@ public sealed partial class SettingsPage : Page
         new SettingsCategory("general", "General", "General settings", new[]
         {
             Sec("Appearance",
-                K(SettingsService.AppearanceLanguage, C("Interface language", "English", "English", "Deutsch", "FranÃ§ais") with { Description = "Choose the language used across PLAY." }),
+                K(SettingsService.AppearanceLanguage, C("Interface language", "English", "English", "Deutsch", "Français") with { Description = "Choose the language used across PLAY." }),
                 K(SettingsService.AppearanceTheme, CA("Theme", "Dark", "theme",
                     key: SettingsService.AppearanceTheme,
                     options: new[] { "Light", "Dark", "System" }) with { Description = "Use a light, dark, or system-matched appearance." }),
@@ -365,8 +365,8 @@ public sealed partial class SettingsPage : Page
             Sec("Loading Subtitles",
                 K(SettingsService.SubtitlesLoadAutomatically, T("Load subtitle files automatically", true)),
                 K(SettingsService.SubtitlesFileNameMatching, C("File name matching", "Title with extra characters", "Title with extra characters", "Exact")),
-                B("Attach subtitle filesâ€¦", "Attachâ€¦", "attach-subtitles"),
-                B("Download subtitles from the internetâ€¦", "Searchâ€¦", "download-subtitles") with
+                B("Attach subtitle files…", "Attach…", "attach-subtitles"),
+                B("Download subtitles from the internet…", "Search…", "download-subtitles") with
                 {
                     Description = "Searches OpenSubtitles for the playing video and attaches the subtitle you choose."
                 }),
@@ -1199,7 +1199,7 @@ public sealed partial class SettingsPage : Page
         {
             SettingsContentHost.Children.Add(new TextBlock
             {
-                Text = $"No settings match â€œ{query}â€.",
+                Text = $"No settings match “{query}”.",
                 Style = (Style)Application.Current.Resources["SettingsRowLabelStyle"],
                 TextWrapping = TextWrapping.Wrap
             });
@@ -1215,14 +1215,14 @@ public sealed partial class SettingsPage : Page
                 .Select(item => item.Row)
                 .ToList();
             SettingsContentHost.Children.Add(CreateSectionCard(
-                new SettingSection($"{group.Key.Category.Title} â€” {group.Key.Section.Title}", matches),
+                new SettingSection($"{group.Key.Category.Title} — {group.Key.Section.Title}", matches),
                 group.Key.Category.Id));
         }
     }
 
     /// <summary>Scores a row against a natural-language query: tokens are
     /// stemmed, stopwords dropped, synonyms expanded, then matched against
-    /// label (Ã—3), description (Ã—2) and section/category/options (Ã—1),
+    /// label (×3), description (×2) and section/category/options (×1),
     /// with a bonus for the whole query appearing in the label.</summary>
     private static int ScoreRow(SettingRow row, SettingSection section, SettingsCategory category, string query)
     {
