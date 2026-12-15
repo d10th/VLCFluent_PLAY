@@ -19,6 +19,26 @@
         <ItemsPanelTemplate x:Key="RecentsWrapPanel">
             <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="296" />
         </ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="LibraryWrapPanel">
+            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="296" />
+        </ItemsPanelTemplate>
+        <DataTemplate x:Key="RecentsTileTemplate">
+            <StackPanel Width="284" Spacing="8" Background="Transparent">
+                <Border Width="{Binding PreviewBoxWidth}" Height="{Binding PreviewBoxHeight}" HorizontalAlignment="Left" CornerRadius="8"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                    <Grid>
+                        <FontIcon Glyph="&#xEA22;" FontSize="40" Foreground="{Binding Foreground}" />
+                        <Image Source="{Binding Thumbnail}" Stretch="{Binding ArtworkStretch}" IsHitTestVisible="False" />
+                    </Grid>
+                </Border>
+                <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" MaxLines="1"
+                           TextTrimming="CharacterEllipsis" Foreground="{Binding TitleBrush}" />
+                <TextBlock Text="{Binding MetaText}" FontSize="13"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </DataTemplate>
         <Storyboard x:Name="SkeletonPulse" RepeatBehavior="Forever" AutoReverse="True">
             <DoubleAnimation Storyboard.TargetName="SkeletonPanel" Storyboard.TargetProperty="Opacity"
                              From="0.45" To="1" Duration="0:0:1" />
@@ -230,42 +250,9 @@
                         <Border x:Name="RecentsButtonSlot" />
                     </StackPanel>
                 </Grid>
-                <GridView x:Name="RecentsGrid"
-                          AutomationProperties.Name="Recently played"
-                          SelectionMode="None"
-                          ItemContainerStyle="{StaticResource PlayGridViewItemStyle}"
-                          HorizontalAlignment="Stretch"
-                          IsItemClickEnabled="True"
-                          ItemClick="MediaGrid_ItemClick"
-                          ScrollViewer.HorizontalScrollMode="Disabled"
-                          ScrollViewer.VerticalScrollMode="Disabled"
-                          ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                          ScrollViewer.VerticalScrollBarVisibility="Disabled">
-                    <GridView.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" Spacing="16" />
-                        </ItemsPanelTemplate>
-                    </GridView.ItemsPanel>
-                    <GridView.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Width="284" Spacing="8" Background="Transparent">
-                                <Border Width="{Binding PreviewBoxWidth}" Height="{Binding PreviewBoxHeight}" HorizontalAlignment="Left" CornerRadius="8"
-                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                                    <Grid>
-                                        <FontIcon Glyph="&#xEA22;" FontSize="40" Foreground="{Binding Foreground}" />
-                                        <Image Source="{Binding Thumbnail}" Stretch="{Binding ArtworkStretch}" IsHitTestVisible="False" />
-                                    </Grid>
-                                </Border>
-                                <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" MaxLines="1"
-                                           TextTrimming="CharacterEllipsis" Foreground="{Binding TitleBrush}" />
-                                <TextBlock Text="{Binding MetaText}" FontSize="13"
-                                           TextTrimming="CharacterEllipsis"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </GridView.ItemTemplate>
-                </GridView>
+                <!-- Categorized Recents: one subsection per media category
+                     (Movies / Shows / Anime / Music), built in code. -->
+                <StackPanel x:Name="RecentsCategorySections" Spacing="20" />
                 <Button x:Name="RecentsShowMoreButton" Content="Show more" HorizontalAlignment="Right"
                         Padding="10,4" Background="Transparent" BorderThickness="0"
                         Click="RecentsShowMoreButton_Click"
@@ -473,6 +460,9 @@
                     </DataTemplate>
                 </GridView.ItemTemplate>
             </GridView>
+            <!-- Home Library categorized into Movies / Shows / Anime /
+                 Music / Other videos / Folders sections, built in code. -->
+            <StackPanel x:Name="HomeCategorySections" Grid.Column="0" Spacing="20" Visibility="Collapsed" />
             <StackPanel x:Name="EmptyStatePanel" Grid.Row="0" Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center"
                         Spacing="12" MaxWidth="440" Visibility="Collapsed">
                 <FontIcon x:Name="EmptyStateIcon" Glyph="&#xEA22;" FontSize="56"

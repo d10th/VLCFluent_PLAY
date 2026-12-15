@@ -6878,12 +6878,14 @@ public sealed partial class HomePage : Page
     {
         var query = _searchQuery;
         var audioItems = _libraryItems.Where(IsAudioItem).ToList();
-        // Videos/Music keep separate folder grids; Home shows folders and
-        // files mixed in the one library grid (Home has no category tabs).
+        // Videos/Music keep separate folder grids; Home's Library is
+        // categorized into Movies/Shows/Anime/Music/Other/Folders sections
+        // (same categories as the Videos/Music pages, so the visual
+        // language matches everywhere).
         var folderView = _selectedFolderPath is null
             && _selectedVideoShow is null
             && (_activeCategory is "Video folders" or "Music folders");
-        var mixedHomeView = _activeSection == "Home"
+        var categorizedHomeView = _activeSection == "Home"
             && _selectedFolderPath is null
             && _selectedMetadataGroupType is null
             && _selectedVideoShow is null
@@ -6948,47 +6950,25 @@ public sealed partial class HomePage : Page
             ? categoryItems.ToArray()
             : categoryItems.Where(item => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
 
-        // Home's library mixes folder tiles and file tiles in one grid.
-        // Folder entries are MediaItems with IsFolder set (no File): clicks
-        // navigate into the folder, and the tile shows the folder glyph.
-        MediaItem[] displayItems;
-        if (mixedHomeView)
-        {
-            var brushes = GetTileBrushes();
-            var folderTiles = folderItems.Select(folder =>
-            {
-                var tile = new MediaItem
-                {
-                    Title = folder.Title,
-                    IsFolder = true,
-                    FolderPath = folder.Path,
-                    FolderMetaText = folder.MetaText,
-                    Foreground = brushes.Foreground,
-                    TitleBrush = brushes.Title,
-                    Accent = brushes.Accent
-                };
-                if (folder.Thumbnail is not null)
-                {
-                    tile.SetThumbnail(folder.Thumbnail);
-                }
-
-                return tile;
-            });
-            var files = string.IsNullOrEmpty(query)
-                ? _libraryItems
-                : _libraryItems.Where(item => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
-            displayItems = folderTiles.Concat(files).ToArray();
-        }
-        else
-        {
-            displayItems = filteredItems;
-        }
+        // Home's root Library renders as categorized sections (built below);
+        // MediaGrid is hidden there. Everywhere else it shows filteredItems.
+        MediaItem[] displayItems = filteredItems;
 
         MediaGrid.ItemsSource = displayItems;
         MediaGrid.SelectedItem = null;
-        MediaGrid.Visibility = folderView ? Visibility.Collapsed : Visibility.Visible;
+        MediaGrid.Visibility = folderView || categorizedHomeView ? Visibility.Collapsed : Visibility.Visible;
         FolderGrid.Visibility = folderView ? Visibility.Visible : Visibility.Collapsed;
         var hasItems = folderView ? _folderItems.Count > 0 : displayItems.Length > 0;
+        if (categorizedHomeView)
+        {
+            HomeCategorySections.Visibility = Visibility.Visible;
+            hasItems = BuildHomeCategorySections(query, folderItems);
+        }
+        else
+        {
+            HomeCategorySections.Visibility = Visibility.Collapsed;
+            HomeCategorySections.Children.Clear();
+        }
         // "Open file(s)" stays in the header on every view; adding folders,
         // streams, discs and capture devices all live in its dropdown.
         TopOpenButton.Visibility = Visibility.Visible;
@@ -7009,27 +6989,11 @@ public sealed partial class HomePage : Page
                 .OrderByDescending(item => item.LastPlayed)
                 .ToList()
             : new List<MediaItem>();
-        var visibleRecents = _recentsExpanded
-            ? allRecents.Take(30).ToList()
-            : allRecents.Take(Math.Max(1, _recentsVisibleCount)).ToList();
-        if (!_recentsExpanded && visibleRecents.Count < _recentsVisibleCount)
-        {
-            // Fill the row: with few plays so far, top it up with library
-            // items not yet played so the row never sits half-empty.
-            var recentKeys = new HashSet<string>(
-                allRecents.Select(item => item.File?.Path ?? item.Title),
-                StringComparer.OrdinalIgnoreCase);
-            visibleRecents.AddRange(_libraryItems
-                .Where(item => !recentKeys.Contains(item.File?.Path ?? item.Title))
-                .Take(_recentsVisibleCount - visibleRecents.Count));
-        }
-        RecentsGrid.ItemsSource = visibleRecents;
-        // Collapsed: single filled row (next item peeks at the edge).
-        // Expanded: wrapped grid inside the page scroller. Neither scrolls itself.
-        RecentsGrid.ItemsPanel = (ItemsPanelTemplate)Resources[
-            _recentsExpanded ? "RecentsWrapPanel" : "RecentsRowPanel"];
+        // Recents are categorized like the Library (Movies/Shows/Anime/
+        // Music/Other), one subsection per category with content.
+        var recentsVisible = BuildRecentsCategorySections(allRecents);
 
-        RecentsSection.Visibility = visibleRecents.Count > 0
+        RecentsSection.Visibility = recentsVisible
             && _selectedFolderPath is null
             && _selectedMetadataGroupType is null
             && _selectedVideoShow is null
@@ -7454,6 +7418,213 @@ public sealed partial class HomePage : Page
             .Where(item => IsVideoItem(item) && item.VideoKind == VideoClassification.AnimeMovie)
             .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase);
         return showGroups.Concat(movies);
+    }
+
+    /// <summary>The Home category an item belongs to (Library and Recents
+    /// sections share this classification). Music first, then the video
+    /// kinds; anything unclassified lands in Other videos.</summary>
+    private static string GetItemCategory(MediaItem item)
+    {
+        if (IsAudioItem(item))
+        {
+            return "Music";
+        }
+
+        if (IsVideoItem(item))
+        {
+            if (item.VideoKind == VideoClassification.AnimeEpisode
+                || item.VideoKind == VideoClassification.AnimeMovie)
+            {
+                return "Anime";
+            }
+
+            if (item.IsMovieVideo)
+            {
+                return "Movies";
+            }
+
+            if (item.IsEpisodicVideo)
+            {
+                return "Shows";
+            }
+
+            return "Other videos";
+        }
+
+        return "Other videos";
+    }
+
+    private static bool MatchesTitleQuery(MediaItem item, string query) =>
+        string.IsNullOrEmpty(query)
+        || item.Title.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    private static bool MatchesEpisodeQuery(MediaItem item, string query) =>
+        string.IsNullOrEmpty(query)
+        || GetVideoShowName(item).Contains(query, StringComparison.OrdinalIgnoreCase)
+        || item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || (!string.IsNullOrEmpty(item.EpisodeTitle)
+            && item.EpisodeTitle.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    private static MediaItem CreateFolderTile(LibraryFolderItem folder)
+    {
+        var brushes = GetTileBrushes();
+        var tile = new MediaItem
+        {
+            Title = folder.Title,
+            IsFolder = true,
+            FolderPath = folder.Path,
+            FolderMetaText = folder.MetaText,
+            Foreground = brushes.Foreground,
+            TitleBrush = brushes.Title,
+            Accent = brushes.Accent
+        };
+        if (folder.Thumbnail is not null)
+        {
+            tile.SetThumbnail(folder.Thumbnail);
+        }
+
+        return tile;
+    }
+
+    /// <summary>Builds one categorized subsection: a heading over a
+    /// non-scrolling tile grid (the page scroller owns the wheel). Recents
+    /// subsections use the Recents tile template and the collapsed-row /
+    /// expanded-wrap panels; Library subsections reuse the MediaGrid
+    /// template (context flyout included) in the standard wrap panel.</summary>
+    private StackPanel CreateCategorySection(string title, IReadOnlyList<MediaItem> items, bool isRecents)
+    {
+        var grid = new GridView
+        {
+            SelectionMode = Microsoft.UI.Xaml.Controls.ListViewSelectionMode.None,
+            IsItemClickEnabled = true,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemContainerStyle = Application.Current.Resources.TryGetValue("PlayGridViewItemStyle", out var itemStyle)
+                ? itemStyle as Style
+                : null,
+            ItemTemplate = isRecents
+                ? (DataTemplate)Resources["RecentsTileTemplate"]
+                : MediaGrid.ItemTemplate,
+            ItemsPanel = (ItemsPanelTemplate)Resources[
+                isRecents
+                    ? _recentsExpanded ? "RecentsWrapPanel" : "RecentsRowPanel"
+                    : "LibraryWrapPanel"],
+            ItemsSource = items
+        };
+        ScrollViewer.SetHorizontalScrollMode(grid, ScrollMode.Disabled);
+        ScrollViewer.SetVerticalScrollMode(grid, ScrollMode.Disabled);
+        ScrollViewer.SetHorizontalScrollBarVisibility(grid, ScrollBarVisibility.Hidden);
+        ScrollViewer.SetVerticalScrollBarVisibility(grid, ScrollBarVisibility.Hidden);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(grid, title);
+        grid.ItemClick += MediaGrid_ItemClick;
+
+        var heading = new TextBlock
+        {
+            Text = title,
+            FontSize = 18,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            MaxLines = 1,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = new SolidColorBrush(ParseColor(IsDarkTheme ? "#FFFFFF" : "#1B1B1B"))
+        };
+
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(heading);
+        panel.Children.Add(grid);
+        return panel;
+    }
+
+    /// <summary>Home Library as categorized sections: Movies (films),
+    /// Shows (show folders, drilling into seasons/episodes), Anime,
+    /// Music, unclassified videos, then physical folders. Empty sections
+    /// are skipped. Returns true when any section has content.</summary>
+    private bool BuildHomeCategorySections(string query, List<LibraryFolderItem> folderItems)
+    {
+        HomeCategorySections.Children.Clear();
+        var any = false;
+        void AddSection(string title, IEnumerable<MediaItem> items)
+        {
+            var array = items.ToArray();
+            if (array.Length == 0)
+            {
+                return;
+            }
+
+            HomeCategorySections.Children.Add(CreateCategorySection(title, array, isRecents: false));
+            any = true;
+        }
+
+        AddSection("Movies", _libraryItems
+            .Where(item => IsVideoItem(item) && item.IsMovieVideo && MatchesTitleQuery(item, query))
+            .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase));
+        AddSection("Shows", BuildVideoShowGroups(_libraryItems
+            .Where(item => IsVideoItem(item)
+                && item.VideoKind == VideoClassification.Episode
+                && MatchesEpisodeQuery(item, query))));
+        var animeEpisodes = BuildVideoShowGroups(_libraryItems
+            .Where(item => IsVideoItem(item)
+                && item.VideoKind == VideoClassification.AnimeEpisode
+                && MatchesEpisodeQuery(item, query)));
+        var animeMovies = _libraryItems
+            .Where(item => IsVideoItem(item)
+                && item.VideoKind == VideoClassification.AnimeMovie
+                && MatchesTitleQuery(item, query))
+            .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase);
+        AddSection("Anime", animeEpisodes.Concat(animeMovies));
+        AddSection("Music", _libraryItems
+            .Where(item => IsAudioItem(item) && MatchesTitleQuery(item, query)));
+        AddSection("Other videos", _libraryItems
+            .Where(item => IsVideoItem(item)
+                && item.VideoKind == VideoClassification.Unknown
+                && MatchesTitleQuery(item, query)));
+        AddSection("Folders", folderItems.Select(CreateFolderTile));
+        return any;
+    }
+
+    /// <summary>Recents as categorized subsections, mirroring the Library.
+    /// Collapsed, each category shows one filled row (recently played
+    /// first, topped up with that category's unplayed items so the row
+    /// never sits half-empty); expanded, each wraps its played items
+    /// (up to 30). Returns true when any subsection has content.</summary>
+    private bool BuildRecentsCategorySections(List<MediaItem> allRecents)
+    {
+        RecentsCategorySections.Children.Clear();
+        var any = false;
+        var rowCount = Math.Max(1, _recentsVisibleCount);
+        foreach (var category in new[] { "Movies", "Shows", "Anime", "Music", "Other videos" })
+        {
+            var categoryRecents = allRecents
+                .Where(item => GetItemCategory(item) == category)
+                .ToList();
+            List<MediaItem> visible;
+            if (_recentsExpanded)
+            {
+                visible = categoryRecents.Take(30).ToList();
+            }
+            else
+            {
+                visible = categoryRecents.Take(rowCount).ToList();
+                if (visible.Count < rowCount)
+                {
+                    var recentKeys = new HashSet<string>(
+                        categoryRecents.Select(item => item.File?.Path ?? item.Title),
+                        StringComparer.OrdinalIgnoreCase);
+                    visible.AddRange(_libraryItems
+                        .Where(item => GetItemCategory(item) == category
+                            && !recentKeys.Contains(item.File?.Path ?? item.Title))
+                        .Take(rowCount - visible.Count));
+                }
+            }
+
+            if (visible.Count == 0)
+            {
+                continue;
+            }
+
+            RecentsCategorySections.Children.Add(CreateCategorySection(category, visible, isRecents: true));
+            any = true;
+        }
+
+        return any;
     }
 
     /// <summary>Copies the record's video classification onto a tile.</summary>
