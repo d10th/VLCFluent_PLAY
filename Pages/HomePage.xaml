@@ -80,7 +80,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
             <StackPanel x:Name="LibraryNowPlayingBar" Spacing="8" Margin="0,0,0,2" Visibility="Collapsed">
@@ -272,6 +272,9 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition x:Name="DetailsColumn" Width="0" />
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
 
             <GridView
                 x:Name="MediaGrid"
@@ -409,7 +412,7 @@
                     </DataTemplate>
                 </GridView.ItemTemplate>
             </GridView>
-            <StackPanel x:Name="EmptyStatePanel" Grid.Row="1" Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center"
+            <StackPanel x:Name="EmptyStatePanel" Grid.Row="0" Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center"
                         Spacing="12" MaxWidth="440" Visibility="Collapsed">
                 <FontIcon x:Name="EmptyStateIcon" Glyph="&#xEA22;" FontSize="56"
                           HorizontalAlignment="Center" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
@@ -452,6 +455,7 @@
 
             <Border
                 Grid.Column="1"
+                VerticalAlignment="Top"
                 Padding="16"
                 Style="{StaticResource PlayContainerStyle}"
                 x:Name="DetailsPane" Visibility="Collapsed">

@@ -186,8 +186,7 @@ public sealed partial class HomePage : Page
         ContentGrid.PointerMoved += ContentGrid_PointerMoved;
         ContentGrid.SizeChanged += ContentGrid_SizeChanged;
         LibraryPreviewHost.SizeChanged += LibraryPreviewHost_SizeChanged;
-        LibraryScrollViewer.SizeChanged += (s, _) =>
-            LibraryContentGrid.MinHeight = Math.Max(0, LibraryScrollViewer.ViewportHeight - 20);
+        LibraryScrollViewer.SizeChanged += (s, _) => UpdateLibraryMinHeight();
         PlaybackView.PointerMoved += ContentGrid_PointerMoved;
         PlaybackView.SizeChanged += (_, _) => ApplyVideoSurfacePlacement();
         // Slider marks pointer events handled on its internal track; listen with
@@ -5850,6 +5849,14 @@ public sealed partial class HomePage : Page
         host.Child = TopOpenButton;
     }
 
+    /// <summary>Gives the library page a minimum height equal to the
+    /// viewport. The page's last row is a star row, so short content (e.g.
+    /// the empty state) stretches to fill the viewport exactly — centred,
+    /// with nothing to scroll — while tall content grows past it and the
+    /// page scroller scrolls only on that real overflow.</summary>
+    private void UpdateLibraryMinHeight()
+        => LibraryView.MinHeight = LibraryScrollViewer.ViewportHeight;
+
     private void LibraryGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         var width = MediaGrid.ActualWidth > 0 ? MediaGrid.ActualWidth : FolderGrid.ActualWidth;
@@ -6068,6 +6075,7 @@ public sealed partial class HomePage : Page
         LibraryHeadingRow.Visibility = drilledIn ? Visibility.Collapsed : Visibility.Visible;
         LibraryHeading.Text = _activeSection == "Home" ? "Library" : _activeSection;
         PlaceTopOpenButton();
+        UpdateLibraryMinHeight();
 
         if (folderView)
         {
