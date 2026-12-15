@@ -8175,7 +8175,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             Foreground = new SolidColorBrush(ParseColor(IsDarkTheme ? "#FFFFFF" : "#1B1B1B"))
         };
 
-        var panel = new StackPanel { Spacing = 12 };
+        var panel = new StackPanel { Spacing = 8 };
         panel.Children.Add(heading);
         panel.Children.Add(grid);
         return panel;
@@ -8307,14 +8307,24 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                     Content = expanded ? "Show less" : "Show more",
                     Tag = category,
                     HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, 4, 6),
                     Padding = new Thickness(10, 4, 10, 4),
-                    Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-                    BorderThickness = new Thickness(0)
+                    Background = new SolidColorBrush(Windows.UI.Color.FromArgb(128, 0, 0, 0)),
+                    BorderThickness = new Thickness(0),
+                    CornerRadius = new CornerRadius(14)
                 };
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
                     showMoreButton, $"Show more {category} recents");
                 showMoreButton.Click += RecentsCategoryShowMore_Click;
-                section.Children.Add(showMoreButton);
+                // Overlay on the grid's bottom-right padding instead of
+                // adding a full button row between sections.
+                var gridView = (GridView)section.Children[1];
+                section.Children.RemoveAt(1);
+                var host = new Grid();
+                host.Children.Add(gridView);
+                host.Children.Add(showMoreButton);
+                section.Children.Insert(1, host);
             }
 
             RecentsCategorySections.Children.Add(section);

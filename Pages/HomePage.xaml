@@ -89,7 +89,7 @@
             </StackPanel>
         </DataTemplate>
         <ItemsPanelTemplate x:Key="LibraryWideWrapPanel">
-            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
+            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="240" />
         </ItemsPanelTemplate>
         <ItemsPanelTemplate x:Key="LibraryMovieWrapPanel">
             <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="176" ItemHeight="296" />
@@ -165,7 +165,7 @@
             </StackPanel>
         </DataTemplate>
         <ItemsPanelTemplate x:Key="LibraryMusicWrapPanel">
-            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="192" ItemHeight="264" />
+            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="192" ItemHeight="258" />
         </ItemsPanelTemplate>
         <DataTemplate x:Key="MusicTileTemplate">
             <StackPanel Width="176" Spacing="8" Background="Transparent"
@@ -238,7 +238,7 @@
             </StackPanel>
         </DataTemplate>
         <ItemsPanelTemplate x:Key="MovieCardWrapPanel">
-            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="196" ItemHeight="286" />
+            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="196" ItemHeight="278" />
         </ItemsPanelTemplate>
         <ItemsPanelTemplate x:Key="ShowCardWrapPanel">
             <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="186" />
@@ -608,7 +608,7 @@
                 </Grid>
                 <!-- Categorized Recents: one subsection per media category
                      (Movies / Shows / Anime / Music), built in code. -->
-                <StackPanel x:Name="RecentsCategorySections" Spacing="20" />
+                <StackPanel x:Name="RecentsCategorySections" Spacing="12" />
             </StackPanel>
             </StackPanel>
 
@@ -776,7 +776,7 @@
                       Visibility="Collapsed">
                 <GridView.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
+                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="240" />
                     </ItemsPanelTemplate>
                 </GridView.ItemsPanel>
                 <GridView.ItemTemplate>
