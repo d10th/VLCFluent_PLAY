@@ -108,6 +108,72 @@
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
         </DataTemplate>
+        <ItemsPanelTemplate x:Key="LibraryMusicWrapPanel">
+            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="192" ItemHeight="264" />
+        </ItemsPanelTemplate>
+        <DataTemplate x:Key="MusicTileTemplate">
+            <StackPanel Width="176" Spacing="8" Background="Transparent">
+                <StackPanel.ContextFlyout>
+                    <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
+                        <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+                        <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                    </MenuFlyout>
+                </StackPanel.ContextFlyout>
+                <Border Width="{Binding PreviewBoxWidth}" Height="{Binding PreviewBoxHeight}"
+                        HorizontalAlignment="Left"
+                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        CornerRadius="8">
+                    <Grid>
+                        <FontIcon Glyph="{Binding IconGlyph}" FontSize="40" Foreground="{Binding Foreground}" />
+                        <Image Source="{Binding Thumbnail}" Stretch="{Binding ArtworkStretch}"
+                               HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False" />
+                    </Grid>
+                </Border>
+                <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" MaxLines="2"
+                           TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                           Foreground="{Binding TitleBrush}" />
+                <TextBlock Text="{Binding MetaText}" FontSize="13" MaxLines="1"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </DataTemplate>
         <Storyboard x:Name="SkeletonPulse" RepeatBehavior="Forever" AutoReverse="True">
             <DoubleAnimation Storyboard.TargetName="SkeletonPanel" Storyboard.TargetProperty="Opacity"
                              From="0.45" To="1" Duration="0:0:1" />

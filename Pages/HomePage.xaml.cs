@@ -747,7 +747,17 @@ public sealed partial class HomePage : Page
         public string Artist
         {
             get => _artist;
-            internal set => _artist = value;
+            internal set
+            {
+                if (_artist == value)
+                {
+                    return;
+                }
+
+                _artist = value;
+                Notify(nameof(Artist));
+                Notify(nameof(MetaText));
+            }
         }
 
         public string Album
@@ -768,6 +778,12 @@ public sealed partial class HomePage : Page
             get => _tagTitle;
             internal set => _tagTitle = value;
         }
+
+        // True when Title/Artist currently hold the file-name guess rather
+        // than tag/record data; embedded tags and online matches override
+        // these (see BackfillTagsAsync / FetchOnlineMetadataAsync).
+        public bool TitleFromFileNameGuess { get; internal set; }
+        public bool ArtistFromFileNameGuess { get; internal set; }
         public string? MetadataGroupType { get; init; }
         public string? MetadataGroupKey { get; init; }
         // Automatic video categorization copied from the library record.
@@ -813,9 +829,11 @@ public sealed partial class HomePage : Page
             }
         }
 
-        public double PreviewBoxWidth => IsMoviePoster ? 139 : IsAudioArtwork ? 208 : 284;
+        // Music covers are compact squares (176px, Spotify-style cards):
+        // smaller than the wide video tiles without going tiny.
+        public double PreviewBoxWidth => IsMoviePoster ? 139 : IsAudioArtwork ? 176 : 284;
 
-        public double PreviewBoxHeight => IsMoviePoster || IsAudioArtwork ? 208 : 160;
+        public double PreviewBoxHeight => IsMoviePoster ? 208 : IsAudioArtwork ? 176 : 160;
 
         public Stretch ArtworkStretch =>
             IsAudioArtwork || IsMoviePoster ? Stretch.Uniform : Stretch.UniformToFill;
@@ -897,6 +915,12 @@ public sealed partial class HomePage : Page
                 else if (IsAnimeVideo)
                 {
                     parts.Add("Anime");
+                }
+                else if (IsAudioArtwork && !string.IsNullOrWhiteSpace(_artist))
+                {
+                    // Spotify-style subtitle: name the artist on the tile.
+                    // (Group tiles have no artist and skip this branch.)
+                    parts.Add(_artist);
                 }
 
                 if (!string.IsNullOrEmpty(_durationText))
@@ -5072,20 +5096,54 @@ public sealed partial class HomePage : Page
         {
             var music = await file.Properties.GetMusicPropertiesAsync();
             duration = music.Duration;
+            // Embedded tags (promo-cleaned) win over file-name guesses: a
+            // download-blog name like "***REMOVED***
+Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
+            // tags. The guess flags (this session) and equality with the
+            // parsed file-name identity (persisted guesses from earlier
+            // sessions) both count as guess-owned values.
             var tagTitle = OnlineMetadataService.CleanTagText(music.Title);
-            if (string.IsNullOrWhiteSpace(item.TagTitle) && tagTitle.Length > 0)
+            var titleMatchesFileName = isAudio
+                && OnlineMetadataService.TryParseArtistTitleFileName(file.Path, out _, out var fileTitle)
+                && string.Equals(item.TagTitle, fileTitle, StringComparison.OrdinalIgnoreCase);
+            if (tagTitle.Length > 0
+                && (string.IsNullOrWhiteSpace(item.TagTitle) || item.TitleFromFileNameGuess || titleMatchesFileName)
+                && !string.Equals(item.TagTitle, tagTitle, StringComparison.Ordinal))
             {
                 item.TagTitle = tagTitle;
                 record.TagTitle = tagTitle;
+                item.TitleFromFileNameGuess = false;
+                if (string.IsNullOrWhiteSpace(record.OnlineTitle))
+                {
+                    item.Title = tagTitle;
+                }
+
                 changed = true;
             }
 
             var artist = OnlineMetadataService.CleanTagText(music.Artist);
-            if (string.IsNullOrWhiteSpace(item.Artist) && artist.Length > 0)
+            var artistMatchesFileName = isAudio
+                && OnlineMetadataService.TryParseArtistTitleFileName(file.Path, out var fileArtist, out _)
+                && string.Equals(item.Artist, fileArtist, StringComparison.OrdinalIgnoreCase);
+            var recordArtistStale = artist.Length > 0
+                && !string.Equals(record.Artist, artist, StringComparison.Ordinal)
+                && !string.Equals(
+                    OnlineMetadataService.CleanTagText(record.Artist ?? string.Empty),
+                    record.Artist ?? string.Empty,
+                    StringComparison.Ordinal);
+            if (artist.Length > 0
+                && (string.IsNullOrWhiteSpace(item.Artist) || item.ArtistFromFileNameGuess
+                    || artistMatchesFileName || recordArtistStale))
             {
+                if (!string.Equals(item.Artist, artist, StringComparison.Ordinal)
+                    || !string.Equals(record.Artist, artist, StringComparison.Ordinal))
+                {
+                    changed = true;
+                }
+
                 item.Artist = artist;
                 record.Artist = artist;
-                changed = true;
+                item.ArtistFromFileNameGuess = false;
             }
 
             var album = OnlineMetadataService.CleanTagText(music.Album);
@@ -5095,13 +5153,26 @@ public sealed partial class HomePage : Page
                 record.Album = album;
                 changed = true;
             }
+            else if (album.Length == 0
+                && !string.IsNullOrWhiteSpace(record.Album)
+                && OnlineMetadataService.CleanTagText(record.Album).Length == 0)
+            {
+                // Heal a persisted promo-domain album ("citimuzik.com").
+                record.Album = string.Empty;
+                changed = true;
+            }
 
             if (string.IsNullOrWhiteSpace(item.Genre) && music.Genre.Count > 0)
             {
-                var genre = string.Join(", ", music.Genre);
-                item.Genre = genre;
-                record.Genre = genre;
-                changed = true;
+                var genre = string.Join(", ", music.Genre
+                    .Select(entry => OnlineMetadataService.CleanTagText(entry))
+                    .Where(entry => entry.Length > 0));
+                if (genre.Length > 0)
+                {
+                    item.Genre = genre;
+                    record.Genre = genre;
+                    changed = true;
+                }
             }
 
             if (VideoClassification.ApplyLocal(record))
@@ -5221,20 +5292,37 @@ public sealed partial class HomePage : Page
 
                     if (!string.IsNullOrWhiteSpace(result.Artist)
                         && (string.IsNullOrWhiteSpace(record.Artist)
-                            || OnlineMetadataService.IsJunkTagText(record.Artist)))
+                            || OnlineMetadataService.IsJunkTagText(record.Artist)
+                            || item.ArtistFromFileNameGuess
+                            || !string.Equals(
+                                OnlineMetadataService.CleanTagText(record.Artist ?? string.Empty),
+                                record.Artist ?? string.Empty,
+                                StringComparison.Ordinal)))
                     {
                         record.Artist = result.Artist;
                         item.Artist = result.Artist;
+                        item.ArtistFromFileNameGuess = false;
                         changed = true;
                     }
 
                     if (!string.IsNullOrWhiteSpace(result.TrackTitle)
                         && (string.IsNullOrWhiteSpace(record.TagTitle)
                             || OnlineMetadataService.IsJunkTagText(record.TagTitle)
-                            || record.TagTitle.Contains(" | ", StringComparison.Ordinal)))
+                            || record.TagTitle.Contains(" | ", StringComparison.Ordinal)
+                            || item.TitleFromFileNameGuess
+                            || !string.Equals(
+                                OnlineMetadataService.CleanTagText(record.TagTitle ?? string.Empty),
+                                record.TagTitle ?? string.Empty,
+                                StringComparison.Ordinal)))
                     {
                         record.TagTitle = result.TrackTitle;
                         item.TagTitle = result.TrackTitle;
+                        item.TitleFromFileNameGuess = false;
+                        if (string.IsNullOrWhiteSpace(record.OnlineTitle))
+                        {
+                            item.Title = result.TrackTitle;
+                        }
+
                         changed = true;
                     }
 
@@ -6966,10 +7054,19 @@ public sealed partial class HomePage : Page
             && _selectedFolderPath is null
             && _selectedMetadataGroupType is null
             && _selectedVideoShow is null;
+        // Music views (songs, albums/artists/genres groups, drilled tracks)
+        // use the compact square-card layout; the folder grid root is
+        // unaffected (MediaGrid is hidden there anyway).
+        var musicView = _activeSection == "Music" && !folderView;
         if (filmsView)
         {
             MediaGrid.ItemTemplate = (DataTemplate)Resources["MovieTileTemplate"];
             MediaGrid.ItemsPanel = (ItemsPanelTemplate)Resources["LibraryMovieWrapPanel"];
+        }
+        else if (musicView)
+        {
+            MediaGrid.ItemTemplate = (DataTemplate)Resources["MusicTileTemplate"];
+            MediaGrid.ItemsPanel = (ItemsPanelTemplate)Resources["LibraryMusicWrapPanel"];
         }
         else
         {
@@ -7543,17 +7640,22 @@ public sealed partial class HomePage : Page
                 : null,
             // Movies pack at poster width everywhere (Recents subsections
             // included); the collapsed Recents row pitches by tile width,
-            // the expanded wrap needs the narrow movie panel.
+            // the expanded wrap needs the narrow movie panel. Music uses
+            // the compact square-card template the same way.
             ItemTemplate = title == "Movies"
                 ? (DataTemplate)Resources["MovieTileTemplate"]
-                : isRecents
-                    ? (DataTemplate)Resources["RecentsTileTemplate"]
-                    : libraryTemplate ?? MediaGrid.ItemTemplate,
+                : title == "Music"
+                    ? (DataTemplate)Resources["MusicTileTemplate"]
+                    : isRecents
+                        ? (DataTemplate)Resources["RecentsTileTemplate"]
+                        : libraryTemplate ?? MediaGrid.ItemTemplate,
             ItemsPanel = (ItemsPanelTemplate)Resources[
                 isRecents
                     ? title == "Movies" && _recentsExpanded
                         ? "LibraryMovieWrapPanel"
-                        : _recentsExpanded ? "RecentsWrapPanel" : "RecentsRowPanel"
+                        : title == "Music" && _recentsExpanded
+                            ? "LibraryMusicWrapPanel"
+                            : _recentsExpanded ? "RecentsWrapPanel" : "RecentsRowPanel"
                     : libraryPanelKey],
             ItemsSource = items
         };
@@ -7628,7 +7730,9 @@ public sealed partial class HomePage : Page
             .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase);
         AddSection("Anime", animeEpisodes.Concat(animeMovies));
         AddSection("Music", _libraryItems
-            .Where(item => IsAudioItem(item) && MatchesTitleQuery(item, query)));
+            .Where(item => IsAudioItem(item) && MatchesTitleQuery(item, query)),
+            panelKey: "LibraryMusicWrapPanel",
+            template: (DataTemplate)Resources["MusicTileTemplate"]);
         AddSection("Other videos", _libraryItems
             .Where(item => IsVideoItem(item)
                 && item.VideoKind == VideoClassification.Unknown
@@ -7713,19 +7817,25 @@ public sealed partial class HomePage : Page
         VideoClassification.ApplyLocal(record);
         var cleanedTagTitle = OnlineMetadataService.CleanTagText(record.TagTitle);
         var artist = OnlineMetadataService.CleanTagText(record.Artist);
+        var titleFromFileName = false;
+        var artistFromFileName = false;
         if (isAudio
             && OnlineMetadataService.TryParseArtistTitleFileName(record.Path, out var fileArtist, out var fileTitle))
         {
             // Untagged/junk-tagged audio: the "Artist - Title" file name is
             // a better identity than the raw file name (extension included).
+            // Both halves are promo-cleaned by the parser; flagged as guesses
+            // so embedded tags / online matches can still override them.
             if (artist.Length == 0)
             {
                 artist = fileArtist;
+                artistFromFileName = true;
             }
 
             if (cleanedTagTitle.Length == 0)
             {
                 cleanedTagTitle = fileTitle;
+                titleFromFileName = true;
             }
         }
 
@@ -7745,6 +7855,8 @@ public sealed partial class HomePage : Page
             Album = OnlineMetadataService.CleanTagText(record.Album),
             Genre = record.Genre,
             TagTitle = cleanedTagTitle,
+            TitleFromFileNameGuess = titleFromFileName,
+            ArtistFromFileNameGuess = artistFromFileName,
             IsMoviePoster = record.IsMoviePoster,
             VideoKind = string.IsNullOrWhiteSpace(record.VideoKind)
                 ? VideoClassification.Unknown

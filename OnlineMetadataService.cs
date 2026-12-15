@@ -114,9 +114,11 @@ public static class OnlineMetadataService
     private static bool IsAudioFile(StorageFile file) =>
         file.FileType.ToLowerInvariant() is ".mp3" or ".flac" or ".wav" or ".aac" or ".m4a" or ".ogg";
 
-    /// <summary>Promo-site junk is endemic in downloaded music tags
-    /// (artist/album set to a domain, titles suffixed with "| site.com").
-    /// Returns the cleaned text, or empty when the value is junk.</summary>
+    /// <summary>Promo-site junk is endemic in downloaded music tags and
+    /// file names (artist/album set to a domain, titles suffixed with
+    /// "| site.com", download-blog names like "Listen to Some Artist - Song").
+    /// Strips those decorations; returns the cleaned text, or empty when
+    /// nothing usable remains.</summary>
     public static string CleanTagText(string value)
     {
         var cleaned = value.Trim();
@@ -126,6 +128,16 @@ public static class OnlineMetadataService
             cleaned = cleaned[..pipeIndex].Trim();
         }
 
+        // Download-blog prefixes: "Listen to Some Artist", "Downloaded from x.com - …".
+        cleaned = Regex.Replace(cleaned, @"(?i)^listen\s+to\s+", string.Empty);
+        cleaned = Regex.Replace(cleaned,
+            @"(?i)^(download(?:ed)?\s+from|from)\s+((www\.)?[\w-]+(\.[\w-]+)+)\b\s*[-–—:|]?\s*",
+            string.Empty);
+
+        // Promo domains watermarked anywhere in the value.
+        cleaned = Regex.Replace(cleaned,
+            @"(?i)\b(www\.)?[\w-]+(\.[\w-]+)*\.(com|net|org|info|io|co|me|tv|biz)\b", " ");
+        cleaned = Regex.Replace(cleaned, @"\s+", " ").Trim().Trim('-', '–', '—', '|', ':', ' ');
         return IsJunkTagText(cleaned) ? string.Empty : cleaned;
     }
 
@@ -152,8 +164,11 @@ public static class OnlineMetadataService
             return false;
         }
 
-        artist = match.Groups[1].Value.Trim();
-        title = match.Groups[2].Value.Trim();
+        // File names from download blogs carry the same promo junk as tags
+        // ("***REMOVED*** Song.mp3"); clean both halves so
+        // the parsed identity is the real artist/title.
+        artist = CleanTagText(match.Groups[1].Value);
+        title = CleanTagText(match.Groups[2].Value);
         return artist.Length > 0 && title.Length > 0;
     }
 
@@ -254,6 +269,11 @@ public static class OnlineMetadataService
         }
 
         // Fallbacks (both keyless): iTunes album art, then Deezer album art.
+        // They report the real artist/track they matched, which may correct
+        // a junk candidate identity (e.g. fuzzy search fixing "Listen to
+        // Some Artist" to "Some Artist").
+        string? matchedArtist = null;
+        string? matchedTitle = null;
         if (coverPath is null)
         {
             var fallback = await FetchItunesAudioArtAsync(artist, title, record.Path)
@@ -262,6 +282,8 @@ public static class OnlineMetadataService
             {
                 coverPath = fallback.CoverPath;
                 album ??= fallback.Album;
+                matchedArtist = fallback.Artist;
+                matchedTitle = fallback.TrackTitle;
             }
         }
 
@@ -269,7 +291,12 @@ public static class OnlineMetadataService
         // when the embedded tags were missing or junk.
         return coverPath is null && album is null
             ? null
-            : new OnlineMetadataResult(null, coverPath, album, coverPath is null ? null : artist, coverPath is null ? null : title);
+            : new OnlineMetadataResult(
+                null,
+                coverPath,
+                album,
+                coverPath is null ? null : matchedArtist ?? artist,
+                coverPath is null ? null : matchedTitle ?? title);
     }
 
     private static async Task<OnlineMetadataResult?> FetchItunesAudioArtAsync(string artist, string title, string recordPath)
@@ -303,7 +330,20 @@ public static class OnlineMetadataService
                 }
             }
 
-            return coverPath is null && album is null ? null : new OnlineMetadataResult(null, coverPath, album);
+            var matchedArtist = track.TryGetProperty("artistName", out var artistElement)
+                ? CleanTagText(artistElement.GetString() ?? string.Empty)
+                : string.Empty;
+            var matchedTitle = track.TryGetProperty("trackName", out var trackElement)
+                ? CleanTagText(trackElement.GetString() ?? string.Empty)
+                : string.Empty;
+            return coverPath is null && album is null
+                ? null
+                : new OnlineMetadataResult(
+                    null,
+                    coverPath,
+                    album,
+                    matchedArtist.Length > 0 ? matchedArtist : null,
+                    matchedTitle.Length > 0 ? matchedTitle : null);
         }
         catch (Exception exception)
         {
@@ -328,6 +368,13 @@ public static class OnlineMetadataService
             var track = data[0];
             string? album = null;
             string? coverPath = null;
+            var matchedArtist = track.TryGetProperty("artist", out var artistElement)
+                && artistElement.TryGetProperty("name", out var artistNameElement)
+                ? CleanTagText(artistNameElement.GetString() ?? string.Empty)
+                : string.Empty;
+            var matchedTitle = track.TryGetProperty("title", out var trackTitleElement)
+                ? CleanTagText(trackTitleElement.GetString() ?? string.Empty)
+                : string.Empty;
             if (track.TryGetProperty("album", out var albumElement))
             {
                 album = albumElement.TryGetProperty("title", out var albumTitle)
@@ -346,7 +393,14 @@ public static class OnlineMetadataService
                 }
             }
 
-            return coverPath is null && album is null ? null : new OnlineMetadataResult(null, coverPath, album);
+            return coverPath is null && album is null
+                ? null
+                : new OnlineMetadataResult(
+                    null,
+                    coverPath,
+                    album,
+                    matchedArtist.Length > 0 ? matchedArtist : null,
+                    matchedTitle.Length > 0 ? matchedTitle : null);
         }
         catch (Exception exception)
         {
