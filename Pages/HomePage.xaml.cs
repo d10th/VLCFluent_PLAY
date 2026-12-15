@@ -101,6 +101,8 @@ public sealed partial class HomePage : Page
     private string _searchQuery = string.Empty; // set from the title-bar search box
     private bool _recentsExpanded;
     private int _recentsVisibleCount = 6;
+    private string _librarySort = "Default";
+    private bool _refreshRunning;
     private MediaLibraryData _libraryData = new();
     private StorageFile? _smartResumeFile;
     private StorageFile? _libraryPreviewFile;
@@ -186,6 +188,8 @@ public sealed partial class HomePage : Page
         SkeletonRecents.ItemsSource = new int[4];
         SkeletonLibrary.ItemsSource = new int[8];
         SkeletonPulse.Begin();
+        _librarySort = SettingsService.Get(SettingsService.LibrarySortOrder, "Default");
+        RefreshSortMenu();
         _subtitleOverlayBlocks = new[]
         {
             SubtitleShadowText, SubtitleHaloNorth, SubtitleHaloSouth,
@@ -656,8 +660,14 @@ public sealed partial class HomePage : Page
         PlaybackEngineKind.Windows => _windowsMediaPlayer?.PlaybackSession.PlaybackRate ?? 1,        _ => _mediaPlayer?.Rate ?? 1
     };
 
-    private async void MediaGrid_ItemClick(object sender, ItemClickEventArgs args)
+    private void MediaGrid_ItemClick(object sender, ItemClickEventArgs args)
     {
+        if (DateTimeOffset.UtcNow <= _suppressTileClickUntil)
+        {
+            _suppressTileClickUntil = DateTimeOffset.MinValue;
+            return;
+        }
+
         if (args.ClickedItem is MediaItem { IsVideoGroup: true } videoGroup)
         {
             if (videoGroup.VideoGroupType == "Season")
@@ -700,10 +710,9 @@ public sealed partial class HomePage : Page
             MetadataGroupBackButton.Visibility = Visibility.Visible;
             RefreshMediaView();
         }
-        else if (args.ClickedItem is MediaItem item)
-        {
-            await PlayMediaItemAsync(item);
-        }
+        // Media tiles: body click only selects (details pane via
+        // SelectionChanged); playback starts from the hover play button
+        // or the context menu's Play item, never from a stray tile click.
     }
 
     public sealed class MediaItem : System.ComponentModel.INotifyPropertyChanged
@@ -738,7 +747,10 @@ public sealed partial class HomePage : Page
         public string FolderMetaText { get; init; } = string.Empty;
         public string IconGlyph => MetadataGroupType is not null
             ? "\uE33C"
-            : IsFolder || IsVideoGroup ? "\uE24A" : "\uEA22";
+            : IsFolder || IsVideoGroup ? "\uE24A"
+            : IsAudioArtwork ? "\uE33C"
+            : FileType.ToLowerInvariant() is ".mp4" or ".mkv" or ".avi" or ".mov" or ".wmv" or ".webm" ? "\uE792"
+            : "\uE230";
         public string FileType { get; init; } = string.Empty;
         public string Artist
         {
@@ -5404,10 +5416,247 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         return changed;
     }
 
+    private static bool IsMissingOnlineMetadata(LibraryMediaRecord record, MediaItem item)
+    {
+        if (IsAudioItem(item))
+        {
+            return string.IsNullOrWhiteSpace(record.CoverPath)
+                || string.IsNullOrWhiteSpace(record.Album)
+                || string.IsNullOrWhiteSpace(record.Genre)
+                || string.IsNullOrWhiteSpace(OnlineMetadataService.CleanTagText(record.Artist ?? string.Empty))
+                || string.IsNullOrWhiteSpace(OnlineMetadataService.CleanTagText(record.TagTitle ?? string.Empty));
+        }
+
+        return IsVideoItem(item)
+            && (string.IsNullOrWhiteSpace(record.OnlineTitle)
+                || string.IsNullOrWhiteSpace(record.CoverPath));
+    }
+
+    private static bool IsOnline()
+    {
+        var profile = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
+        return profile?.GetNetworkConnectivityLevel()
+            == Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess;
+    }
+
+    /// <summary>Resolves a tracked folder for scanning: stored token first,
+    /// then its path, then the parent of a token-backed file inside it
+    /// (legacy folders synthesized from picked files have no folder token
+    /// and path access is denied without broadFileSystemAccess). A folder
+    /// obtained via a file token is upgraded with its own FutureAccessList
+    /// token so later scans resolve directly.</summary>
+    private async Task<StorageFolder?> ResolveTrackedFolderAsync(LibraryFolderRecord folderRecord)
+    {
+        if (!string.IsNullOrWhiteSpace(folderRecord.AccessToken))
+        {
+            try
+            {
+                return await StorageApplicationPermissions.FutureAccessList.GetFolderAsync(folderRecord.AccessToken);
+            }
+            catch (Exception)
+            {
+                // Fall through to path/token-file resolution below.
+            }
+        }
+
+        try
+        {
+            return await StorageFolder.GetFolderFromPathAsync(folderRecord.Path);
+        }
+        catch (Exception)
+        {
+            // Path access denied (packaged app without broad FS access).
+        }
+
+        var sample = _libraryData.Media.FirstOrDefault(record =>
+            !string.IsNullOrWhiteSpace(record.AccessToken)
+            && IsPathWithinFolder(record.Path, folderRecord.Path));
+        if (sample is not null)
+        {
+            try
+            {
+                var file = await StorageApplicationPermissions.FutureAccessList.GetFileAsync(sample.AccessToken);
+                var parent = await file.GetParentAsync();
+                if (parent is not null
+                    && string.Equals(parent.Path, folderRecord.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    // A file token's parent often cannot enumerate siblings;
+                    // probe once so failure falls through to the picker.
+                    await parent.GetFilesAsync();
+                    try
+                    {
+                        folderRecord.AccessToken =
+                            StorageApplicationPermissions.FutureAccessList.Add(parent);
+                        await MediaLibraryStore.SaveAsync(_libraryData);
+                    }
+                    catch (Exception)
+                    {
+                        // Token upgrade is best effort; parent folder still usable now.
+                    }
+
+                    return parent;
+                }
+            }
+            catch (Exception)
+            {
+                // Fall through: folder cannot be enumerated without re-granting.
+            }
+        }
+
+        // Legacy tokenless folder (e.g. Downloads synthesized from picked
+        // files): ask once for access, store the token, and scan normally
+        // from now on.
+        try
+        {
+            var picker = new FolderPicker
+            {
+                ViewMode = PickerViewMode.Thumbnail,
+                SuggestedStartLocation = PickerLocationId.VideosLibrary
+            };
+            picker.FileTypeFilter.Add("*");
+            InitializeWithWindow.Initialize(picker, App.MainWindowHandle);
+            var picked = await picker.PickSingleFolderAsync();
+            if (picked is not null
+                && string.Equals(picked.Path, folderRecord.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    folderRecord.AccessToken =
+                        StorageApplicationPermissions.FutureAccessList.Add(picked);
+                    await MediaLibraryStore.SaveAsync(_libraryData);
+                }
+                catch (Exception)
+                {
+                    // Scanning this once still works without the stored token.
+                }
+
+                return picked;
+            }
+        }
+        catch (Exception)
+        {
+            // Picker unavailable/cancelled: skip this folder for now.
+        }
+
+        return null;
+    }
+
+    /// <summary>Adds media files that appeared in tracked folders since
+    /// they were last scanned (works offline; honours the folder recursion
+    /// and hidden-file settings like the folder picker).</summary>
+    private async Task ScanFoldersForNewFilesAsync()
+    {
+        var knownPaths = new HashSet<string>(
+            _libraryData.Media.Select(record => record.Path), StringComparer.OrdinalIgnoreCase);
+        var newFiles = new List<StorageFile>();
+        foreach (var folderRecord in _libraryData.Folders.ToList())
+        {
+            var folder = await ResolveTrackedFolderAsync(folderRecord);
+            if (folder is null)
+            {
+                continue;
+            }
+
+            foreach (var file in await GetMediaFilesRecursivelyAsync(folder))
+            {
+                if (knownPaths.Add(file.Path))
+                {
+                    newFiles.Add(file);
+                }
+            }
+        }
+
+        if (newFiles.Count > 0)
+        {
+            await AddFilesAsync(newFiles, playFirst: false, replacePlaylist: false);
+        }
+    }
+
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_refreshRunning)
+        {
+            return;
+        }
+
+        _refreshRunning = true;
+        RefreshButton.IsEnabled = false;
+        try
+        {
+            // New files in tracked folders are picked up either way; when
+            // online, files still missing metadata get a forced lookup too.
+            await ScanFoldersForNewFilesAsync();
+            if (IsOnline())
+            {
+                await FetchOnlineMetadataAsync(forceRefresh: true);
+            }
+
+            RefreshMediaView();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Refresh failed: {exception.Message}");
+        }
+        finally
+        {
+            _refreshRunning = false;
+            RefreshButton.IsEnabled = true;
+        }
+    }
+
+    private static string SortLabel(string key) => key switch
+    {
+        "TitleAZ" => "Title A-Z",
+        "TitleZA" => "Title Z-A",
+        "Recent" => "Recently played",
+        "ArtistAZ" => "Artist A-Z",
+        _ => "Library order"
+    };
+
+    private IEnumerable<MediaItem> ApplyLibrarySort(IEnumerable<MediaItem> items) => _librarySort switch
+    {
+        "TitleAZ" => items.OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase),
+        "TitleZA" => items.OrderByDescending(item => item.Title, StringComparer.CurrentCultureIgnoreCase),
+        "Recent" => items
+            .OrderByDescending(item => item.LastPlayed ?? DateTimeOffset.MinValue)
+            .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase),
+        "ArtistAZ" => items
+            .OrderBy(item => string.IsNullOrWhiteSpace(item.Artist))
+            .ThenBy(item => item.Artist, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase),
+        _ => items
+    };
+
+    private void RefreshSortMenu()
+    {
+        if (SortButton.Flyout is MenuFlyout flyout)
+        {
+            foreach (var menuItem in flyout.Items.OfType<MenuFlyoutItem>())
+            {
+                if (menuItem.Tag is string key)
+                {
+                    var label = SortLabel(key);
+                    menuItem.Text = key == _librarySort ? $"{label} \u2713" : label;
+                }
+            }
+        }
+    }
+
+    private void SortMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuFlyoutItem { Tag: string key })
+        {
+            _librarySort = key;
+            SettingsService.Set(SettingsService.LibrarySortOrder, key);
+            RefreshSortMenu();
+            RefreshMediaView();
+        }
+    }
+
     /// <summary>Fetches missing online titles/covers in the background (one
     /// item at a time). Resolved items are attempted once; unresolved audio
     /// (no cover/album/genre) retries on each launch until it resolves.</summary>
-    private async Task FetchOnlineMetadataAsync()
+    private async Task FetchOnlineMetadataAsync(bool forceRefresh = false)
     {
         if (_onlineFetchRunning || !OnlineMetadataService.IsEnabled)
         {
@@ -5440,7 +5689,11 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                     && (string.IsNullOrWhiteSpace(record.CoverPath)
                         || string.IsNullOrWhiteSpace(record.Album)
                         || string.IsNullOrWhiteSpace(record.Genre));
-                if (record is null || (record.OnlineFetchAttempted && !needsClassification && !needsRetry))
+                var needsForce = forceRefresh
+                    && record is not null
+                    && IsMissingOnlineMetadata(record, item);
+                if (record is null
+                    || (record.OnlineFetchAttempted && !needsClassification && !needsRetry && !needsForce))
                 {
                     continue;
                 }
@@ -7229,6 +7482,16 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             ? categoryItems.ToArray()
             : categoryItems.Where(item => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
 
+        // Sort choice applies at roots only: episode order inside a
+        // show/season and track order inside a folder/collection stay put.
+        var isRootView = _selectedFolderPath is null
+            && _selectedMetadataGroupType is null
+            && _selectedVideoShow is null;
+        if (isRootView && _librarySort != "Default")
+        {
+            filteredItems = ApplyLibrarySort(filteredItems).ToArray();
+        }
+
         // Home's root Library renders as categorized sections (built below);
         // MediaGrid is hidden there. Everywhere else it shows filteredItems.
         MediaItem[] displayItems = filteredItems;
@@ -7502,6 +7765,12 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
     private void FolderGrid_ItemClick(object sender, ItemClickEventArgs args)
     {
+        if (DateTimeOffset.UtcNow <= _suppressTileClickUntil)
+        {
+            _suppressTileClickUntil = DateTimeOffset.MinValue;
+            return;
+        }
+
         if (args.ClickedItem is not LibraryFolderItem folder)
         {
             return;
@@ -7923,15 +8192,15 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         // around in the standard 300px column; wide tiles (shows, folders,
         // other videos) use shorter rows so sections don't carry a band of
         // dead space under every row.
-        AddSection("Movies", _libraryItems
+        AddSection("Movies", ApplyLibrarySort(_libraryItems
             .Where(item => IsVideoItem(item) && item.IsMovieVideo && MatchesTitleQuery(item, query))
-            .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase),
+            .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)),
             panelKey: "MovieCardWrapPanel",
             template: (DataTemplate)Resources["MovieCardTemplate"]);
-        AddSection("Shows", BuildVideoShowGroups(_libraryItems
+        AddSection("Shows", ApplyLibrarySort(BuildVideoShowGroups(_libraryItems
             .Where(item => IsVideoItem(item)
                 && item.VideoKind == VideoClassification.Episode
-                && MatchesEpisodeQuery(item, query))),
+                && MatchesEpisodeQuery(item, query)))),
             panelKey: "ShowCardWrapPanel");
         var animeEpisodes = BuildVideoShowGroups(_libraryItems
             .Where(item => IsVideoItem(item)
@@ -7943,16 +8212,26 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 && MatchesTitleQuery(item, query))
             .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase);
         AddSection("Anime", animeEpisodes.Concat(animeMovies));
-        AddSection("Music", _libraryItems
-            .Where(item => IsAudioItem(item) && MatchesTitleQuery(item, query)),
+        AddSection("Music", ApplyLibrarySort(_libraryItems
+            .Where(item => IsAudioItem(item) && MatchesTitleQuery(item, query))),
             panelKey: "LibraryMusicWrapPanel",
             template: (DataTemplate)Resources["MusicTileTemplate"]);
-        AddSection("Other videos", _libraryItems
+        AddSection("Other videos", ApplyLibrarySort(_libraryItems
             .Where(item => IsVideoItem(item)
                 && item.VideoKind == VideoClassification.Unknown
-                && MatchesTitleQuery(item, query)),
+                && MatchesTitleQuery(item, query))),
             panelKey: "LibraryWideWrapPanel");
-        AddSection("Folders", folderItems.Select(CreateFolderTile),
+        var folderTiles = folderItems.Select(CreateFolderTile);
+        if (_librarySort == "TitleAZ")
+        {
+            folderTiles = folderTiles.OrderBy(tile => tile.Title, StringComparer.CurrentCultureIgnoreCase);
+        }
+        else if (_librarySort == "TitleZA")
+        {
+            folderTiles = folderTiles.OrderByDescending(tile => tile.Title, StringComparer.CurrentCultureIgnoreCase);
+        }
+
+        AddSection("Folders", folderTiles,
             panelKey: "LibraryWideWrapPanel");
         return any;
     }
@@ -9698,6 +9977,162 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         }
     }
 
+    // Hover play overlay: tiles select/drill on body click; playback only
+    // starts from the intentional overlay button (or context menu Play).
+    // The overlay press suppresses the tile click that would otherwise
+    // also drill/play from the same gesture.
+    private DateTimeOffset _suppressTileClickUntil = DateTimeOffset.MinValue;
+
+    private static Button? FindPlayOverlayButton(DependencyObject root)
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var index = 0; index < count; index++)
+        {
+            var child = VisualTreeHelper.GetChild(root, index);
+            if (child is Button button
+                && string.Equals(
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button), "Play", StringComparison.Ordinal))
+            {
+                return button;
+            }
+
+            var nested = FindPlayOverlayButton(child);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
+    }
+
+    private void MediaTile_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (FindPlayOverlayButton((DependencyObject)sender) is { } button)
+        {
+            button.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void MediaTile_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (FindPlayOverlayButton((DependencyObject)sender) is { } button)
+        {
+            button.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void PlayOverlay_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _suppressTileClickUntil = DateTimeOffset.UtcNow.AddMilliseconds(600);
+    }
+
+    private async void PlayOverlayButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: var tag })
+        {
+            return;
+        }
+
+        if (tag is LibraryFolderItem folder)
+        {
+            await PlayFolderContentsAsync(folder.Path);
+        }
+        else if (tag is MediaItem item)
+        {
+            await PlayItemContentsAsync(item);
+        }
+    }
+
+    private List<MediaItem> GetFolderMediaItems(string folderPath) => _libraryItems
+        .Where(entry => entry.File is not null
+            && IsPathWithinFolder(entry.File.Path, folderPath)
+            && (_activeSection switch
+            {
+                "Videos" => IsVideoItem(entry),
+                "Music" => IsAudioItem(entry),
+                _ => true
+            }))
+        .ToList();
+
+    private List<MediaItem> GetPlayableItems(MediaItem item)
+    {
+        if (item.IsVideoGroup)
+        {
+            var episodes = _libraryItems.Where(entry => IsVideoItem(entry)
+                && entry.IsEpisodicVideo
+                && string.Equals(
+                    GetVideoShowName(entry),
+                    item.VideoGroupShowName ?? item.Title,
+                    StringComparison.OrdinalIgnoreCase)
+                && (_activeCategory switch
+                {
+                    "Anime" => entry.VideoKind == VideoClassification.AnimeEpisode,
+                    "Shows" => entry.VideoKind == VideoClassification.Episode,
+                    _ => true
+                }));
+            if (item.VideoGroupType == "Season")
+            {
+                episodes = episodes.Where(entry => NormalizedSeason(entry) == (item.VideoGroupSeasonNumber ?? -1));
+            }
+
+            return OrderEpisodes(episodes);
+        }
+
+        if (item.MetadataGroupType is not null)
+        {
+            var key = item.MetadataGroupKey ?? string.Empty;
+            return _libraryItems
+                .Where(entry => IsAudioItem(entry)
+                    && GetMetadataValues(entry, item.MetadataGroupType).Contains(key, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        if (item.IsFolder)
+        {
+            return string.IsNullOrWhiteSpace(item.FolderPath)
+                ? new List<MediaItem>()
+                : GetFolderMediaItems(item.FolderPath);
+        }
+
+        return item.File is not null ? new List<MediaItem> { item } : new List<MediaItem>();
+    }
+
+    private async Task QueueMediaItemsAsync(IReadOnlyList<MediaItem> items)
+    {
+        var files = items.Where(entry => entry.File is not null).Select(entry => entry.File!).ToList();
+        if (files.Count > 0)
+        {
+            await AddFilesAsync(files, playFirst: false, replacePlaylist: false);
+        }
+    }
+
+    private async Task PlayMediaListAsync(IReadOnlyList<MediaItem> items)
+    {
+        var files = items.Where(entry => entry.File is not null).Select(entry => entry.File!).ToList();
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        await AddFilesAsync(files, playFirst: false, replacePlaylist: false);
+        PlayMediaFile(files[0]);
+    }
+
+    private async Task PlayItemContentsAsync(MediaItem item)
+    {
+        if (item.File is not null && !item.IsFolder && !item.IsVideoGroup && item.MetadataGroupType is null)
+        {
+            await PlayMediaItemAsync(item);
+            return;
+        }
+
+        await PlayMediaListAsync(GetPlayableItems(item));
+    }
+
+    private async Task PlayFolderContentsAsync(string folderPath) =>
+        await PlayMediaListAsync(GetFolderMediaItems(folderPath));
+
     private void MediaContextFlyout_Opening(object sender, object e)
     {
         if (sender is not MenuFlyout flyout)
@@ -9705,19 +10140,31 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             return;
         }
 
-        var media = (flyout.Target as FrameworkElement)?.DataContext as MediaItem;
-        if (media is null)
+        var target = (flyout.Target as FrameworkElement)?.DataContext;
+
+        // Compact menus: only actions backed by real features are shown.
+        // Deprecated stub actions (Favorite/Stream/Convert/Add Subtitle…)
+        // stay hidden everywhere; folders/groups get Play/Queue/Explorer.
+        static bool IsCoreAction(string text) =>
+            text is "Play" or "Add to Queue" or "Show in File Explorer" or "Properties & Metadata";
+
+        if (target is LibraryFolderItem folderItem)
+        {
+            foreach (var item in flyout.Items.OfType<MenuFlyoutItem>())
+            {
+                item.Tag = folderItem;
+                item.Visibility = IsCoreAction(item.Text) ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            return;
+        }
+
+        if (target is not MediaItem media)
         {
             return;
         }
 
-        if (media.IsFolder)
-        {
-            // File actions don't apply to folders; an empty flyout shows nothing.
-            flyout.Items.Clear();
-            return;
-        }
-
+        var folderLike = media.IsFolder || media.IsVideoGroup || media.MetadataGroupType is not null;
         foreach (var item in flyout.Items.OfType<MenuFlyoutItem>())
         {
             item.Tag = media;
@@ -9725,6 +10172,18 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             {
                 item.Text = media.HasBeenPlayed ? "Mark as Unwatched" : "Mark as Watched";
             }
+
+            item.Visibility = item.Text switch
+            {
+                "Play" or "Add to Queue" or "Properties & Metadata" => Visibility.Visible,
+                "Mark as Watched" or "Mark as Unwatched" => folderLike ? Visibility.Collapsed : Visibility.Visible,
+                "Show in File Explorer" => !media.IsVideoGroup
+                    && media.MetadataGroupType is null
+                    && (media.IsFolder || media.File is not null)
+                        ? Visibility.Visible
+                        : Visibility.Collapsed,
+                _ => Visibility.Collapsed
+            };
         }
     }
 
@@ -9735,8 +10194,29 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             return;
         }
 
+        if (item.Tag is LibraryFolderItem folderItem)
+        {
+            switch (item.Text)
+            {
+                case "Play":
+                    await PlayFolderContentsAsync(folderItem.Path);
+                    break;
+                case "Add to Queue":
+                    await QueueMediaItemsAsync(GetFolderMediaItems(folderItem.Path));
+                    break;
+                case "Show in File Explorer":
+                    await Windows.System.Launcher.LaunchFolderPathAsync(folderItem.Path);
+                    break;
+                case "Properties & Metadata":
+                    FolderGrid.SelectedItem = folderItem;
+                    break;
+            }
+
+            return;
+        }
+
         var media = item.Tag as MediaItem ?? item.DataContext as MediaItem;
-        if (media is null || media.File is null)
+        if (media is null)
         {
             return;
         }
@@ -9744,19 +10224,29 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         switch (item.Text)
         {
             case "Play":
-                await PlayMediaItemAsync(media);
+                await PlayItemContentsAsync(media);
                 break;
             case "Mark as Watched":
-                await SetMediaWatchedAsync(media, watched: true);
+                if (media.File is not null)
+                {
+                    await SetMediaWatchedAsync(media, watched: true);
+                }
                 break;
             case "Mark as Unwatched":
-                await SetMediaWatchedAsync(media, watched: false);
+                if (media.File is not null)
+                {
+                    await SetMediaWatchedAsync(media, watched: false);
+                }
                 break;
             case "Properties & Metadata":
                 MediaGrid.SelectedItem = media;
                 break;
             case "Show in File Explorer":
-                if (!string.IsNullOrWhiteSpace(media.File?.Path))
+                if (media.IsFolder && !media.IsVideoGroup && !string.IsNullOrWhiteSpace(media.FolderPath))
+                {
+                    await Windows.System.Launcher.LaunchFolderPathAsync(media.FolderPath);
+                }
+                else if (!string.IsNullOrWhiteSpace(media.File?.Path))
                 {
                     var folderPath = System.IO.Path.GetDirectoryName(media.File.Path);
                     if (!string.IsNullOrWhiteSpace(folderPath))
@@ -9766,13 +10256,17 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 }
                 break;
             case "Add to Queue":
-                if (media.File is not null)
+                if (media.File is not null && !media.IsFolder && !media.IsVideoGroup && media.MetadataGroupType is null)
                 {
                     await AddFilesAsync(new[] { media.File }, playFirst: false, replacePlaylist: false);
                 }
+                else
+                {
+                    await QueueMediaItemsAsync(GetPlayableItems(media));
+                }
                 break;
             default:
-                await ShowActionDialogAsync(item.Text, $"{item.Text} is available in the full PLAY player build.");
+                // Deprecated stub actions are hidden by Opening; nothing to do.
                 break;
         }
     }

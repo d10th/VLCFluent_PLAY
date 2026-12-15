@@ -50,14 +50,16 @@
     <PropertyGroup> above to opt out.
   -->
   <ItemGroup>
-    <Content Include="VLC\$(RuntimeIdentifier)\**\*">
+    <!-- Pruned from the package (no feature loss): VLC Qt GUI plugins and
+         UI locales (LibVLCSharp hosts its own window), Lua extensions, and
+         LAN services discovery (streams are entered manually). -->
+    <Content Include="VLC\$(RuntimeIdentifier)\**\*"
+             Exclude="VLC\$(RuntimeIdentifier)\locale\**;VLC\$(RuntimeIdentifier)\plugins\gui\**;VLC\$(RuntimeIdentifier)\lua\**;VLC\$(RuntimeIdentifier)\plugins\lua\**;VLC\$(RuntimeIdentifier)\plugins\services_discovery\**">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <TargetPath>%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
     </Content>
-    <Content Update="VLC\$(RuntimeIdentifier)\locale\**\*">
-      <ExcludeFromResourceIndex>true</ExcludeFromResourceIndex>
-    </Content>
+
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
     <PackageReference Include="LibVLCSharp.WinUI" Version="3.10.2" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />

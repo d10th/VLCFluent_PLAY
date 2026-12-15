@@ -179,6 +179,7 @@ public static class SettingsService
     public const string LibraryFolderRecursion = "Library.FolderRecursion";
     public const string LibraryShowHidden = "Library.ShowHiddenFiles";
     public const string LibraryFetchArtwork = "Library.FetchArtwork";
+    public const string LibrarySortOrder = "Library.SortOrder";
 
     public const string NetworkHttpProxy = "Network.HttpProxy";
     public const string NetworkHttpProxyAddress = "Network.HttpProxyAddress";
@@ -532,7 +533,9 @@ public static class SettingsService
         var proxyMode = Get(NetworkHttpProxy, "System proxy");
         if (proxyMode.Equals("Direct", StringComparison.OrdinalIgnoreCase))
         {
-            options.Add("--no-http-proxy");
+            // http-proxy is a string option; empty means no proxy (the
+            // --no-http-proxy negation form does not exist for it).
+            options.Add("--http-proxy=");
         }
         else if (proxyMode.Equals("Manual", StringComparison.OrdinalIgnoreCase))
         {
@@ -695,17 +698,20 @@ public static class SettingsService
         options.Add($"--freetype-color={ToVlcRgb(Get(SubtitlesTextColor, "#FFFFFF"))}");
         options.Add($"--freetype-opacity={PercentToByte(GetPercent(SubtitlesTextOpacity, 100))}");
         options.Add($"--freetype-outline-color={ToVlcRgb(Get(SubtitlesOutlineColor, "#000000"))}");
-        options.Add("--freetype-outline");
+        // No bare --freetype-outline switch exists in VLC 3; thickness
+        // (0 None, 2 Thin, 4 Normal, 6 Thick) is the real control.
+        options.Add("--freetype-outline-thickness=4");
 
         if (IsOn(SubtitlesShadow))
         {
-            options.Add("--freetype-shadow");
+            // Shadow is enabled via opacity; distance is a float in [0, 1].
+            options.Add("--freetype-shadow-opacity=255");
             options.Add($"--freetype-shadow-color={ToVlcRgb(Get(SubtitlesShadowColor, "#000000"))}");
             options.Add($"--freetype-shadow-distance={Get(SubtitlesShadowDistance, "Small") switch
             {
-                "Large" => 3,
-                "Medium" => 2,
-                _ => 1
+                "Large" => "1",
+                "Medium" => "0.5",
+                _ => "0.2"
             }}");
         }
 
@@ -714,10 +720,10 @@ public static class SettingsService
             options.Add("--subsdec-encoding=UTF-8");
         }
 
-        if (IsOn(SubtitlesIgnoreAssStyling))
-        {
-            options.Add("--no-subsdec-ass");
-        }
+        // NOTE: --no-subsdec-ass does not exist in this VLC build (the
+        // subsdec-ass option is gone), so "ignore ASS styling" cannot be
+        // honored on the libVLC engine; the Windows caption overlay path
+        // handles styling separately. No option is emitted here.
 
         if (Get(SubtitlesBackground, "None").Equals("Box", StringComparison.OrdinalIgnoreCase))
         {

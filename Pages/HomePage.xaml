@@ -23,13 +23,62 @@
             <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="296" />
         </ItemsPanelTemplate>
         <DataTemplate x:Key="RecentsTileTemplate">
-            <StackPanel Width="284" Spacing="8" Background="Transparent">
+            <StackPanel Width="284" Spacing="8" Background="Transparent"
+                        PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
+                <StackPanel.ContextFlyout>
+                    <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
+                        <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE184;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE46A;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE77E;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE094;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+                        <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AA;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE5DE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1A8;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE33C;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                    </MenuFlyout>
+                </StackPanel.ContextFlyout>
                 <Border Width="{Binding PreviewBoxWidth}" Height="{Binding PreviewBoxHeight}" HorizontalAlignment="Left" CornerRadius="8"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                         Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                     <Grid>
                         <FontIcon Glyph="&#xEA22;" FontSize="40" Foreground="{Binding Foreground}" />
                         <Image Source="{Binding Thumbnail}" Stretch="{Binding ArtworkStretch}" IsHitTestVisible="False" />
+                        <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
+                                AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
+                                Background="#B3000000" Foreground="White" BorderThickness="0"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                            <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                        </Button>
                     </Grid>
                 </Border>
                 <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" MaxLines="1"
@@ -46,7 +95,8 @@
             <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="176" ItemHeight="296" />
         </ItemsPanelTemplate>
         <DataTemplate x:Key="MovieTileTemplate">
-            <StackPanel Width="160" Spacing="8" Background="Transparent">
+            <StackPanel Width="160" Spacing="8" Background="Transparent"
+                        PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
                 <StackPanel.ContextFlyout>
                     <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
                         <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
@@ -98,6 +148,12 @@
                         <FontIcon Glyph="{Binding IconGlyph}" FontSize="40" Foreground="{Binding Foreground}" />
                         <Image Source="{Binding Thumbnail}" Stretch="{Binding ArtworkStretch}"
                                HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False" />
+                        <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
+                                AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
+                                Background="#B3000000" Foreground="White" BorderThickness="0"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                            <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                        </Button>
                     </Grid>
                 </Border>
                 <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" MaxLines="2"
@@ -112,7 +168,8 @@
             <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="192" ItemHeight="264" />
         </ItemsPanelTemplate>
         <DataTemplate x:Key="MusicTileTemplate">
-            <StackPanel Width="176" Spacing="8" Background="Transparent">
+            <StackPanel Width="176" Spacing="8" Background="Transparent"
+                        PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
                 <StackPanel.ContextFlyout>
                     <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
                         <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
@@ -164,6 +221,12 @@
                         <FontIcon Glyph="{Binding IconGlyph}" FontSize="40" Foreground="{Binding Foreground}" />
                         <Image Source="{Binding Thumbnail}" Stretch="{Binding ArtworkStretch}"
                                HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False" />
+                        <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
+                                AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
+                                Background="#B3000000" Foreground="White" BorderThickness="0"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                            <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                        </Button>
                     </Grid>
                 </Border>
                 <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" MaxLines="2"
@@ -181,7 +244,8 @@
             <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="186" />
         </ItemsPanelTemplate>
         <DataTemplate x:Key="MovieCardTemplate">
-            <StackPanel Width="180" Background="Transparent">
+            <StackPanel Width="180" Background="Transparent"
+                        PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
                 <StackPanel.ContextFlyout>
                     <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
                         <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
@@ -245,12 +309,19 @@
                             <TextBlock Text="{Binding MetaText}" Foreground="#D9D9D9" FontSize="12" MaxLines="1"
                                        TextTrimming="CharacterEllipsis" />
                         </StackPanel>
+                        <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
+                                AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
+                                Background="#B3000000" Foreground="White" BorderThickness="0"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                            <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                        </Button>
                     </Grid>
                 </Border>
             </StackPanel>
         </DataTemplate>
         <DataTemplate x:Key="ShowCardTemplate">
-            <StackPanel Width="284" Background="Transparent">
+            <StackPanel Width="284" Background="Transparent"
+                        PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
                 <StackPanel.ContextFlyout>
                     <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
                         <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
@@ -314,6 +385,12 @@
                             <TextBlock Text="{Binding MetaText}" Foreground="#D9D9D9" FontSize="12" MaxLines="1"
                                        TextTrimming="CharacterEllipsis" />
                         </StackPanel>
+                        <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
+                                AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
+                                Background="#B3000000" Foreground="White" BorderThickness="0"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                            <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                        </Button>
                     </Grid>
                 </Border>
             </StackPanel>
@@ -547,6 +624,28 @@
                 <TextBlock x:Name="LibraryHeading" Text="Library" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"
                            MaxLines="1" TextTrimming="CharacterEllipsis" />
                 <StackPanel x:Name="LibraryOpenHost" Grid.Column="1" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                    <Button x:Name="RefreshButton" Click="RefreshButton_Click"
+                            Padding="10,7" AutomationProperties.Name="Refresh library">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE096;" FontSize="16" VerticalAlignment="Center" />
+                            <TextBlock Text="Refresh" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="SortButton" Padding="10,7" AutomationProperties.Name="Sort library">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE444;" FontSize="16" VerticalAlignment="Center" />
+                            <TextBlock x:Name="SortButtonText" Text="Sort" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button.Flyout>
+                            <MenuFlyout MenuFlyoutPresenterStyle="{StaticResource PlayCompactMenuFlyoutPresenterStyle}">
+                                <MenuFlyoutItem Text="Library order" Tag="Default" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="SortMenuItem_Click" />
+                                <MenuFlyoutItem Text="Title A-Z" Tag="TitleAZ" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="SortMenuItem_Click" />
+                                <MenuFlyoutItem Text="Title Z-A" Tag="TitleZA" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="SortMenuItem_Click" />
+                                <MenuFlyoutItem Text="Recently played" Tag="Recent" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="SortMenuItem_Click" />
+                                <MenuFlyoutItem Text="Artist A-Z" Tag="ArtistAZ" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="SortMenuItem_Click" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
                     <Border x:Name="LibraryStatusSlot" VerticalAlignment="Center" />
                     <Border x:Name="LibraryButtonSlot" />
                 </StackPanel>
@@ -586,7 +685,8 @@
                         <StackPanel
                             Width="284"
                             Spacing="8"
-                            Background="Transparent">
+                            Background="Transparent"
+                            PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
                             <StackPanel.ContextFlyout>
                                 <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
                                     <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
@@ -647,6 +747,12 @@
                                         HorizontalAlignment="Stretch"
                                         VerticalAlignment="Stretch"
                                         IsHitTestVisible="False" />
+                                    <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
+                                            AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
+                                            Background="#B3000000" Foreground="White" BorderThickness="0"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                                        <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                                    </Button>
                                 </Grid>
                             </Border>
                             <TextBlock
@@ -679,7 +785,24 @@
                 </GridView.ItemsPanel>
                 <GridView.ItemTemplate>
                     <DataTemplate>
-                        <StackPanel Width="284" Spacing="8" Background="Transparent">
+                        <StackPanel Width="284" Spacing="8" Background="Transparent"
+                                    PointerEntered="MediaTile_PointerEntered" PointerExited="MediaTile_PointerExited">
+                            <StackPanel.ContextFlyout>
+                                <MenuFlyout Opening="MediaContextFlyout_Opening" MenuFlyoutPresenterStyle="{StaticResource PlayMenuFlyoutPresenterStyle}">
+                                    <MenuFlyoutItem Text="Play" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE3D0;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE6AC;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE24A;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayMenuFlyoutItemStyle}" Click="MediaContext_Click">
+                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE2CE;" FontSize="24" /></MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                </MenuFlyout>
+                            </StackPanel.ContextFlyout>
                             <Border Height="160" CornerRadius="8"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                     Background="{ThemeResource SubtleFillColorSecondaryBrush}">
@@ -689,6 +812,12 @@
                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"
                                            IsHitTestVisible="False" />
+                                    <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
+                                            AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
+                                            Background="#B3000000" Foreground="White" BorderThickness="0"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                                        <FontIcon Glyph="&#xE3D0;" FontSize="20" />
+                                    </Button>
                                 </Grid>
                             </Border>
                             <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold"
