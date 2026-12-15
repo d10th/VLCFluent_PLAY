@@ -173,13 +173,13 @@
                           HorizontalAlignment="Stretch"
                           IsItemClickEnabled="True"
                           ItemClick="MediaGrid_ItemClick"
-                          ScrollViewer.HorizontalScrollMode="Disabled"
+                          ScrollViewer.HorizontalScrollMode="Auto"
                           ScrollViewer.VerticalScrollMode="Disabled"
-                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                          ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                           ScrollViewer.VerticalScrollBarVisibility="Disabled">
                     <GridView.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1"
+                            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="1"
                                            ItemWidth="300" ItemHeight="248" />
                         </ItemsPanelTemplate>
                     </GridView.ItemsPanel>

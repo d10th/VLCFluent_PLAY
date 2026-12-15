@@ -6016,7 +6016,27 @@ public sealed partial class HomePage : Page
         var visibleRecents = _recentsExpanded
             ? allRecents.Take(30).ToList()
             : allRecents.Take(Math.Max(1, _recentsVisibleCount)).ToList();
+        if (!_recentsExpanded && visibleRecents.Count < _recentsVisibleCount)
+        {
+            // Fill the row: with few plays so far, top it up with library
+            // items not yet played so the row never sits half-empty.
+            var recentKeys = new HashSet<string>(
+                allRecents.Select(item => item.File?.Path ?? item.Title),
+                StringComparer.OrdinalIgnoreCase);
+            visibleRecents.AddRange(_libraryItems
+                .Where(item => !recentKeys.Contains(item.File?.Path ?? item.Title))
+                .Take(_recentsVisibleCount - visibleRecents.Count));
+        }
         RecentsGrid.ItemsSource = visibleRecents;
+        if (RecentsGrid.ItemsPanelRoot is ItemsWrapGrid recentsWrap)
+        {
+            // Collapsed: single horizontally scrollable row (next item peeks
+            // at the edge). Expanded: wraps inside the page scroller.
+            recentsWrap.MaximumRowsOrColumns = _recentsExpanded ? -1 : 1;
+        }
+
+        ScrollViewer.SetHorizontalScrollMode(
+            RecentsGrid, _recentsExpanded ? ScrollMode.Disabled : ScrollMode.Auto);
         RecentsSection.Visibility = visibleRecents.Count > 0
             && _selectedFolderPath is null
             && _selectedMetadataGroupType is null
