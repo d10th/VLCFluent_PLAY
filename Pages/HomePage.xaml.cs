@@ -10144,6 +10144,143 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
     private async Task PlayFolderContentsAsync(string folderPath) =>
         await PlayMediaListAsync(GetFolderMediaItems(folderPath));
 
+    /// <summary>Shows a metadata dialog for a file, folder or group:
+    /// type/artist/album/genre/duration/size/path and playback state as
+    /// available, for both MediaItems and physical folder items.</summary>
+    private async Task ShowMediaPropertiesAsync(object target)
+    {
+        var rows = new List<(string Label, string Value)>();
+        string title;
+        if (target is LibraryFolderItem folder)
+        {
+            title = folder.Title;
+            rows.Add(("Type", "Folder"));
+            rows.Add(("Path", folder.Path));
+            rows.Add(("Items", GetFolderMediaItems(folder.Path).Count.ToString()));
+            rows.Add(("Contents", folder.MetaText));
+        }
+        else if (target is MediaItem item)
+        {
+            title = item.Title;
+            if (item.IsVideoGroup)
+            {
+                rows.Add(("Type", item.VideoGroupType == "Season" ? "Season" : "Show"));
+                rows.Add(("Show", item.VideoGroupShowName ?? item.Title));
+                if (item.VideoGroupType == "Season")
+                {
+                    rows.Add(("Season", FormatSeasonLabel(item.VideoGroupSeasonNumber ?? -1)));
+                }
+
+                rows.Add(("Episodes", GetPlayableItems(item).Count.ToString()));
+            }
+            else if (item.MetadataGroupType is not null)
+            {
+                rows.Add(("Type", $"{item.MetadataGroupType} group"));
+                rows.Add(("Name", item.MetadataGroupKey ?? item.Title));
+                rows.Add(("Items", GetPlayableItems(item).Count.ToString()));
+                rows.Add(("Details", item.FolderMetaText));
+            }
+            else if (item.IsFolder)
+            {
+                rows.Add(("Type", "Folder"));
+                rows.Add(("Path", item.FolderPath));
+                rows.Add(("Items", GetPlayableItems(item).Count.ToString()));
+                rows.Add(("Contents", item.FolderMetaText));
+            }
+            else if (item.File is not null)
+            {
+                var isAudio = IsAudioItem(item);
+                rows.Add(("Type", isAudio ? "Audio" : item.IsMovieVideo ? "Film" : "Video"));
+                if (item.IsEpisodicVideo)
+                {
+                    rows.Add(("Show", GetVideoShowName(item)));
+                    if (item.SeasonNumber is not null || item.EpisodeNumber is not null)
+                    {
+                        rows.Add(("Season / Episode",
+                            $"{FormatSeasonLabel(item.SeasonNumber ?? -1)} · E{item.EpisodeNumber:00}"));
+                    }
+                }
+
+                if (isAudio)
+                {
+                    rows.Add(("Artist", string.IsNullOrWhiteSpace(item.Artist) ? "Unknown artist" : item.Artist));
+                    rows.Add(("Album", string.IsNullOrWhiteSpace(item.Album) ? "Unknown album" : item.Album));
+                    rows.Add(("Genre", string.IsNullOrWhiteSpace(item.Genre) ? "Unknown genre" : item.Genre));
+                }
+
+                rows.Add(("Duration", string.IsNullOrEmpty(item.DurationText) ? "Unknown" : item.DurationText));
+                rows.Add(("Format", item.TypeLabel));
+                try
+                {
+                    var basic = await item.File.GetBasicPropertiesAsync();
+                    rows.Add(("Size", basic.Size >= 1024 * 1024
+                        ? $"{basic.Size / 1024.0 / 1024.0:0.0} MB"
+                        : $"{basic.Size / 1024.0:0} KB"));
+                }
+                catch (Exception)
+                {
+                    // Size is best effort.
+                }
+
+                rows.Add(("Path", item.File.Path));
+                rows.Add(("Watched", item.HasBeenPlayed ? "Yes" : "No"));
+                if (item.LastPlayed is not null)
+                {
+                    rows.Add(("Last played", item.LastPlayed.Value.ToString("g")));
+                }
+
+                var record = _libraryData.Media.FirstOrDefault(entry =>
+                    string.Equals(entry.Path, item.File.Path, StringComparison.OrdinalIgnoreCase));
+                if (record is not null && record.PositionMs > 0)
+                {
+                    rows.Add(("Resume position", FormatTime(TimeSpan.FromMilliseconds(record.PositionMs))));
+                }
+            }
+            else
+            {
+                return;
+            }
+        }
+        else
+        {
+            return;
+        }
+
+        var panel = new StackPanel { Spacing = 8 };
+        var labelBrush = new SolidColorBrush(ParseColor(IsDarkTheme ? "#9A9A9A" : "#605E5C"));
+        var valueBrush = new SolidColorBrush(ParseColor(IsDarkTheme ? "#FFFFFF" : "#1B1B1B"));
+        foreach (var (label, value) in rows)
+        {
+            var row = new Grid { ColumnSpacing = 16 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(new TextBlock
+            {
+                Text = label,
+                Foreground = labelBrush,
+                VerticalAlignment = VerticalAlignment.Top
+            });
+            var valueBlock = new TextBlock
+            {
+                Text = value,
+                Foreground = valueBrush,
+                TextWrapping = TextWrapping.Wrap
+            };
+            Grid.SetColumn(valueBlock, 1);
+            row.Children.Add(valueBlock);
+            panel.Children.Add(row);
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = new ScrollViewer { Content = panel, MaxHeight = 420 },
+            PrimaryButtonText = "Close",
+            XamlRoot = DialogXamlRoot
+        };
+        await dialog.ShowAsync();
+    }
+
     private void MediaContextFlyout_Opening(object sender, object e)
     {
         if (sender is not MenuFlyout flyout)
@@ -10219,7 +10356,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                     await Windows.System.Launcher.LaunchFolderPathAsync(folderItem.Path);
                     break;
                 case "Properties & Metadata":
-                    FolderGrid.SelectedItem = folderItem;
+                    await ShowMediaPropertiesAsync(folderItem);
                     break;
             }
 
@@ -10250,7 +10387,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 }
                 break;
             case "Properties & Metadata":
-                MediaGrid.SelectedItem = media;
+                await ShowMediaPropertiesAsync(media);
                 break;
             case "Show in File Explorer":
                 if (media.IsFolder && !media.IsVideoGroup && !string.IsNullOrWhiteSpace(media.FolderPath))
