@@ -17,7 +17,7 @@
             <StackPanel Orientation="Horizontal" Spacing="16" />
         </ItemsPanelTemplate>
         <ItemsPanelTemplate x:Key="RecentsWrapPanel">
-            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="296" />
+            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
         </ItemsPanelTemplate>
     </Page.Resources>
 
@@ -194,7 +194,7 @@
                     <GridView.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Width="284" Spacing="8" Background="Transparent">
-                                <Border Height="{Binding ThumbnailHeight}" CornerRadius="8"
+                                <Border Height="160" CornerRadius="8"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                         Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                                     <Grid>
@@ -292,7 +292,7 @@
                 SizeChanged="LibraryGrid_SizeChanged">
                 <GridView.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="296" />
+                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
                     </ItemsPanelTemplate>
                 </GridView.ItemsPanel>
 
@@ -345,7 +345,7 @@
                                 </MenuFlyout>
                             </StackPanel.ContextFlyout>
                             <Border
-                                Height="{Binding ThumbnailHeight}"
+                                Height="160"
                                 Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                 CornerRadius="8">
@@ -554,14 +554,13 @@
                     </StackPanel>
                 </StackPanel>
             </Grid>
-            <!-- Compact view chrome: same acrylic-card language as the main
-                 transport (12px radius, 14/10 padding, orange pill play),
-                 with a seek row on top of the bottom bar. The top strip
-                 doubles as the window drag handle. -->
+            <!-- Compact view chrome mirrors the immersive/fullscreen player:
+                 transparent bars over the picture, title at the left, no
+                 back button, and only a close button at the top-right. -->
             <Grid x:Name="CompactChrome" Grid.RowSpan="2" Visibility="Collapsed">
                 <Border x:Name="CompactTopBar" Margin="12" Padding="12,6"
                         HorizontalAlignment="Stretch" VerticalAlignment="Top"
-                        CornerRadius="12" Style="{StaticResource PlayCompactBarStyle}"
+                        Style="{StaticResource PlayImmersiveTitleBarStyle}"
                         PointerPressed="CompactTopBar_PointerPressed"
                         PointerMoved="CompactTopBar_PointerMoved"
                         PointerReleased="CompactTopBar_PointerReleased"
@@ -571,8 +570,8 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="CompactTitle" Text="No media selected" FontSize="13"
-                                   FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                        <TextBlock x:Name="CompactTitle" Text="No media selected" FontSize="14"
+                                   TextTrimming="CharacterEllipsis"
                                    VerticalAlignment="Center"
                                    AutomationProperties.AutomationId="CompactTitle" />
                         <Button x:Name="CompactCloseButton" Grid.Column="1"
@@ -582,9 +581,9 @@
                                 AutomationProperties.Name="Close compact view" />
                     </Grid>
                 </Border>
-                <Border x:Name="CompactBottomBar" Margin="12" Padding="14,10"
+                <Border x:Name="CompactBottomBar" Margin="16,0,16,16" Padding="14,10"
                         HorizontalAlignment="Stretch" VerticalAlignment="Bottom"
-                        CornerRadius="12" Style="{StaticResource PlayCompactBarStyle}">
+                        Style="{StaticResource PlayTransparentTransportStyle}">
                     <Grid RowSpacing="10">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />

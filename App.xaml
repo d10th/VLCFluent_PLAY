@@ -36,14 +36,6 @@
                                         TintOpacity="0"
                                         TintLuminosityOpacity="0"
                                         FallbackColor="#33000000" />
-                    <!-- Compact (PiP) bars float over the desktop, not over
-                         video, so the fully transparent transport sample
-                         washes out. This tinted variant keeps contrast. -->
-                    <media:AcrylicBrush x:Key="PlayCompactAcrylicBrush"
-                                        TintColor="#000000"
-                                        TintOpacity="0.55"
-                                        TintLuminosityOpacity="0.35"
-                                        FallbackColor="#B3000000" />
                     <SolidColorBrush x:Key="BrandMutedBrush" Color="#9E9E9E" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
@@ -67,11 +59,6 @@
                                         TintOpacity="0"
                                         TintLuminosityOpacity="0"
                                         FallbackColor="#33FFFFFF" />
-                    <media:AcrylicBrush x:Key="PlayCompactAcrylicBrush"
-                                        TintColor="#FFFFFF"
-                                        TintOpacity="0.65"
-                                        TintLuminosityOpacity="0.55"
-                                        FallbackColor="#C8FFFFFF" />
                     <SolidColorBrush x:Key="BrandMutedBrush" Color="#777777" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
@@ -83,8 +70,6 @@
                     <SolidColorBrush x:Key="BrandIvoryWashBrush"
                                      Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="PlayTransportAcrylicBrush"
-                                     Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="PlayCompactAcrylicBrush"
                                      Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="BrandMutedBrush"
                                      Color="{ThemeResource SystemColorGrayTextColor}" />
@@ -139,13 +124,6 @@
                  in-app acrylic brush, so picture colors reflect in the controls. -->
             <Style x:Key="PlayTransportAcrylicStyle" TargetType="Border" BasedOn="{StaticResource PlayOutlineStyle}">
                 <Setter Property="Background" Value="{ThemeResource PlayTransportAcrylicBrush}" />
-                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-            </Style>
-
-            <!-- Compact-view bars: tinted acrylic so they stay readable over
-                 bright desktops while keeping the transport character. -->
-            <Style x:Key="PlayCompactBarStyle" TargetType="Border" BasedOn="{StaticResource PlayOutlineStyle}">
-                <Setter Property="Background" Value="{ThemeResource PlayCompactAcrylicBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
             </Style>
 

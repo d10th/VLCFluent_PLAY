@@ -62,11 +62,28 @@ public static class PlayGlass
         RemoveDead(ThemedElements);
 
         // Secondary windows (picture-in-picture) have their own XamlRoot, so
-        // their content root must be re-themed explicitly as well.
-        foreach (var reference in MaterialWindows)
+        // their content root must be re-themed explicitly as well. A closed
+        // window can still be reachable here (its Closed handler roots it);
+        // touching Content on it throws, so guard and prune those entries.
+        foreach (var reference in MaterialWindows.ToList())
         {
-            if (reference.TryGetTarget(out var window) &&
-                window.Content is FrameworkElement contentRoot)
+            if (!reference.TryGetTarget(out var window))
+            {
+                continue;
+            }
+
+            FrameworkElement? contentRoot;
+            try
+            {
+                contentRoot = window.Content as FrameworkElement;
+            }
+            catch (Exception)
+            {
+                MaterialWindows.Remove(reference);
+                continue;
+            }
+
+            if (contentRoot is not null)
             {
                 SyncTheme(contentRoot);
             }
@@ -162,9 +179,16 @@ public static class PlayGlass
     public static void ApplyWindowBackdrop(Window window)
     {
         window.SystemBackdrop = CreateMaterialBackdrop();
-        if (window.Content is FrameworkElement contentRoot)
+        try
         {
-            SyncTheme(contentRoot);
+            if (window.Content is FrameworkElement contentRoot)
+            {
+                SyncTheme(contentRoot);
+            }
+        }
+        catch (Exception)
+        {
+            // Window already closed; nothing to theme.
         }
         if (!MaterialWindows.Any(reference =>
                 reference.TryGetTarget(out var tracked) && ReferenceEquals(tracked, window)))

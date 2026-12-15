@@ -87,6 +87,10 @@ public sealed partial class HomePage : Page
     private int _repeatMode;
     private StorageFile? _currentFile;
     private bool _onlineFetchRunning;
+    private bool _libVlcPausedByUnload;
+    private long _libVlcPausedByUnloadPosition;
+    private (long PositionMs, bool Resume)? _libVlcRestart;
+    private long? _pendingLibVlcSeekMs;
     private ScrobbleItem? _scrobbleCandidate;
     private string _scrobblePath = string.Empty;
     private bool _scrobbleNowPlayingSent;
@@ -738,9 +742,9 @@ public sealed partial class HomePage : Page
         public bool IsAudioArtwork =>
             FileType.ToLowerInvariant() is ".mp3" or ".flac" or ".wav" or ".aac" or ".m4a" or ".ogg" or ".group";
 
-        public double ThumbnailHeight => IsAudioArtwork ? 208 : 160;
-
-        public Stretch ArtworkStretch => IsAudioArtwork ? Stretch.Uniform : Stretch.UniformToFill;
+        // Audio tiles share the video tile height (160px band) so mixed
+        // grids stay aligned; differentiation is by shape: square cover
+        // shown whole (Uniform, pillarboxed) vs wide cropped frame.        public Stretch ArtworkStretch => IsAudioArtwork ? Stretch.Uniform : Stretch.UniformToFill;
         public DateTimeOffset? LastPlayed { get; set; }
         public bool HasBeenPlayed { get; set; }
         public Brush Accent { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
@@ -1868,6 +1872,15 @@ public sealed partial class HomePage : Page
     {
         DispatcherQueue.TryEnqueue(() =>
         {
+            // Re-apply the restart seek now that playback has actually
+            // started; setting Time right after Play(media) can be lost
+            // while the media is still preparing.
+            if (_pendingLibVlcSeekMs is long seekMs && _mediaPlayer is not null)
+            {
+                _pendingLibVlcSeekMs = null;
+                _mediaPlayer.Time = seekMs;
+            }
+
             ApplyVideoWindowPreferences();
             ApplyVideoSurfacePlacement();
             ApplyStoredAudioOutputDevice();
@@ -4138,8 +4151,110 @@ public sealed partial class HomePage : Page
         PlaybackView.Visibility = Visibility.Visible;
     }
 
+    /// <summary>Re-creates the active engine's video surface after the
+    /// PlaybackView was reparented (library preview, PiP window, page
+    /// reload). Both engines lose their swapchain when the surface moves
+    /// XamlRoots or unloads; nulling and reassigning the player forces a
+    /// fresh surface. Playback that was running (or was paused by page
+    /// unload) resumes on the new surface, restarting the media at the
+    /// captured position if the player itself stopped.</summary>
+    private void RebindVideoSurfaces(bool wasPlaying, long positionMs)
+    {
+        var shouldResume = wasPlaying || _libVlcPausedByUnload;
+        var effectivePosition = _libVlcPausedByUnload
+            ? Math.Max(positionMs, _libVlcPausedByUnloadPosition)
+            : positionMs;
+        _libVlcPausedByUnload = false;
+        if (!HasPlaybackSource)
+        {
+            return;
+        }
+
+        if (IsLibVlcEngineActive && _mediaPlayer is not null && _libVLC is not null)
+        {
+            if (_libVlcRestart is { } pending)
+            {
+                // A recreation from an earlier attach is still in flight
+                // (its VideoView has not initialized yet). Keep its target
+                // position instead of clobbering it with this attach's
+                // not-yet-playing player state (position 0).
+                if (shouldResume && !pending.Resume)
+                {
+                    _libVlcRestart = (pending.PositionMs, true);
+                }
+
+                EnsurePreviewPlayer().UpdateLayout();
+                return;
+            }
+
+            // A VideoView whose swapchain was destroyed (page unload or move
+            // to another window) does not revive by reassigning the player.
+            // Recreate the control and the libVLC player, then restart the
+            // current media at the captured position once the fresh surface
+            // initializes (see VideoView_Initialized).
+            _libVlcRestart = HasPlaybackSource ? (effectivePosition, shouldResume) : null;
+            _libVlcPausedByUnloadPosition = 0;
+            try
+            {
+                if (_previewPlayer is not null)
+                {
+                    _previewPlayer.MediaPlayer = null;
+                    PreviewPlayerHost.Children.Remove(_previewPlayer);
+                    _previewPlayer.Initialized -= VideoView_Initialized;
+                    _previewPlayer = null;
+                }
+            }
+            catch (Exception)
+            {
+                // Surface teardown is best effort; creation below replaces it.
+            }
+
+            try { _mediaPlayer.Stop(); } catch (Exception) { }
+            try { _mediaPlayer.Dispose(); } catch (Exception) { }
+            try { _libVLC.Dispose(); } catch (Exception) { }
+            _mediaPlayer = null;
+            _libVLC = null;
+            _currentMedia = null;
+            var freshPlayer = EnsurePreviewPlayer();
+            freshPlayer.UpdateLayout();
+        }
+        else if (IsWindowsEngineActive
+            && _windowsPlayerElement is not null
+            && _windowsMediaPlayer is not null)
+        {
+            _windowsPlayerElement.SetMediaPlayer(null);
+            _windowsPlayerElement.SetMediaPlayer(_windowsMediaPlayer);
+            _windowsPlayerElement.UpdateLayout();
+            if (shouldResume && !IsPlaybackPlaying)
+            {
+                _windowsMediaPlayer.Play();
+            }
+        }
+    }
+
+    private void RestartLibVlcPlaybackAt(long positionMs)
+    {
+        if (_libVLC is null)
+        {
+            return;
+        }
+
+        _resumePosition = TimeSpan.FromMilliseconds(Math.Max(0, positionMs));
+        _pendingLibVlcSeekMs = positionMs;
+        if (_currentFile is not null)
+        {
+            StartPlayback(new Media(_libVLC, _currentFile.Path, FromType.FromPath));
+        }
+        else if (_currentNetworkUri is not null)
+        {
+            StartPlayback(new Media(_libVLC, _currentNetworkUri.AbsoluteUri, FromType.FromLocation));
+        }
+    }
+
     private void AttachPlaybackViewToContentGrid()
     {
+        var wasPlaying = IsPlaybackPlaying;
+        var positionMs = CurrentPositionMs;
         if (PlaybackView.Parent != ContentGrid)
         {
             DetachPlaybackView();
@@ -4156,14 +4271,10 @@ public sealed partial class HomePage : Page
         PlaybackView.UpdateLayout();
         previewPlayer.UpdateLayout();
         ShowActiveVideoSurface();
-        if (_activeEngine == PlaybackEngineKind.LibVLC && _mediaPlayer is not null)
-        {
-            // Returning from the library preview re-creates the LibVLC surface.
-            var player = _mediaPlayer;
-            previewPlayer.MediaPlayer = null;
-            previewPlayer.MediaPlayer = player;
-            previewPlayer.UpdateLayout();
-        }
+        // Returning (preview, PiP, page reload) re-creates the video surface
+        // for whichever engine is active and resumes if it was playing.
+        RebindVideoSurfaces(wasPlaying, positionMs);
+        CompactChrome.RequestedTheme = ElementTheme.Default;
         PlaybackView.Background = new SolidColorBrush(
             _isAudioPlayback ? Microsoft.UI.Colors.Transparent : Microsoft.UI.Colors.Black);
         ApplyHomePlayerChrome();
@@ -4175,11 +4286,21 @@ public sealed partial class HomePage : Page
 
     private void AttachPlaybackViewToPictureInPicture(Grid host)
     {
+        var wasPlaying = IsPlaybackPlaying;
+        var positionMs = CurrentPositionMs;
         DetachPlaybackView();
         Grid.SetRow(PlaybackView, 0);
         Grid.SetRowSpan(PlaybackView, 1);
         host.Children.Add(PlaybackView);
         StretchPlaybackView(new Thickness(0));
+        // Moving to another window's XamlRoot destroys the video surface
+        // for both engines; rebind so playback resumes in the PiP window.
+        EnsureLibVlcCoreInitialized();
+        var previewPlayer = EnsurePreviewPlayer();
+        PlaybackView.UpdateLayout();
+        previewPlayer.UpdateLayout();
+        RebindVideoSurfaces(wasPlaying, positionMs);
+        CompactChrome.RequestedTheme = _isAudioPlayback ? ElementTheme.Default : ElementTheme.Dark;
         PlaybackView.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         PlaybackHeaderBar.Visibility = Visibility.Collapsed;
         RestorePlayerButton.Visibility = Visibility.Collapsed;
@@ -5362,7 +5483,28 @@ public sealed partial class HomePage : Page
             ApplyEqualizer();
             ApplyAudioDelayToEngine();
             ApplyStoredAudioOutputDevice();
-            if (_pendingFile is StorageFile pendingFile)
+            if (_libVlcRestart is { } restart)
+            {
+                // Surface was recreated after a reparent/unload: restart the
+                // current media on the fresh player at the captured position.
+                _libVlcRestart = null;
+                RestartLibVlcPlaybackAt(restart.PositionMs);
+                if (!restart.Resume && _mediaPlayer is not null)
+                {
+                    try
+                    {
+                        _mediaPlayer.SetPause(true);
+                    }
+                    catch (Exception)
+                    {
+                        if (_mediaPlayer.IsPlaying)
+                        {
+                            _mediaPlayer.Pause();
+                        }
+                    }
+                }
+            }
+            else if (_pendingFile is StorageFile pendingFile)
             {
                 _pendingFile = null;
                 PlayMediaFile(pendingFile);
@@ -5418,6 +5560,15 @@ public sealed partial class HomePage : Page
         _seekThumbnailTimer?.Stop();
         _otherAudioTimer?.Stop();
         _windowsMediaPlayer?.Pause();
+        // libVLC must pause too: letting it decode into the unloaded
+        // VideoView destroys its swapchain, after which the player stops
+        // (black screen, lost duration) instead of resuming on return.
+        if (_mediaPlayer is not null && _mediaPlayer.IsPlaying)
+        {
+            _libVlcPausedByUnloadPosition = CurrentPositionMs;
+            _mediaPlayer.Pause();
+            _libVlcPausedByUnload = true;
+        }
         if (_isFullScreen)
         {
             SetFullScreenPlayback(false);
@@ -5753,7 +5904,15 @@ public sealed partial class HomePage : Page
             ContentGrid.UpdateLayout();
             LibraryView.UpdateLayout();
 
-            if (PlaybackView.Parent != ContentGrid)
+            if (_libVlcPausedByUnload)
+            {
+                // Returning from another page (e.g. Settings) destroyed the
+                // libVLC surface without reparenting PlaybackView, so the
+                // preview would show the dead surface until Return to
+                // player. Rebind now; this also resumes playback.
+                AttachPlaybackViewToContentGrid();
+            }
+            else if (PlaybackView.Parent != ContentGrid)
             {
                 AttachPlaybackViewToContentGrid();
             }
@@ -7068,6 +7227,7 @@ public sealed partial class HomePage : Page
         _seekPreviewComposition = null;
         SeekThumbnail.Visibility = Visibility.Collapsed;
         _currentFile = file;
+        _pendingLibVlcSeekMs = null;
         EnsureFullPlaybackHost();
         var item = _mediaItems.FirstOrDefault(media => media.File?.Path == file.Path);
         _isAudioPlayback = (item is not null ? IsAudioItem(item) : IsSupportedAudioType(file.FileType))
