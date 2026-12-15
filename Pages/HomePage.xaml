@@ -82,10 +82,14 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
+            <!-- Now Playing + Recents share one row: collapsed children in a
+                 StackPanel consume no spacing, unlike collapsed Grid rows
+                 (which still ate RowSpacing and pushed the Library heading
+                 down in the empty state). -->
+            <StackPanel Spacing="20">
             <StackPanel x:Name="LibraryNowPlayingBar" Spacing="20" Margin="0,0,0,2" Visibility="Collapsed">
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
@@ -171,7 +175,7 @@
                 </Border>
             </StackPanel>
 
-            <StackPanel x:Name="RecentsSection" Grid.Row="1" Spacing="20" Visibility="Collapsed">
+            <StackPanel x:Name="RecentsSection" Spacing="20" Visibility="Collapsed">
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -262,8 +266,9 @@
                         Click="RecentsShowMoreButton_Click"
                         AutomationProperties.Name="Show all recently played" />
             </StackPanel>
+            </StackPanel>
 
-            <Grid x:Name="LibraryHeadingRow" Grid.Row="2" ColumnSpacing="24">
+            <Grid x:Name="LibraryHeadingRow" Grid.Row="1" ColumnSpacing="24">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -316,7 +321,7 @@
                 </StackPanel>
             </Grid>
 
-            <Grid x:Name="LibraryContentGrid" Grid.Row="3" ColumnSpacing="16">
+            <Grid x:Name="LibraryContentGrid" Grid.Row="2" ColumnSpacing="16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition x:Name="DetailsColumn" Width="0" />
