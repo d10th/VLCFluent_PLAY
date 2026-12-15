@@ -862,43 +862,47 @@
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Grid>
             </Border>
+            <!-- Audio Now Playing is a narrow centered column (like a
+                 side panel), not a full-width hero: modest cover, text
+                 stacked under it. -->
             <Grid x:Name="AudioPlaybackSurface" Grid.RowSpan="2" Visibility="Collapsed"
                   Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                 <Border
-                    Width="720"
-                    Height="720"
+                    Width="520"
+                    Height="520"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    CornerRadius="96"
+                    CornerRadius="80"
                     Background="{ThemeResource BrandIvoryWashBrush}"
                     IsHitTestVisible="False" />
                 <Border
-                    Width="480"
-                    Height="480"
+                    Width="340"
+                    Height="340"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    CornerRadius="64"
+                    CornerRadius="48"
                     Background="{ThemeResource BrandAccentWashBrush}"
                     IsHitTestVisible="False" />
                 <StackPanel
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    Spacing="20"
-                    MaxWidth="620">
-                    <Border Width="400" Height="400" CornerRadius="16"
+                    Spacing="16"
+                    MaxWidth="420">
+                    <Border Width="320" Height="320" CornerRadius="16"
+                            HorizontalAlignment="Center"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                         <Grid>
-                            <controls:PlayerArtwork Width="400" Height="400" />
+                            <controls:PlayerArtwork Width="320" Height="320" />
                             <!-- Fetched/embedded cover art replaces the generated
                                  artwork when the track has any. -->
                             <Image x:Name="AudioCoverImage" Stretch="UniformToFill"
                                    Visibility="Collapsed" IsHitTestVisible="False" />
                         </Grid>
                     </Border>
-                    <StackPanel Spacing="6" MaxWidth="560" HorizontalAlignment="Center">
+                    <StackPanel Spacing="6" MaxWidth="400" HorizontalAlignment="Center">
                         <TextBlock Text="NOW PLAYING" Style="{StaticResource PlayerEyebrowStyle}" HorizontalAlignment="Center" />
-                        <TextBlock x:Name="AudioTrackTitle" Text="Track title" FontSize="28" FontWeight="SemiBold"
+                        <TextBlock x:Name="AudioTrackTitle" Text="Track title" FontSize="24" FontWeight="SemiBold"
                                    TextAlignment="Center" TextWrapping="WrapWholeWords" />
                         <TextBlock x:Name="AudioTrackArtist" Text="Unknown artist" FontSize="17"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center"

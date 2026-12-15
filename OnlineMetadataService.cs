@@ -19,7 +19,8 @@ public sealed record OnlineMetadataResult(
     int? SeasonNumber = null,
     int? EpisodeNumber = null,
     string? EpisodeTitle = null,
-    string? VideoGenres = null);
+    string? VideoGenres = null,
+    string? Genre = null);
 
 /// <summary>
 /// Looks up titles and cover art on the internet for library items:
@@ -200,6 +201,22 @@ public static class OnlineMetadataService
             AddCandidate(fileArtist, fileTitle);
         }
 
+        // Featuring-artist variants: catalogues index "Some Artist" and "Guest Artist"
+        // separately, so "Some Artist - Example Title" misses under the full
+        // string but hits under either artist alone.
+        foreach (var (candidateArtist, candidateTitle) in candidates.ToArray())
+        {
+            var featured = Regex.Match(
+                candidateArtist,
+                @"^(?<primary>.+?)\s+(?:ft\.?|feat\.?|featuring|with)\s+(?<featured>.+)$",
+                RegexOptions.IgnoreCase);
+            if (featured.Success)
+            {
+                AddCandidate(featured.Groups["primary"].Value.Trim(), candidateTitle);
+                AddCandidate(featured.Groups["featured"].Value.Trim(), candidateTitle);
+            }
+        }
+
         OnlineMetadataResult? best = null;
         foreach (var (artist, title) in candidates)
         {
@@ -220,6 +237,7 @@ public static class OnlineMetadataService
     {
         string? album = null;
         string? coverPath = null;
+        string? genre = null;
 
         await MusicBrainzGate.WaitAsync();
         try
@@ -240,6 +258,23 @@ public static class OnlineMetadataService
                 && recordings.GetArrayLength() > 0)
             {
                 var recording = recordings[0];
+                if (recording.TryGetProperty("genres", out var genreElements)
+                    && genreElements.ValueKind == JsonValueKind.Array)
+                {
+                    var names = genreElements.EnumerateArray()
+                        .Select(entry => entry.TryGetProperty("name", out var nameElement)
+                            ? nameElement.GetString()
+                            : null)
+                        .Where(name => !string.IsNullOrWhiteSpace(name))
+                        .Select(name => CleanTagText(name!))
+                        .Where(name => name.Length > 0)
+                        .ToList();
+                    if (names.Count > 0)
+                    {
+                        genre = string.Join(", ", names);
+                    }
+                }
+
                 if (recording.TryGetProperty("releases", out var releases) && releases.GetArrayLength() > 0)
                 {
                     var release = releases[0];
@@ -263,6 +298,13 @@ public static class OnlineMetadataService
                 }
             }
         }
+        catch (Exception exception)
+        {
+            // MusicBrainz can be unavailable/rate-limited (503s are common);
+            // fall through to the iTunes/Deezer fallbacks instead of
+            // aborting the whole lookup.
+            AppLogger.Log("Debug", $"MusicBrainz lookup failed: {exception.Message}");
+        }
         finally
         {
             MusicBrainzGate.Release();
@@ -274,29 +316,41 @@ public static class OnlineMetadataService
         // Some Artist" to "Some Artist").
         string? matchedArtist = null;
         string? matchedTitle = null;
-        if (coverPath is null)
+        string? matchedGenre = null;
+        if (coverPath is null || genre is null)
         {
             var fallback = await FetchItunesAudioArtAsync(artist, title, record.Path)
                 ?? await FetchDeezerArtAsync(artist, title, record.Path);
             if (fallback is not null)
             {
-                coverPath = fallback.CoverPath;
+                // A scored iTunes best-match cover wins over MusicBrainz
+                // first-release art: MB's top recording for a title can sit
+                // on another artist's release (e.g. Some Artist's "Example Title"
+                // first MB hit is another artist release).
+                if (fallback.CoverPath is not null)
+                {
+                    coverPath = fallback.CoverPath;
+                }
+
                 album ??= fallback.Album;
                 matchedArtist = fallback.Artist;
                 matchedTitle = fallback.TrackTitle;
+                matchedGenre = fallback.Genre;
             }
         }
 
         // Report the identity that produced a cover so callers can adopt it
         // when the embedded tags were missing or junk.
-        return coverPath is null && album is null
+        var effectiveGenre = matchedGenre ?? genre;
+        return coverPath is null && album is null && effectiveGenre is null
             ? null
             : new OnlineMetadataResult(
                 null,
                 coverPath,
                 album,
                 coverPath is null ? null : matchedArtist ?? artist,
-                coverPath is null ? null : matchedTitle ?? title);
+                coverPath is null ? null : matchedTitle ?? title,
+                Genre: effectiveGenre);
     }
 
     private static async Task<OnlineMetadataResult?> FetchItunesAudioArtAsync(string artist, string title, string recordPath)
@@ -312,7 +366,73 @@ public static class OnlineMetadataService
                 return null;
             }
 
-            var track = results[0];
+            // Pick the best-matching result instead of blindly taking the
+            // first: fuzzy first hits (live versions, same-title tracks by
+            // related artists) otherwise donate random covers/genres.
+            static string NormalizeForMatch(string value) =>
+                Regex.Replace(value.ToLowerInvariant(), @"[^a-z0-9]+", " ").Trim();
+
+            var artistVariants = new List<string> { NormalizeForMatch(artist) };
+            var featuredSplit = Regex.Split(
+                artist,
+                @"\s+(?:ft\.?|feat\.?|featuring|with)\s+",
+                RegexOptions.IgnoreCase);
+            foreach (var part in featuredSplit)
+            {
+                var normalizedPart = NormalizeForMatch(part);
+                if (normalizedPart.Length > 0 && !artistVariants.Contains(normalizedPart))
+                {
+                    artistVariants.Add(normalizedPart);
+                }
+            }
+
+            var wantedTitle = NormalizeForMatch(title);
+            JsonElement? bestTrack = null;
+            var bestScore = -1;
+            foreach (var candidate in results.EnumerateArray())
+            {
+                var candidateTitle = NormalizeForMatch(
+                    candidate.TryGetProperty("trackName", out var candidateTitleElement)
+                        ? candidateTitleElement.GetString() ?? string.Empty
+                        : string.Empty);
+                var candidateArtist = NormalizeForMatch(
+                    candidate.TryGetProperty("artistName", out var candidateArtistElement)
+                        ? candidateArtistElement.GetString() ?? string.Empty
+                        : string.Empty);
+                var score = 0;
+                if (wantedTitle.Length > 0 && candidateTitle == wantedTitle)
+                {
+                    score += 50;
+                }
+                else if (wantedTitle.Length > 0 && candidateTitle.Length > 0
+                    && (candidateTitle.Contains(wantedTitle) || wantedTitle.Contains(candidateTitle)))
+                {
+                    score += 20;
+                }
+
+                if (artistVariants.Contains(candidateArtist))
+                {
+                    score += 30;
+                }
+                else if (artistVariants.Any(variant => variant.Length > 0
+                    && (candidateArtist.Contains(variant) || variant.Contains(candidateArtist))))
+                {
+                    score += 15;
+                }
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestTrack = candidate;
+                }
+            }
+
+            if (bestTrack is null || bestScore < 60)
+            {
+                return null;
+            }
+
+            var track = bestTrack.Value;
             var album = track.TryGetProperty("collectionName", out var albumElement)
                 ? albumElement.GetString()
                 : null;
@@ -336,14 +456,18 @@ public static class OnlineMetadataService
             var matchedTitle = track.TryGetProperty("trackName", out var trackElement)
                 ? CleanTagText(trackElement.GetString() ?? string.Empty)
                 : string.Empty;
-            return coverPath is null && album is null
+            var matchedGenre = track.TryGetProperty("primaryGenreName", out var genreElement)
+                ? CleanTagText(genreElement.GetString() ?? string.Empty)
+                : string.Empty;
+            return coverPath is null && album is null && matchedGenre.Length == 0
                 ? null
                 : new OnlineMetadataResult(
                     null,
                     coverPath,
                     album,
                     matchedArtist.Length > 0 ? matchedArtist : null,
-                    matchedTitle.Length > 0 ? matchedTitle : null);
+                    matchedTitle.Length > 0 ? matchedTitle : null,
+                    Genre: matchedGenre.Length > 0 ? matchedGenre : null);
         }
         catch (Exception exception)
         {
@@ -375,6 +499,16 @@ public static class OnlineMetadataService
             var matchedTitle = track.TryGetProperty("title", out var trackTitleElement)
                 ? CleanTagText(trackTitleElement.GetString() ?? string.Empty)
                 : string.Empty;
+            var matchedGenre = string.Empty;
+            if (track.TryGetProperty("album", out var genreAlbum)
+                && genreAlbum.TryGetProperty("genres", out var genresElement)
+                && genresElement.TryGetProperty("data", out var genreData)
+                && genreData.ValueKind == JsonValueKind.Array
+                && genreData.GetArrayLength() > 0
+                && genreData[0].TryGetProperty("name", out var genreNameElement))
+            {
+                matchedGenre = CleanTagText(genreNameElement.GetString() ?? string.Empty);
+            }
             if (track.TryGetProperty("album", out var albumElement))
             {
                 album = albumElement.TryGetProperty("title", out var albumTitle)
@@ -393,14 +527,15 @@ public static class OnlineMetadataService
                 }
             }
 
-            return coverPath is null && album is null
+            return coverPath is null && album is null && matchedGenre.Length == 0
                 ? null
                 : new OnlineMetadataResult(
                     null,
                     coverPath,
                     album,
                     matchedArtist.Length > 0 ? matchedArtist : null,
-                    matchedTitle.Length > 0 ? matchedTitle : null);
+                    matchedTitle.Length > 0 ? matchedTitle : null,
+                    Genre: matchedGenre.Length > 0 ? matchedGenre : null);
         }
         catch (Exception exception)
         {

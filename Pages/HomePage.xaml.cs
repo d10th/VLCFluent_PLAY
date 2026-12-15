@@ -890,6 +890,7 @@ public sealed partial class HomePage : Page
                 }
 
                 var parts = new List<string>();
+                var includeTypeLabel = true;
                 if (IsEpisodicVideo && (SeasonNumber is not null || EpisodeNumber is not null))
                 {
                     string episodeLabel;
@@ -920,7 +921,10 @@ public sealed partial class HomePage : Page
                 {
                     // Spotify-style subtitle: name the artist on the tile.
                     // (Group tiles have no artist and skip this branch.)
+                    // Drop the MP3/FLAC label here: at compact tile widths
+                    // "Artist · 03:07 · MP3" truncates the useful parts.
                     parts.Add(_artist);
+                    includeTypeLabel = false;
                 }
 
                 if (!string.IsNullOrEmpty(_durationText))
@@ -928,7 +932,10 @@ public sealed partial class HomePage : Page
                     parts.Add(_durationText);
                 }
 
-                parts.Add(TypeLabel);
+                if (includeTypeLabel)
+                {
+                    parts.Add(TypeLabel);
+                }
                 return string.Join("  ·  ", parts);
             }
         }
@@ -5031,14 +5038,17 @@ public sealed partial class HomePage : Page
 
         var results = await Task.WhenAll(pending);
         var tagsChanged = results.Any(result => result.Changed);
-        if (tagsChanged)
+        // Same-project tracks (EP/album siblings) inherit album+cover from
+        // whichever sibling resolved them, even without network lookups.
+        var propagated = await PropagateAlbumMetadataAsync();
+        if (tagsChanged || propagated)
         {
             await MediaLibraryStore.SaveAsync(_libraryData);
         }
 
         // Group tiles borrow a representative episode thumbnail, so a
         // refresh is also needed when artwork arrived without tag changes.
-        if (tagsChanged || results.Any(result => result.ThumbnailLoaded))
+        if (tagsChanged || propagated || results.Any(result => result.ThumbnailLoaded))
         {
             RefreshMediaView();
         }
@@ -5107,9 +5117,17 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 && OnlineMetadataService.TryParseArtistTitleFileName(file.Path, out _, out var fileTitle)
                 && string.Equals(item.TagTitle, fileTitle, StringComparison.OrdinalIgnoreCase);
             if (tagTitle.Length > 0
-                && (string.IsNullOrWhiteSpace(item.TagTitle) || item.TitleFromFileNameGuess || titleMatchesFileName)
-                && !string.Equals(item.TagTitle, tagTitle, StringComparison.Ordinal))
+                && (string.IsNullOrWhiteSpace(item.TagTitle) || item.TitleFromFileNameGuess || titleMatchesFileName))
             {
+                // Persist even when the display title already equals the
+                // tag (file-name guess): the record stays empty otherwise
+                // and the guess is re-derived every launch.
+                if (!string.Equals(item.TagTitle, tagTitle, StringComparison.Ordinal)
+                    || !string.Equals(record.TagTitle, tagTitle, StringComparison.Ordinal))
+                {
+                    changed = true;
+                }
+
                 item.TagTitle = tagTitle;
                 record.TagTitle = tagTitle;
                 item.TitleFromFileNameGuess = false;
@@ -5117,8 +5135,6 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 {
                     item.Title = tagTitle;
                 }
-
-                changed = true;
             }
 
             var artist = OnlineMetadataService.CleanTagText(music.Artist);
@@ -5179,6 +5195,20 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                     record.Genre = string.Empty;
                     changed = true;
                 }
+            }
+
+            // Persist file-name-derived identity when tags had none, so
+            // grouping (albums/artists) is stable across launches.
+            if (string.IsNullOrWhiteSpace(record.TagTitle) && !string.IsNullOrWhiteSpace(item.TagTitle))
+            {
+                record.TagTitle = item.TagTitle;
+                changed = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(record.Artist) && !string.IsNullOrWhiteSpace(item.Artist))
+            {
+                record.Artist = item.Artist;
+                changed = true;
             }
 
             if (VideoClassification.ApplyLocal(record))
@@ -5251,10 +5281,120 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         return await LoadSavedLibraryPreviewAsync(record.CoverPath);
     }
 
+    /// <summary>Propagates album/cover identity across tracks of the same
+    /// project: sibling tracks (same cleaned artist, same folder) that
+    /// resolved nothing adopt the album (and cover) of a sibling that did —
+    /// e.g. one EP track's lookup succeeds while the others fail, and all
+    /// four should still group as one album. Returns true on any change.</summary>
+    private async Task<bool> PropagateAlbumMetadataAsync()
+    {
+        var changed = false;
+        LibraryMediaRecord? RecordFor(MediaItem entry) => _libraryData.Media.FirstOrDefault(candidate =>
+            string.Equals(candidate.Path, entry.File?.Path, StringComparison.OrdinalIgnoreCase));
+
+        var groups = _libraryItems
+            .Where(item => item.File is not null && IsAudioItem(item))
+            .GroupBy(item => (
+                Directory: (System.IO.Path.GetDirectoryName(item.File!.Path) ?? string.Empty)
+                    .ToLowerInvariant(),
+                Artist: OnlineMetadataService.CleanTagText(item.Artist).Trim().ToLowerInvariant()));
+        foreach (var group in groups)
+        {
+            if (string.IsNullOrWhiteSpace(group.Key.Artist))
+            {
+                continue;
+            }
+
+            var members = group
+                .Select(item => (Item: item, Record: RecordFor(item)))
+                .Where(entry => entry.Record is not null)
+                .ToList();
+            var donor = members
+                .OrderByDescending(entry => !string.IsNullOrWhiteSpace(entry.Record!.Album))
+                .ThenByDescending(entry => !string.IsNullOrWhiteSpace(entry.Record!.CoverPath))
+                .FirstOrDefault(entry => !string.IsNullOrWhiteSpace(entry.Record!.Album));
+            if (donor.Record is null)
+            {
+                continue;
+            }
+
+            var donorGenre = members
+                .Select(entry => entry.Record!.Genre)
+                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+            // Canonical cover for the project: the majority cover among
+            // tracks already on the donor album (a sibling whose own lookup
+            // matched a different release gets unified to the project art).
+            var canonicalCover = members
+                .Where(entry => string.Equals(entry.Record!.Album, donor.Record.Album, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(entry.Record.CoverPath))
+                .GroupBy(entry => entry.Record!.CoverPath!, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(entry => entry.Count())
+                .Select(entry => entry.Key)
+                .FirstOrDefault() ?? donor.Record.CoverPath;
+            BitmapImage? donorBitmap = null;
+            var donorBitmapLoaded = false;
+            foreach (var (item, record) in members)
+            {
+                if (string.IsNullOrWhiteSpace(record!.Album))
+                {
+                    record.Album = donor.Record.Album;
+                    item.Album = donor.Record.Album;
+                    changed = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(canonicalCover)
+                    && string.Equals(record.Album, donor.Record.Album, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(record.CoverPath, canonicalCover, StringComparison.OrdinalIgnoreCase))
+                {
+                    record.CoverPath = canonicalCover;
+                    changed = true;
+                    // Replace even a shell thumbnail: siblings often carry
+                    // promo-site embedded art that the project cover supersedes.
+                    if (!donorBitmapLoaded)
+                    {
+                        donorBitmap = await LoadSavedLibraryPreviewAsync(canonicalCover);
+                        donorBitmapLoaded = true;
+                    }
+
+                    if (donorBitmap is not null)
+                    {
+                        item.SetThumbnail(donorBitmap);
+                        if (_isAudioPlayback
+                            && string.Equals(_currentFile?.Path, item.File?.Path, StringComparison.OrdinalIgnoreCase))
+                        {
+                            AudioCoverImage.Source = donorBitmap;
+                            AudioCoverImage.Visibility = Visibility.Visible;
+                        }
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(record.Genre) && !string.IsNullOrWhiteSpace(donorGenre))
+                {
+                    record.Genre = donorGenre;
+                    item.Genre = donorGenre;
+                    changed = true;
+                }
+
+                if (string.IsNullOrWhiteSpace(record.TagTitle) && !string.IsNullOrWhiteSpace(item.TagTitle))
+                {
+                    record.TagTitle = item.TagTitle;
+                    changed = true;
+                }
+
+                if (string.IsNullOrWhiteSpace(record.Artist) && !string.IsNullOrWhiteSpace(item.Artist))
+                {
+                    record.Artist = item.Artist;
+                    changed = true;
+                }
+            }
+        }
+
+        return changed;
+    }
+
     /// <summary>Fetches missing online titles/covers in the background (one
-    /// item at a time). Each item is attempted once; failures are remembered
-    /// so a launch does not hammer the metadata services for items that
-    /// simply have nothing to find.</summary>
+    /// item at a time). Resolved items are attempted once; unresolved audio
+    /// (no cover/album/genre) retries on each launch until it resolves.</summary>
     private async Task FetchOnlineMetadataAsync()
     {
         if (_onlineFetchRunning || !OnlineMetadataService.IsEnabled)
@@ -5279,7 +5419,16 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 var needsClassification = record is not null
                     && VideoClassification.IsVideoFileType(record.FileType)
                     && !record.VideoClassificationAttempted;
-                if (record is null || (record.OnlineFetchAttempted && !needsClassification))
+                // Audio tracks that resolved nothing keep retrying on every
+                // launch until they do (a lookup miss must not lock a track
+                // out forever); resolved tracks are never re-fetched.
+                var needsRetry = record is not null
+                    && record.OnlineFetchAttempted
+                    && IsAudioItem(item)
+                    && (string.IsNullOrWhiteSpace(record.CoverPath)
+                        || string.IsNullOrWhiteSpace(record.Album)
+                        || string.IsNullOrWhiteSpace(record.Genre));
+                if (record is null || (record.OnlineFetchAttempted && !needsClassification && !needsRetry))
                 {
                     continue;
                 }
@@ -5332,6 +5481,19 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                         changed = true;
                     }
 
+                    if (!string.IsNullOrWhiteSpace(result.Genre)
+                        && (string.IsNullOrWhiteSpace(record.Genre)
+                            || OnlineMetadataService.IsJunkTagText(record.Genre)
+                            || !string.Equals(
+                                OnlineMetadataService.CleanTagText(record.Genre ?? string.Empty),
+                                record.Genre ?? string.Empty,
+                                StringComparison.Ordinal)))
+                    {
+                        record.Genre = OnlineMetadataService.CleanTagText(result.Genre);
+                        item.Genre = record.Genre;
+                        changed = true;
+                    }
+
                     if (result.IsMoviePoster && !record.IsMoviePoster)
                     {
                         record.IsMoviePoster = true;
@@ -5380,6 +5542,14 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                     }
                 }
 
+                await MediaLibraryStore.SaveAsync(_libraryData);
+            }
+
+            // Sibling tracks of the same project inherit album+cover from
+            // whichever track resolved them during this pass.
+            if (await PropagateAlbumMetadataAsync())
+            {
+                changed = true;
                 await MediaLibraryStore.SaveAsync(_libraryData);
             }
 
