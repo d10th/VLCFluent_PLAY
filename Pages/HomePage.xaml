@@ -249,7 +249,7 @@
                     <GridView.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Width="284" Spacing="8" Background="Transparent">
-                                <Border Width="{Binding PreviewBoxWidth}" Height="{Binding PreviewBoxHeight}" HorizontalAlignment="Center" CornerRadius="8"
+                                <Border Width="{Binding PreviewBoxWidth}" Height="{Binding PreviewBoxHeight}" HorizontalAlignment="Left" CornerRadius="8"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                         Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                                     <Grid>
@@ -406,7 +406,7 @@
                             <Border
                                 Width="{Binding PreviewBoxWidth}"
                                 Height="{Binding PreviewBoxHeight}"
-                                HorizontalAlignment="Center"
+                                HorizontalAlignment="Left"
                                 Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                 CornerRadius="8">
