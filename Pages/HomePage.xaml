@@ -17,7 +17,7 @@
             <StackPanel Orientation="Horizontal" Spacing="16" />
         </ItemsPanelTemplate>
         <ItemsPanelTemplate x:Key="RecentsWrapPanel">
-            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
+            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="296" />
         </ItemsPanelTemplate>
         <Storyboard x:Name="SkeletonPulse" RepeatBehavior="Forever" AutoReverse="True">
             <DoubleAnimation Storyboard.TargetName="SkeletonPanel" Storyboard.TargetProperty="Opacity"
@@ -249,7 +249,7 @@
                     <GridView.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Width="284" Spacing="8" Background="Transparent">
-                                <Border Height="160" CornerRadius="8"
+                                <Border Width="{Binding PreviewBoxWidth}" Height="{Binding PreviewBoxHeight}" HorizontalAlignment="Center" CornerRadius="8"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                         Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                                     <Grid>
@@ -351,7 +351,7 @@
                 SizeChanged="LibraryGrid_SizeChanged">
                 <GridView.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
+                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="296" />
                     </ItemsPanelTemplate>
                 </GridView.ItemsPanel>
 
@@ -404,7 +404,9 @@
                                 </MenuFlyout>
                             </StackPanel.ContextFlyout>
                             <Border
-                                Height="160"
+                                Width="{Binding PreviewBoxWidth}"
+                                Height="{Binding PreviewBoxHeight}"
+                                HorizontalAlignment="Center"
                                 Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                 CornerRadius="8">

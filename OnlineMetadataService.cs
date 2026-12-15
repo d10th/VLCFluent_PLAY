@@ -12,7 +12,8 @@ public sealed record OnlineMetadataResult(
     string? CoverPath,
     string? Album,
     string? Artist = null,
-    string? TrackTitle = null);
+    string? TrackTitle = null,
+    bool IsMoviePoster = false);
 
 /// <summary>
 /// Looks up titles and cover art on the internet for library items:
@@ -451,7 +452,7 @@ public static class OnlineMetadataService
         }
 
         return confirmed
-            ? new OnlineMetadataResult(displayTitle, coverPath, null)
+            ? new OnlineMetadataResult(displayTitle, coverPath, null, IsMoviePoster: true)
             : null;
     }
 
@@ -539,7 +540,7 @@ public static class OnlineMetadataService
         var title = year is not null && !trackName.Contains(year.Value.ToString(), StringComparison.Ordinal)
             ? $"{trackName} ({year.Value})"
             : trackName;
-        return new OnlineMetadataResult(title, coverPath, null);
+        return new OnlineMetadataResult(title, coverPath, null, IsMoviePoster: true);
     }
 
     private static (string Name, int? Year) CleanMovieName(string source)

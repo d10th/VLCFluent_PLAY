@@ -740,15 +740,42 @@ public sealed partial class HomePage : Page
         public string? MetadataGroupKey { get; init; }
         public string TypeLabel => FileType.TrimStart('.').ToUpperInvariant();
 
-        // Audio tiles are square-ish (album art, shown whole) while video
-        // tiles stay wide 16:9 frames, so the two read differently at a
-        // glance in mixed grids.
+        // Preview shape follows the artwork's natural aspect so each kind
+        // reads at a glance: square for music covers, portrait for movie
+        // posters, wide 16:9 for episode/video frames.
         public bool IsAudioArtwork =>
             FileType.ToLowerInvariant() is ".mp3" or ".flac" or ".wav" or ".aac" or ".m4a" or ".ogg" or ".group";
 
-        // Audio tiles share the video tile height (160px band) so mixed
-        // grids stay aligned; differentiation is by shape: square cover
-        // shown whole (Uniform, pillarboxed) vs wide cropped frame.        public Stretch ArtworkStretch => IsAudioArtwork ? Stretch.Uniform : Stretch.UniformToFill;
+        private bool _isMoviePoster;
+
+        public bool IsMoviePoster
+        {
+            get => _isMoviePoster;
+            internal set
+            {
+                if (_isMoviePoster == value)
+                {
+                    return;
+                }
+
+                _isMoviePoster = value;
+                Notify(nameof(IsMoviePoster));
+                Notify(nameof(PreviewBoxWidth));
+                Notify(nameof(PreviewBoxHeight));
+                Notify(nameof(ArtworkStretch));
+            }
+        }
+
+        public double PreviewBoxWidth => IsMoviePoster ? 139 : IsAudioArtwork ? 208 : 284;
+
+        public double PreviewBoxHeight => IsMoviePoster || IsAudioArtwork ? 208 : 160;
+
+        public Stretch ArtworkStretch =>
+            IsAudioArtwork || IsMoviePoster ? Stretch.Uniform : Stretch.UniformToFill;
+
+        private void Notify(string propertyName) =>
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(propertyName));
+
         public DateTimeOffset? LastPlayed { get; set; }
         public bool HasBeenPlayed { get; set; }
         public Brush Accent { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
@@ -5106,6 +5133,13 @@ public sealed partial class HomePage : Page
                         changed = true;
                     }
 
+                    if (result.IsMoviePoster && !record.IsMoviePoster)
+                    {
+                        record.IsMoviePoster = true;
+                        item.IsMoviePoster = true;
+                        changed = true;
+                    }
+
                     if (!string.IsNullOrWhiteSpace(result.Album)
                         && (string.IsNullOrWhiteSpace(record.Album)
                             || OnlineMetadataService.IsJunkTagText(record.Album)))
@@ -7134,6 +7168,7 @@ public sealed partial class HomePage : Page
             Album = OnlineMetadataService.CleanTagText(record.Album),
             Genre = record.Genre,
             TagTitle = cleanedTagTitle,
+            IsMoviePoster = record.IsMoviePoster,
             LastPlayed = record.LastPlayed,
             HasBeenPlayed = record.HasBeenPlayed || record.LastPlayed is not null,
             Accent = brushes.Accent,

@@ -34,6 +34,9 @@ public sealed class LibraryMediaRecord
     public string OnlineTitle { get; set; } = string.Empty;
     public string CoverPath { get; set; } = string.Empty;
     public bool OnlineFetchAttempted { get; set; }
+    // True when the online art is a movie poster (portrait) rather than an
+    // episode still (landscape); drives the tile preview shape.
+    public bool IsMoviePoster { get; set; }
     public DateTimeOffset? LastPlayed { get; set; }
     public bool HasBeenPlayed { get; set; }
     public long PositionMs { get; set; }
