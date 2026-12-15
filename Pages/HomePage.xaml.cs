@@ -742,7 +742,9 @@ public sealed partial class HomePage : Page
         public bool IsFolder { get; init; }
         public string FolderPath { get; init; } = string.Empty;
         public string FolderMetaText { get; init; } = string.Empty;
-        public string IconGlyph => IsFolder || IsVideoGroup ? "\uE24A" : "\uEA22";
+        public string IconGlyph => MetadataGroupType is not null
+            ? "\uE33C"
+            : IsFolder || IsVideoGroup ? "\uE24A" : "\uEA22";
         public string FileType { get; init; } = string.Empty;
         public string Artist
         {
@@ -884,7 +886,7 @@ public sealed partial class HomePage : Page
         {
             get
             {
-                if (IsFolder || IsVideoGroup)
+                if (IsFolder || IsVideoGroup || MetadataGroupType is not null)
                 {
                     return FolderMetaText;
                 }
@@ -7338,6 +7340,15 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 "All videos" => "All videos",
                 _ => "Videos"
             },
+            "Music" => _activeCategory switch
+            {
+                "Albums" => "Albums",
+                "Artists" => "Artists",
+                "Genres" => "Genres",
+                "Songs" => "Songs",
+                "All music" => "All music",
+                _ => "Music"
+            },
             _ => _activeSection
         };
         PlaceTopOpenButton();
@@ -7571,16 +7582,44 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             .Select(group =>
             {
                 var brushes = GetTileBrushes();
-                return new MediaItem
+                var groupTracks = group.Select(entry => entry.Track).Distinct().ToList();
+                var count = groupTracks.Count;
+                string metaText;
+                if (field == "Album")
                 {
-                    Title = $"{group.Key}  ·  {group.Select(entry => entry.Track).Distinct().Count()}",
+                    // Spotify-style subtitle: release type (by tracks in the
+                    // library: 1 = Single, 2-6 = EP, 7+ = Album) + artist.
+                    var releaseType = count <= 1 ? "Single" : count <= 6 ? "EP" : "Album";
+                    var artist = groupTracks
+                        .Select(track => track.Artist)
+                        .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+                    metaText = string.IsNullOrWhiteSpace(artist)
+                        ? releaseType
+                        : $"{releaseType} · {artist}";
+                }
+                else
+                {
+                    metaText = field;
+                }
+
+                var tile = new MediaItem
+                {
+                    Title = $"{group.Key}  ·  {count}",
                     MetadataGroupType = field,
                     MetadataGroupKey = group.Key,
+                    FolderMetaText = metaText,
                     FileType = ".group",
                     Accent = brushes.Accent,
                     Foreground = brushes.Foreground,
                     TitleBrush = brushes.Title
                 };
+                var representative = groupTracks.FirstOrDefault(track => track.Thumbnail is not null);
+                if (representative?.Thumbnail is not null)
+                {
+                    tile.SetThumbnail(representative.Thumbnail);
+                }
+
+                return tile;
             });
     }
 
