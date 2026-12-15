@@ -108,6 +108,7 @@ public sealed partial class HomePage : Page
     private string? _selectedMetadataGroupType;
     private string? _selectedFolderPath;
     private bool _libraryRestored;
+    private bool _libraryRestoreCompleted;
     private bool _isAudioPlayback;
     private bool _pausedForMinimize;
     private bool _isPictureInPicture;
@@ -174,6 +175,9 @@ public sealed partial class HomePage : Page
     public HomePage()
     {
         InitializeComponent();
+        SkeletonRecents.ItemsSource = new int[4];
+        SkeletonLibrary.ItemsSource = new int[8];
+        SkeletonPulse.Begin();
         _subtitleOverlayBlocks = new[]
         {
             SubtitleShadowText, SubtitleHaloNorth, SubtitleHaloSouth,
@@ -4808,7 +4812,10 @@ public sealed partial class HomePage : Page
         _smartResumeFile = file;
         _libraryPreviewFile = file;
         SetLibraryPreviewFallback(file);
-        await LoadLibraryPreviewThumbnailAsync(file, IsSupportedAudioType(file.FileType), record.PreviewPath);
+        // Show the card immediately; its preview image fills in when decoded
+        // instead of the whole card popping in seconds later.
+        UpdateLibraryNowPlayingBar();
+        _ = LoadLibraryPreviewThumbnailAsync(file, IsSupportedAudioType(file.FileType), record.PreviewPath);
     }
 
     private static async Task<StorageFile?> ResolveLibraryFileAsync(LibraryMediaRecord record)
@@ -4886,6 +4893,7 @@ public sealed partial class HomePage : Page
         if (results.Any(changed => changed))
         {
             await MediaLibraryStore.SaveAsync(_libraryData);
+            RefreshMediaView();
         }
 
         if (OnlineMetadataService.IsEnabled)
@@ -6819,7 +6827,9 @@ public sealed partial class HomePage : Page
         // "Open file(s)" stays in the header on every view; adding folders,
         // streams, discs and capture devices all live in its dropdown.
         TopOpenButton.Visibility = Visibility.Visible;
-        EmptyStatePanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
+        EmptyStatePanel.Visibility = hasItems || !_libraryRestoreCompleted
+            ? Visibility.Collapsed
+            : Visibility.Visible;
         EmptyStateHint.Visibility = _libraryItems.Count == 0 && _libraryData.Folders.Count == 0
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -7226,6 +7236,10 @@ public sealed partial class HomePage : Page
             await MediaLibraryStore.SaveAsync(_libraryData);
         }
 
+        SkeletonCard.Visibility = GetSmartResumeRecord() is not null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
         var knownFolderPaths = _libraryData.Folders
             .Select(folder => folder.Path)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -7308,10 +7322,14 @@ public sealed partial class HomePage : Page
 
         // Show the tiles immediately (glyphs first); thumbnails, tags and
         // durations fill in behind LoadLibraryThumbnailsAsync instead of
-        // blanking the page for seconds on launch.
+        // blanking the page for seconds on launch. The empty state stays
+        // hidden until restore completes so it never flashes first.
+        _libraryRestoreCompleted = true;
+        LibraryView.Visibility = Visibility.Visible;
+        SkeletonPanel.Visibility = Visibility.Collapsed;
+        SkeletonPulse.Stop();
         RefreshMediaView();
-        await LoadLibraryThumbnailsAsync();
-        RefreshMediaView();
+        _ = LoadLibraryThumbnailsAsync();
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

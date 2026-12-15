@@ -19,6 +19,10 @@
         <ItemsPanelTemplate x:Key="RecentsWrapPanel">
             <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
         </ItemsPanelTemplate>
+        <Storyboard x:Name="SkeletonPulse" RepeatBehavior="Forever" AutoReverse="True">
+            <DoubleAnimation Storyboard.TargetName="SkeletonPanel" Storyboard.TargetProperty="Opacity"
+                             From="0.45" To="1" Duration="0:0:1" />
+        </Storyboard>
     </Page.Resources>
 
     <Grid x:Name="ContentGrid">
@@ -75,7 +79,8 @@
         </Grid>
 
         <ScrollViewer x:Name="LibraryScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ViewChanged="LibraryScrollViewer_ScrollChanged">
-        <Grid x:Name="LibraryView" Padding="32,4,32,16" RowSpacing="20">
+        <Grid>
+        <Grid x:Name="LibraryView" Padding="32,4,32,16" RowSpacing="20" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
@@ -528,6 +533,49 @@
                 </StackPanel>
             </Border>
             </Grid>
+        </Grid>
+
+        <!-- Loading skeleton mirroring the library layout (Smart Resume
+             card, Recents row, Library grid) while restore runs; swapped
+             out for the real LibraryView at first refresh. -->
+        <Grid x:Name="SkeletonPanel" Padding="32,4,32,16">
+            <StackPanel Spacing="20">
+                <StackPanel x:Name="SkeletonCard" Spacing="20" Visibility="Collapsed">
+                    <Border Width="190" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                    <Border Height="194" CornerRadius="12" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                </StackPanel>
+                <Border Width="140" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <ItemsRepeater x:Name="SkeletonRecents">
+                    <ItemsRepeater.Layout>
+                        <UniformGridLayout MinItemWidth="300" MinItemHeight="248" MinColumnSpacing="16" MinRowSpacing="16" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Width="284" Spacing="8">
+                                <Border Height="160" CornerRadius="8" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                <Border Width="180" Height="18" CornerRadius="4" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                <Border Width="110" Height="14" CornerRadius="4" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+                <Border Width="140" Height="28" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <ItemsRepeater x:Name="SkeletonLibrary">
+                    <ItemsRepeater.Layout>
+                        <UniformGridLayout MinItemWidth="300" MinItemHeight="248" MinColumnSpacing="16" MinRowSpacing="16" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Width="284" Spacing="8">
+                                <Border Height="160" CornerRadius="8" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                <Border Width="180" Height="18" CornerRadius="4" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                                <Border Width="110" Height="14" CornerRadius="4" Background="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+            </StackPanel>
+        </Grid>
         </Grid>
         </ScrollViewer>
 
