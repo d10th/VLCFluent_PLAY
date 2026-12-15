@@ -111,6 +111,10 @@ public sealed partial class HomePage : Page
     // A selected season of -1 means the unnumbered "Episodes" group.
     private string? _selectedVideoShow;
     private int? _selectedVideoSeason;
+    // MediaGrid's XAML template/panel, captured lazily so the Films
+    // subcategory can temporarily swap in the packed movie layout.
+    private DataTemplate? _defaultMediaTileTemplate;
+    private ItemsPanelTemplate? _defaultMediaPanel;
     private bool _libraryRestored;
     private bool _libraryRestoreCompleted;
     private bool _isAudioPlayback;
@@ -6954,6 +6958,27 @@ public sealed partial class HomePage : Page
         // MediaGrid is hidden there. Everywhere else it shows filteredItems.
         MediaItem[] displayItems = filteredItems;
 
+        // The Films subcategory packs posters at poster width (176px
+        // cells) instead of the standard 300px columns; every other view
+        // keeps the default template/panel.
+        _defaultMediaTileTemplate ??= MediaGrid.ItemTemplate;
+        _defaultMediaPanel ??= MediaGrid.ItemsPanel;
+        var filmsView = _activeSection == "Videos"
+            && _activeCategory == "Films"
+            && _selectedFolderPath is null
+            && _selectedMetadataGroupType is null
+            && _selectedVideoShow is null;
+        if (filmsView)
+        {
+            MediaGrid.ItemTemplate = (DataTemplate)Resources["MovieTileTemplate"];
+            MediaGrid.ItemsPanel = (ItemsPanelTemplate)Resources["LibraryMovieWrapPanel"];
+        }
+        else
+        {
+            MediaGrid.ItemTemplate = _defaultMediaTileTemplate;
+            MediaGrid.ItemsPanel = _defaultMediaPanel;
+        }
+
         MediaGrid.ItemsSource = displayItems;
         MediaGrid.SelectedItem = null;
         MediaGrid.Visibility = folderView || categorizedHomeView ? Visibility.Collapsed : Visibility.Visible;
@@ -7014,7 +7039,21 @@ public sealed partial class HomePage : Page
             || _selectedVideoShow is not null;
         HeaderBar.Visibility = drilledIn ? Visibility.Visible : Visibility.Collapsed;
         LibraryHeadingRow.Visibility = drilledIn ? Visibility.Collapsed : Visibility.Visible;
-        LibraryHeading.Text = _activeSection == "Home" ? "Library" : _activeSection;
+        LibraryHeading.Text = _activeSection switch
+        {
+            "Home" => "Library",
+            // Subcategory pages keep their own name as the heading instead
+            // of always reading "Videos".
+            "Videos" => _activeCategory switch
+            {
+                "Shows" => "Shows",
+                "Films" => "Films",
+                "Anime" => "Anime",
+                "All videos" => "All videos",
+                _ => "Videos"
+            },
+            _ => _activeSection
+        };
         PlaceTopOpenButton();
         UpdateLibraryMinHeight();
 
@@ -7506,12 +7545,19 @@ public sealed partial class HomePage : Page
             ItemContainerStyle = Application.Current.Resources.TryGetValue("PlayGridViewItemStyle", out var itemStyle)
                 ? itemStyle as Style
                 : null,
-            ItemTemplate = isRecents
-                ? (DataTemplate)Resources["RecentsTileTemplate"]
-                : libraryTemplate ?? MediaGrid.ItemTemplate,
+            // Movies pack at poster width everywhere (Recents subsections
+            // included); the collapsed Recents row pitches by tile width,
+            // the expanded wrap needs the narrow movie panel.
+            ItemTemplate = title == "Movies"
+                ? (DataTemplate)Resources["MovieTileTemplate"]
+                : isRecents
+                    ? (DataTemplate)Resources["RecentsTileTemplate"]
+                    : libraryTemplate ?? MediaGrid.ItemTemplate,
             ItemsPanel = (ItemsPanelTemplate)Resources[
                 isRecents
-                    ? _recentsExpanded ? "RecentsWrapPanel" : "RecentsRowPanel"
+                    ? title == "Movies" && _recentsExpanded
+                        ? "LibraryMovieWrapPanel"
+                        : _recentsExpanded ? "RecentsWrapPanel" : "RecentsRowPanel"
                     : libraryPanelKey],
             ItemsSource = items
         };
