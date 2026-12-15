@@ -731,6 +731,16 @@ public sealed partial class HomePage : Page
         public string? MetadataGroupType { get; init; }
         public string? MetadataGroupKey { get; init; }
         public string TypeLabel => FileType.TrimStart('.').ToUpperInvariant();
+
+        // Audio tiles are square-ish (album art, shown whole) while video
+        // tiles stay wide 16:9 frames, so the two read differently at a
+        // glance in mixed grids.
+        public bool IsAudioArtwork =>
+            FileType.ToLowerInvariant() is ".mp3" or ".flac" or ".wav" or ".aac" or ".m4a" or ".ogg" or ".group";
+
+        public double ThumbnailHeight => IsAudioArtwork ? 208 : 160;
+
+        public Stretch ArtworkStretch => IsAudioArtwork ? Stretch.Uniform : Stretch.UniformToFill;
         public DateTimeOffset? LastPlayed { get; set; }
         public bool HasBeenPlayed { get; set; }
         public Brush Accent { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
@@ -4227,15 +4237,15 @@ public sealed partial class HomePage : Page
             presenter.IsAlwaysOnTop = true;
             presenter.IsMaximizable = false;
             presenter.IsMinimizable = false;
-            presenter.PreferredMinimumWidth = 360;
-            presenter.PreferredMinimumHeight = 220;
+            presenter.PreferredMinimumWidth = 640;
+            presenter.PreferredMinimumHeight = 260;
             window.AppWindow.SetPresenter(presenter);
         }
         catch
         {
             window.AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
         }
-        window.AppWindow.Resize(new Windows.Graphics.SizeInt32(560, 350));
+        window.AppWindow.Resize(new Windows.Graphics.SizeInt32(760, 480));
 
         SetImmersivePlayer(false);
         AttachPlaybackViewToPictureInPicture(host);
@@ -4532,7 +4542,13 @@ public sealed partial class HomePage : Page
         _libraryPreviewFile = file;
         LibraryResumeImage.Source = null;
         LibraryResumeFallback.Visibility = Visibility.Visible;
-        var bitmap = await CreateLibraryThumbnailAsync(file, isAudio);
+        var bitmap = await LoadOnlineCoverForFileAsync(file)
+            ?? await CreateLibraryThumbnailAsync(file, isAudio);
+        if (!string.Equals(_libraryPreviewFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         LibraryResumeImage.Source = bitmap;
         LibraryResumeFallback.Visibility = bitmap is null ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -4607,6 +4623,7 @@ public sealed partial class HomePage : Page
     private async Task LoadLibraryPreviewThumbnailAsync(StorageFile file, bool isAudio, string? savedPreviewPath = null)
     {
         var bitmap = await LoadSavedLibraryPreviewAsync(savedPreviewPath);
+        bitmap ??= await LoadOnlineCoverForFileAsync(file);
         bitmap ??= await CreateLibraryThumbnailAsync(file, isAudio);
         LibraryResumeImage.Source = bitmap;
         LibraryResumeFallback.Visibility = bitmap is null ? Visibility.Visible : Visibility.Collapsed;
@@ -4754,6 +4771,9 @@ public sealed partial class HomePage : Page
     }
 
     private async Task<BitmapImage?> LoadOnlineCoverAsync(MediaItem item, StorageFile file)
+        => await LoadOnlineCoverForFileAsync(file);
+
+    private async Task<BitmapImage?> LoadOnlineCoverForFileAsync(StorageFile file)
     {
         var record = _libraryData.Media.FirstOrDefault(entry =>
             string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
@@ -4844,6 +4864,12 @@ public sealed partial class HomePage : Page
                         if (bitmap is not null)
                         {
                             item.SetThumbnail(bitmap);
+                            if (_isAudioPlayback
+                                && string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+                            {
+                                AudioCoverImage.Source = bitmap;
+                                AudioCoverImage.Visibility = Visibility.Visible;
+                            }
                         }
                     }
                 }
@@ -5502,6 +5528,32 @@ public sealed partial class HomePage : Page
 
         try
         {
+            // Fetched cover art wins over the shell thumbnail.
+            var record = _libraryData.Media.FirstOrDefault(entry =>
+                string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(record?.CoverPath))
+            {
+                try
+                {
+                    var coverFile = await StorageFile.GetFileFromPathAsync(record.CoverPath);
+                    using var coverStream = await coverFile.OpenReadAsync();
+                    var coverMemory = new InMemoryRandomAccessStream();
+                    await RandomAccessStream.CopyAsync(coverStream, coverMemory);
+                    coverMemory.Seek(0);
+                    if (ReferenceEquals(session, _mediaSession)
+                        && string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        session.SetThumbnail(RandomAccessStreamReference.CreateFromStream(coverMemory));
+                    }
+
+                    return;
+                }
+                catch (Exception)
+                {
+                    // Fall through to the shell thumbnail below.
+                }
+            }
+
             using var thumbnail = await file.GetThumbnailAsync(
                 isAudio ? ThumbnailMode.MusicView : ThumbnailMode.VideosView,
                 512,
@@ -5526,6 +5578,22 @@ public sealed partial class HomePage : Page
         {
             // Artwork is decorative; the shell shows the app icon when it is missing.
         }
+    }
+
+    /// <summary>Shows the track's fetched/embedded cover on the audio player
+    /// surface, falling back to the generated artwork when there is none.</summary>
+    private async Task LoadAudioCoverAsync(StorageFile file, MediaItem? item)
+    {
+        BitmapImage? bitmap = item?.Thumbnail as BitmapImage;
+        bitmap ??= await LoadOnlineCoverForFileAsync(file);
+        bitmap ??= await CreateLibraryThumbnailAsync(file, isAudio: true);
+        if (!string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        AudioCoverImage.Source = bitmap;
+        AudioCoverImage.Visibility = bitmap is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>Prepares a last.fm scrobble candidate for the file that just
@@ -5775,10 +5843,13 @@ public sealed partial class HomePage : Page
 
         _isUpdatingTimeline = true;
         TimelineSlider.Maximum = Math.Max(1, duration.TotalSeconds);
+        CompactTimelineSlider.Maximum = Math.Max(1, duration.TotalSeconds);
         if (!_isSeeking)
         {
             TimelineSlider.Value = Math.Clamp(position.TotalSeconds, TimelineSlider.Minimum, TimelineSlider.Maximum);
+            CompactTimelineSlider.Value = Math.Clamp(position.TotalSeconds, CompactTimelineSlider.Minimum, CompactTimelineSlider.Maximum);
         }
+
         _isUpdatingTimeline = false;
         UpdateWaveform(GetPlaybackRatio());
 
@@ -5857,6 +5928,42 @@ public sealed partial class HomePage : Page
         if (HasPlaybackSource && CurrentDurationMs > 0)
         {
             SetPositionMs((long)TimeSpan.FromSeconds(TimelineSlider.Value).TotalMilliseconds);
+        }
+    }
+
+    private void CompactTimelineSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (!_isUpdatingTimeline && !_isSeeking)
+        {
+            SeekToCompactTimelineValue();
+        }
+    }
+
+    private void CompactTimelineSlider_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        _isSeeking = true;
+    }
+
+    private void CompactTimelineSlider_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        _isSeeking = false;
+        SeekToCompactTimelineValue();
+    }
+
+    private void CompactTimelineSlider_PointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (_isSeeking)
+        {
+            _isSeeking = false;
+            SeekToCompactTimelineValue();
+        }
+    }
+
+    private void SeekToCompactTimelineValue()
+    {
+        if (HasPlaybackSource && CurrentDurationMs > 0)
+        {
+            SetPositionMs((long)TimeSpan.FromSeconds(CompactTimelineSlider.Value).TotalMilliseconds);
         }
     }
 
@@ -6647,17 +6754,41 @@ public sealed partial class HomePage : Page
     private static MediaItem ToMediaItem(LibraryMediaRecord record, StorageFile file)
     {
         var brushes = GetTileBrushes();
+        var isAudio = IsSupportedAudioType(record.FileType);
+        var cleanedTagTitle = OnlineMetadataService.CleanTagText(record.TagTitle);
+        var artist = OnlineMetadataService.CleanTagText(record.Artist);
+        if (isAudio
+            && OnlineMetadataService.TryParseArtistTitleFileName(record.Path, out var fileArtist, out var fileTitle))
+        {
+            // Untagged/junk-tagged audio: the "Artist - Title" file name is
+            // a better identity than the raw file name (extension included).
+            if (artist.Length == 0)
+            {
+                artist = fileArtist;
+            }
+
+            if (cleanedTagTitle.Length == 0)
+            {
+                cleanedTagTitle = fileTitle;
+            }
+        }
+
+        var title = !string.IsNullOrWhiteSpace(record.OnlineTitle)
+            ? record.OnlineTitle
+            : isAudio && cleanedTagTitle.Length > 0
+                ? cleanedTagTitle
+                : isAudio
+                    ? System.IO.Path.GetFileNameWithoutExtension(file.Name)
+                    : string.IsNullOrWhiteSpace(record.Title) ? file.Name : record.Title;
         return new MediaItem
         {
-            Title = !string.IsNullOrWhiteSpace(record.OnlineTitle)
-                ? record.OnlineTitle
-                : string.IsNullOrWhiteSpace(record.Title) ? file.Name : record.Title,
+            Title = title,
             File = file,
             FileType = record.FileType,
-            Artist = record.Artist,
-            Album = record.Album,
+            Artist = artist,
+            Album = OnlineMetadataService.CleanTagText(record.Album),
             Genre = record.Genre,
-            TagTitle = record.TagTitle,
+            TagTitle = cleanedTagTitle,
             LastPlayed = record.LastPlayed,
             HasBeenPlayed = record.HasBeenPlayed || record.LastPlayed is not null,
             Accent = brushes.Accent,
@@ -6964,6 +7095,11 @@ public sealed partial class HomePage : Page
         UpdateLibraryNowPlayingBar();
         UpdatePictureInPictureTitle();
         PublishMediaSessionMetadata(file, audioItem);
+        if (_isAudioPlayback)
+        {
+            _ = LoadAudioCoverAsync(file, audioItem);
+        }
+
         BeginScrobbleCandidate(file, audioItem);
 
         if (item is not null)
@@ -7914,8 +8050,10 @@ public sealed partial class HomePage : Page
     private void UpdateNavigationButtons()
     {
         PreviousButton.IsEnabled = _currentMediaIndex > 0 || (_currentMediaIndex == 0 && _repeatMode == 1);
+        CompactPreviousButton.IsEnabled = PreviousButton.IsEnabled;
         NextButton.IsEnabled = _currentMediaIndex >= 0
             && (_currentMediaIndex < _mediaItems.Count - 1 || _repeatMode == 1 || _shuffleEnabled);
+        CompactNextButton.IsEnabled = NextButton.IsEnabled;
     }
 
     private void UpdateTransportAvailability()
@@ -7927,6 +8065,7 @@ public sealed partial class HomePage : Page
         LibraryPlayPauseButton.IsEnabled = hasSource;
         CompactPlayButton.IsEnabled = hasSource;
         TimelineSlider.IsEnabled = hasSource;
+        CompactTimelineSlider.IsEnabled = hasSource;
         FullScreenButton.IsEnabled = hasSource;
         CompactFullScreenButton.IsEnabled = hasSource;
         MiniPlayerButton.IsEnabled = hasSource;

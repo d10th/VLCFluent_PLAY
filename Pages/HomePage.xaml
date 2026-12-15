@@ -17,7 +17,7 @@
             <StackPanel Orientation="Horizontal" Spacing="16" />
         </ItemsPanelTemplate>
         <ItemsPanelTemplate x:Key="RecentsWrapPanel">
-            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
+            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="296" />
         </ItemsPanelTemplate>
     </Page.Resources>
 
@@ -194,12 +194,12 @@
                     <GridView.ItemTemplate>
                         <DataTemplate>
                             <StackPanel Width="284" Spacing="8" Background="Transparent">
-                                <Border Height="160" CornerRadius="8"
+                                <Border Height="{Binding ThumbnailHeight}" CornerRadius="8"
                                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                         Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                                     <Grid>
                                         <FontIcon Glyph="&#xEA22;" FontSize="40" Foreground="{Binding Foreground}" />
-                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsHitTestVisible="False" />
+                                        <Image Source="{Binding Thumbnail}" Stretch="{Binding ArtworkStretch}" IsHitTestVisible="False" />
                                     </Grid>
                                 </Border>
                                 <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" MaxLines="1"
@@ -292,7 +292,7 @@
                 SizeChanged="LibraryGrid_SizeChanged">
                 <GridView.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="248" />
+                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="-1" ItemWidth="300" ItemHeight="296" />
                     </ItemsPanelTemplate>
                 </GridView.ItemsPanel>
 
@@ -345,7 +345,7 @@
                                 </MenuFlyout>
                             </StackPanel.ContextFlyout>
                             <Border
-                                Height="160"
+                                Height="{Binding ThumbnailHeight}"
                                 Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                 CornerRadius="8">
@@ -356,7 +356,7 @@
                                         Foreground="{Binding Foreground}" />
                                     <Image
                                         Source="{Binding Thumbnail}"
-                                        Stretch="UniformToFill"
+                                        Stretch="{Binding ArtworkStretch}"
                                         HorizontalAlignment="Stretch"
                                         VerticalAlignment="Stretch"
                                         IsHitTestVisible="False" />
@@ -530,13 +530,17 @@
                     VerticalAlignment="Center"
                     Spacing="20"
                     MaxWidth="620">
-                    <Viewbox
-                        MaxWidth="400"
-                        MaxHeight="400"
-                        Stretch="Uniform"
-                        StretchDirection="Both">
-                        <controls:PlayerArtwork Width="400" Height="400" />
-                    </Viewbox>
+                    <Border Width="400" Height="400" CornerRadius="16"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                        <Grid>
+                            <controls:PlayerArtwork Width="400" Height="400" />
+                            <!-- Fetched/embedded cover art replaces the generated
+                                 artwork when the track has any. -->
+                            <Image x:Name="AudioCoverImage" Stretch="UniformToFill"
+                                   Visibility="Collapsed" IsHitTestVisible="False" />
+                        </Grid>
+                    </Border>
                     <StackPanel Spacing="6" MaxWidth="560" HorizontalAlignment="Center">
                         <TextBlock Text="NOW PLAYING" Style="{StaticResource PlayerEyebrowStyle}" HorizontalAlignment="Center" />
                         <TextBlock x:Name="AudioTrackTitle" Text="Track title" FontSize="28" FontWeight="SemiBold"
@@ -550,22 +554,24 @@
                     </StackPanel>
                 </StackPanel>
             </Grid>
-            <!-- Compact view chrome: a thin draggable title strip and a minimal transport,
-                 matching the small floating-player examples while keeping the video edge-to-edge. -->
+            <!-- Compact view chrome: same acrylic-card language as the main
+                 transport (12px radius, 14/10 padding, orange pill play),
+                 with a seek row on top of the bottom bar. The top strip
+                 doubles as the window drag handle. -->
             <Grid x:Name="CompactChrome" Grid.RowSpan="2" Visibility="Collapsed">
-                <Border x:Name="CompactTopBar" Margin="12,12,12,0" Padding="10,6"
+                <Border x:Name="CompactTopBar" Margin="12" Padding="12,6"
                         HorizontalAlignment="Stretch" VerticalAlignment="Top"
-                        CornerRadius="8" Style="{StaticResource PlayImmersiveTitleBarStyle}"
+                        CornerRadius="12" Style="{StaticResource PlayCompactBarStyle}"
                         PointerPressed="CompactTopBar_PointerPressed"
                         PointerMoved="CompactTopBar_PointerMoved"
                         PointerReleased="CompactTopBar_PointerReleased"
                         PointerCanceled="CompactTopBar_PointerReleased">
-                    <Grid ColumnSpacing="8">
+                    <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="CompactTitle" Text="No media selected" FontSize="12"
+                        <TextBlock x:Name="CompactTitle" Text="No media selected" FontSize="13"
                                    FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                    VerticalAlignment="Center"
                                    AutomationProperties.AutomationId="CompactTitle" />
@@ -576,49 +582,80 @@
                                 AutomationProperties.Name="Close compact view" />
                     </Grid>
                 </Border>
-                <Border x:Name="CompactBottomBar" Margin="12" Padding="10,8"
+                <Border x:Name="CompactBottomBar" Margin="12" Padding="14,10"
                         HorizontalAlignment="Stretch" VerticalAlignment="Bottom"
-                        CornerRadius="10" Style="{StaticResource PlayTransportAcrylicStyle}">
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="72" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Button x:Name="CompactPlayButton" Style="{StaticResource PlayerPillButtonStyle}"
-                                Content="&#xE3D0;" Click="PlayButton_Click"
-                                AutomationProperties.AutomationId="CompactPlayButton"
-                                AutomationProperties.Name="Play" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                            <TextBlock x:Name="CompactPosition" Text="00:00" FontSize="11"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       AutomationProperties.AutomationId="CompactPosition" />
-                            <TextBlock Text="/" FontSize="11" Foreground="{ThemeResource BrandMutedBrush}" />
-                            <TextBlock x:Name="CompactDuration" Text="00:00" FontSize="11"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       AutomationProperties.AutomationId="CompactDuration" />
-                            <TextBlock x:Name="CompactRemaining" Text="-00:00" FontSize="10" Margin="2,0,0,0"
-                                       Foreground="{ThemeResource BrandMutedBrush}"
-                                       AutomationProperties.AutomationId="CompactRemaining" />
-                        </StackPanel>
-                        <Button x:Name="CompactMuteButton" Grid.Column="3"
-                                Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE44A;"
-                                Click="MuteButton_Click"
-                                AutomationProperties.AutomationId="CompactMuteButton"
-                                AutomationProperties.Name="Mute" />
-                        <Slider x:Name="CompactVolumeSlider" Grid.Column="4" Width="72"
-                                Minimum="0" Maximum="100" Value="65"
-                                ValueChanged="VolumeSlider_ValueChanged"
-                                AutomationProperties.AutomationId="CompactVolumeSlider"
-                                AutomationProperties.Name="Compact volume level" />
-                        <Button x:Name="CompactFullScreenButton" Grid.Column="5"
-                                Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE1D0;"
-                                Click="CompactFullScreenButton_Click"
-                                AutomationProperties.AutomationId="CompactFullScreenButton"
-                                AutomationProperties.Name="Full screen" />
+                        CornerRadius="12" Style="{StaticResource PlayCompactBarStyle}">
+                    <Grid RowSpacing="10">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Slider x:Name="CompactTimelineSlider"
+                                Minimum="0" Maximum="1" Value="0"
+                                ValueChanged="CompactTimelineSlider_ValueChanged"
+                                PointerPressed="CompactTimelineSlider_PointerPressed"
+                                PointerReleased="CompactTimelineSlider_PointerReleased"
+                                PointerCaptureLost="CompactTimelineSlider_PointerCaptureLost"
+                                AutomationProperties.AutomationId="CompactTimelineSlider"
+                                AutomationProperties.Name="Playback position" />
+                        <Grid Grid.Row="1" ColumnSpacing="12" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="72" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <Button x:Name="CompactPreviousButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        Content="&#xE5A4;" Click="PreviousButton_Click"
+                                        AutomationProperties.AutomationId="CompactPreviousButton"
+                                        AutomationProperties.Name="Previous" />
+                                <Button x:Name="CompactPlayButton" Style="{StaticResource PlayerPillButtonStyle}"
+                                        Content="&#xE3D0;" Click="PlayButton_Click"
+                                        AutomationProperties.AutomationId="CompactPlayButton"
+                                        AutomationProperties.Name="Play" />
+                                <Button x:Name="CompactNextButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        Content="&#xE5A6;" Click="NextButton_Click"
+                                        AutomationProperties.AutomationId="CompactNextButton"
+                                        AutomationProperties.Name="Next" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                <TextBlock x:Name="CompactPosition" Text="00:00" FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           VerticalAlignment="Center"
+                                           AutomationProperties.AutomationId="CompactPosition" />
+                                <TextBlock Text="/" FontSize="12" Foreground="{ThemeResource BrandMutedBrush}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock x:Name="CompactDuration" Text="00:00" FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           VerticalAlignment="Center"
+                                           AutomationProperties.AutomationId="CompactDuration" />
+                                <TextBlock x:Name="CompactRemaining" Text="-00:00" FontSize="12" Margin="2,0,0,0"
+                                           Foreground="{ThemeResource BrandMutedBrush}"
+                                           VerticalAlignment="Center"
+                                           AutomationProperties.AutomationId="CompactRemaining" />
+                            </StackPanel>
+                            <Button x:Name="CompactMuteButton" Grid.Column="3"
+                                    Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE44A;"
+                                    VerticalAlignment="Center"
+                                    Click="MuteButton_Click"
+                                    AutomationProperties.AutomationId="CompactMuteButton"
+                                    AutomationProperties.Name="Mute" />
+                            <Slider x:Name="CompactVolumeSlider" Grid.Column="4" Width="72"
+                                    Minimum="0" Maximum="100" Value="65"
+                                    VerticalAlignment="Center"
+                                    ValueChanged="VolumeSlider_ValueChanged"
+                                    AutomationProperties.AutomationId="CompactVolumeSlider"
+                                    AutomationProperties.Name="Compact volume level" />
+                            <Button x:Name="CompactFullScreenButton" Grid.Column="5"
+                                    Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE1D0;"
+                                    VerticalAlignment="Center"
+                                    Click="CompactFullScreenButton_Click"
+                                    AutomationProperties.AutomationId="CompactFullScreenButton"
+                                    AutomationProperties.Name="Full screen" />
+                        </Grid>
                     </Grid>
                 </Border>
             </Grid>

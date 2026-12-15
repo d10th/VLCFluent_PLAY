@@ -87,7 +87,7 @@ public static class OnlineMetadataService
 
     /// <summary>Parses "Artist - Title" audio file names (hyphen, en dash or
     /// em dash) for untagged files.</summary>
-    private static bool TryParseArtistTitleFileName(string path, out string artist, out string title)
+    public static bool TryParseArtistTitleFileName(string path, out string artist, out string title)
     {
         artist = string.Empty;
         title = string.Empty;
