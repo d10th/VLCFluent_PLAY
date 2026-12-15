@@ -5162,15 +5162,21 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 changed = true;
             }
 
-            if (string.IsNullOrWhiteSpace(item.Genre) && music.Genre.Count > 0)
+            if (music.Genre.Count > 0)
             {
                 var genre = string.Join(", ", music.Genre
                     .Select(entry => OnlineMetadataService.CleanTagText(entry))
                     .Where(entry => entry.Length > 0));
-                if (genre.Length > 0)
+                if (genre.Length > 0 && string.IsNullOrWhiteSpace(item.Genre))
                 {
                     item.Genre = genre;
                     record.Genre = genre;
+                    changed = true;
+                }
+                else if (genre.Length == 0 && !string.IsNullOrWhiteSpace(record.Genre))
+                {
+                    // Heal a persisted promo-domain genre ("citimuzik.com").
+                    record.Genre = string.Empty;
                     changed = true;
                 }
             }
@@ -7054,14 +7060,29 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             && _selectedFolderPath is null
             && _selectedMetadataGroupType is null
             && _selectedVideoShow is null;
+        // Show/season folder lists use the featured backdrop cards;
+        // episode lists keep the standard tiles.
+        var showsView = _activeSection == "Videos"
+            && _activeCategory == "Shows"
+            && _selectedFolderPath is null
+            && _selectedMetadataGroupType is null
+            && _selectedVideoShow is null;
+        var seasonListView = _selectedVideoShow is not null
+            && _selectedVideoSeason is null
+            && _selectedFolderPath is null;
         // Music views (songs, albums/artists/genres groups, drilled tracks)
         // use the compact square-card layout; the folder grid root is
         // unaffected (MediaGrid is hidden there anyway).
         var musicView = _activeSection == "Music" && !folderView;
         if (filmsView)
         {
-            MediaGrid.ItemTemplate = (DataTemplate)Resources["MovieTileTemplate"];
-            MediaGrid.ItemsPanel = (ItemsPanelTemplate)Resources["LibraryMovieWrapPanel"];
+            MediaGrid.ItemTemplate = (DataTemplate)Resources["MovieCardTemplate"];
+            MediaGrid.ItemsPanel = (ItemsPanelTemplate)Resources["MovieCardWrapPanel"];
+        }
+        else if (showsView || seasonListView)
+        {
+            MediaGrid.ItemTemplate = (DataTemplate)Resources["ShowCardTemplate"];
+            MediaGrid.ItemsPanel = (ItemsPanelTemplate)Resources["ShowCardWrapPanel"];
         }
         else if (musicView)
         {
@@ -7643,16 +7664,18 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             // the expanded wrap needs the narrow movie panel. Music uses
             // the compact square-card template the same way.
             ItemTemplate = title == "Movies"
-                ? (DataTemplate)Resources["MovieTileTemplate"]
+                ? (DataTemplate)Resources["MovieCardTemplate"]
                 : title == "Music"
                     ? (DataTemplate)Resources["MusicTileTemplate"]
-                    : isRecents
-                        ? (DataTemplate)Resources["RecentsTileTemplate"]
-                        : libraryTemplate ?? MediaGrid.ItemTemplate,
+                    : !isRecents && title == "Shows"
+                        ? (DataTemplate)Resources["ShowCardTemplate"]
+                        : isRecents
+                            ? (DataTemplate)Resources["RecentsTileTemplate"]
+                            : libraryTemplate ?? MediaGrid.ItemTemplate,
             ItemsPanel = (ItemsPanelTemplate)Resources[
                 isRecents
                     ? title == "Movies" && _recentsExpanded
-                        ? "LibraryMovieWrapPanel"
+                        ? "MovieCardWrapPanel"
                         : title == "Music" && _recentsExpanded
                             ? "LibraryMusicWrapPanel"
                             : _recentsExpanded ? "RecentsWrapPanel" : "RecentsRowPanel"
@@ -7712,13 +7735,13 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         AddSection("Movies", _libraryItems
             .Where(item => IsVideoItem(item) && item.IsMovieVideo && MatchesTitleQuery(item, query))
             .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase),
-            panelKey: "LibraryMovieWrapPanel",
-            template: (DataTemplate)Resources["MovieTileTemplate"]);
+            panelKey: "MovieCardWrapPanel",
+            template: (DataTemplate)Resources["MovieCardTemplate"]);
         AddSection("Shows", BuildVideoShowGroups(_libraryItems
             .Where(item => IsVideoItem(item)
                 && item.VideoKind == VideoClassification.Episode
                 && MatchesEpisodeQuery(item, query))),
-            panelKey: "LibraryWideWrapPanel");
+            panelKey: "ShowCardWrapPanel");
         var animeEpisodes = BuildVideoShowGroups(_libraryItems
             .Where(item => IsVideoItem(item)
                 && item.VideoKind == VideoClassification.AnimeEpisode
@@ -7853,7 +7876,10 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             FileType = record.FileType,
             Artist = artist,
             Album = OnlineMetadataService.CleanTagText(record.Album),
-            Genre = record.Genre,
+            Genre = string.Join(", ", (record.Genre ?? string.Empty)
+                .Split(new[] { ';', ',', '/' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(entry => OnlineMetadataService.CleanTagText(entry))
+                .Where(entry => entry.Length > 0)),
             TagTitle = cleanedTagTitle,
             TitleFromFileNameGuess = titleFromFileName,
             ArtistFromFileNameGuess = artistFromFileName,
