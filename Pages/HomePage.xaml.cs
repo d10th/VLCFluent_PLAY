@@ -99,7 +99,7 @@ public sealed partial class HomePage : Page
     private string _activeSection = "Home";
     private string _activeCategory = "Folders";
     private string _searchQuery = string.Empty; // set from the title-bar search box
-    private bool _recentsExpanded;
+    private readonly HashSet<string> _expandedRecentsCategories = new(StringComparer.OrdinalIgnoreCase);
     private int _recentsVisibleCount = 6;
     private string _librarySort = "Default";
     private bool _refreshRunning;
@@ -211,6 +211,9 @@ public sealed partial class HomePage : Page
         ContentGrid.PointerMoved += ContentGrid_PointerMoved;
         ContentGrid.SizeChanged += ContentGrid_SizeChanged;
         LibraryPreviewHost.SizeChanged += LibraryPreviewHost_SizeChanged;
+        // Collapsed grids report no size changes in the categorized Home
+        // view; the page container always resizes with the window.
+        LibraryView.SizeChanged += LibraryGrid_SizeChanged;
         LibraryScrollViewer.SizeChanged += (s, _) => UpdateLibraryMinHeight();
         PlaybackView.PointerMoved += ContentGrid_PointerMoved;
         PlaybackView.SizeChanged += (_, _) => ApplyVideoSurfacePlacement();
@@ -7353,7 +7356,11 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
     private void LibraryGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var width = MediaGrid.ActualWidth > 0 ? MediaGrid.ActualWidth : FolderGrid.ActualWidth;
+        // In the categorized Home view both grids are collapsed (ActualWidth
+        // 0), so fall back to the page content width for row calculations.
+        var width = MediaGrid.ActualWidth > 0 ? MediaGrid.ActualWidth
+            : FolderGrid.ActualWidth > 0 ? FolderGrid.ActualWidth
+            : Math.Max(0, LibraryView.ActualWidth - 64);
         if (width < 320)
         {
             return;
@@ -7363,16 +7370,13 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         // tile size and aligned columns across sections, matching the sketch.
         var columns = Math.Max(1, (int)(width / 300));
 
-        // Keep the collapsed Recents row filled to the width (a partially
-        // visible next item signals more in Show more).
-        if (!_recentsExpanded)
+        // Keep each collapsed Recents row filled to the width (a partially
+        // visible next item signals more in that category's Show more).
+        var recentsColumns = Math.Max(1, (int)(width / 300));
+        if (recentsColumns != _recentsVisibleCount)
         {
-            var recentsColumns = Math.Max(1, (int)(width / 300));
-            if (recentsColumns != _recentsVisibleCount)
-            {
-                _recentsVisibleCount = recentsColumns;
-                RefreshMediaView();
-            }
+            _recentsVisibleCount = recentsColumns;
+            RefreshMediaView();
         }
 
         // Smart Resume/Now Playing card preview shrinks (then hides) as the
@@ -7594,10 +7598,6 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         RecentsSection.Visibility = recentsVisible
             ? Visibility.Visible
             : Visibility.Collapsed;
-        RecentsShowMoreButton.Content = _recentsExpanded ? "Show less" : "Show more";
-        RecentsShowMoreButton.Visibility = allRecents.Count > _recentsVisibleCount
-            ? Visibility.Visible
-            : Visibility.Collapsed;
 
         // The page title only appears when drilled into a folder or a
         // metadata collection; at the roots the section headings lead, and
@@ -7762,10 +7762,17 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         return filePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 
-    private void RecentsShowMoreButton_Click(object sender, RoutedEventArgs e)
+    private void RecentsCategoryShowMore_Click(object sender, RoutedEventArgs e)
     {
-        _recentsExpanded = !_recentsExpanded;
-        RefreshMediaView();
+        if (sender is Button { Tag: string category })
+        {
+            if (!_expandedRecentsCategories.Remove(category))
+            {
+                _expandedRecentsCategories.Add(category);
+            }
+
+            RefreshMediaView();
+        }
     }
 
     private void FolderGrid_ItemClick(object sender, ItemClickEventArgs args)
@@ -8114,7 +8121,8 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
     /// template (context flyout included) in the standard wrap panel.</summary>
     private StackPanel CreateCategorySection(
         string title, IReadOnlyList<MediaItem> items, bool isRecents,
-        string libraryPanelKey = "LibraryWrapPanel", DataTemplate? libraryTemplate = null)
+        string libraryPanelKey = "LibraryWrapPanel", DataTemplate? libraryTemplate = null,
+        bool recentsExpanded = false)
     {
         var grid = new GridView
         {
@@ -8139,11 +8147,11 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                             : libraryTemplate ?? MediaGrid.ItemTemplate,
             ItemsPanel = (ItemsPanelTemplate)Resources[
                 isRecents
-                    ? title == "Movies" && _recentsExpanded
+                    ? title == "Movies" && recentsExpanded
                         ? "MovieCardWrapPanel"
-                        : title == "Music" && _recentsExpanded
+                        : title == "Music" && recentsExpanded
                             ? "LibraryMusicWrapPanel"
-                            : _recentsExpanded ? "RecentsWrapPanel" : "RecentsRowPanel"
+                            : recentsExpanded ? "RecentsWrapPanel" : "RecentsRowPanel"
                     : libraryPanelKey],
             ItemsSource = items
         };
@@ -8256,8 +8264,9 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             var categoryRecents = allRecents
                 .Where(item => GetItemCategory(item) == category)
                 .ToList();
+            var expanded = _expandedRecentsCategories.Contains(category);
             List<MediaItem> visible;
-            if (_recentsExpanded)
+            if (expanded)
             {
                 visible = categoryRecents.Take(30).ToList();
             }
@@ -8281,7 +8290,26 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 continue;
             }
 
-            RecentsCategorySections.Children.Add(CreateCategorySection(category, visible, isRecents: true));
+            var section = CreateCategorySection(
+                category, visible, isRecents: true, recentsExpanded: expanded);
+            if (categoryRecents.Count > rowCount)
+            {
+                var showMoreButton = new Button
+                {
+                    Content = expanded ? "Show less" : "Show more",
+                    Tag = category,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Padding = new Thickness(10, 4, 10, 4),
+                    Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                    BorderThickness = new Thickness(0)
+                };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
+                    showMoreButton, $"Show more {category} recents");
+                showMoreButton.Click += RecentsCategoryShowMore_Click;
+                section.Children.Add(showMoreButton);
+            }
+
+            RecentsCategorySections.Children.Add(section);
             any = true;
         }
 

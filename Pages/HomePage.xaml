@@ -609,10 +609,6 @@
                 <!-- Categorized Recents: one subsection per media category
                      (Movies / Shows / Anime / Music), built in code. -->
                 <StackPanel x:Name="RecentsCategorySections" Spacing="20" />
-                <Button x:Name="RecentsShowMoreButton" Content="Show more" HorizontalAlignment="Right"
-                        Padding="10,4" Background="Transparent" BorderThickness="0"
-                        Click="RecentsShowMoreButton_Click"
-                        AutomationProperties.Name="Show all recently played" />
             </StackPanel>
             </StackPanel>
 
