@@ -27,6 +27,13 @@ public sealed class LibraryMediaRecord
     public string Artist { get; set; } = string.Empty;
     public string Album { get; set; } = string.Empty;
     public string Genre { get; set; } = string.Empty;
+    // Title from the file's own tags (may differ from the file name).
+    public string TagTitle { get; set; } = string.Empty;
+    // Title/cover fetched from the internet when Privacy.FetchTitlesAndArtwork
+    // and Library.FetchArtwork = "From the internet" are both on.
+    public string OnlineTitle { get; set; } = string.Empty;
+    public string CoverPath { get; set; } = string.Empty;
+    public bool OnlineFetchAttempted { get; set; }
     public DateTimeOffset? LastPlayed { get; set; }
     public bool HasBeenPlayed { get; set; }
     public long PositionMs { get; set; }

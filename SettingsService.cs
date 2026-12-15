@@ -49,6 +49,7 @@ public static class SettingsService
     public const string PrivacyLastFm = "Privacy.SubmitToLastFm";
     public const string PrivacyLastFmUser = "Privacy.LastFmUsername";
     public const string PrivacyLastFmUrl = "Privacy.LastFmSubmissionUrl";
+    public const string PrivacyLastFmPassword = "Privacy.LastFmPassword";
 
     public const string ControlsVeryShortSkip = "Controls.VeryShortSkip";
     public const string ControlsShortSkip = "Controls.ShortSkip";

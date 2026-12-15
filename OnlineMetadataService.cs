@@ -1,0 +1,601 @@
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Windows.Storage;
+
+namespace VLCFluent;
+
+public sealed record OnlineMetadataResult(string? Title, string? CoverPath, string? Album);
+
+/// <summary>
+/// Looks up titles and cover art on the internet for library items:
+/// TVMaze for episodic video file names (S01E01 style) and MusicBrainz /
+/// Cover Art Archive for tagged audio. Only runs when both the Privacy
+/// "Fetch titles and cover art from the internet" toggle and the Library
+/// "Fetch titles and artwork" = "From the internet" choice allow it.
+/// </summary>
+public static class OnlineMetadataService
+{
+    private static readonly HttpClient Client = CreateClient();
+    private static readonly SemaphoreSlim MusicBrainzGate = new(1, 1);
+    private static DateTimeOffset _lastMusicBrainzCall = DateTimeOffset.MinValue;
+
+    private static HttpClient CreateClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(
+            "PLAY/0.1.0.0 (VLCFluent; https://github.com/d10th/VLCFluent_PLAY)");
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+        return client;
+    }
+
+    public static bool IsEnabled =>
+        SettingsService.IsOn(SettingsService.PrivacyFetchMetadata)
+        && SettingsService.Get(SettingsService.LibraryFetchArtwork, "From the file only")
+            .Equals("From the internet", StringComparison.OrdinalIgnoreCase);
+
+    public static async Task<OnlineMetadataResult?> FetchAsync(LibraryMediaRecord record, StorageFile file)
+    {
+        try
+        {
+            return IsAudioFile(file)
+                ? await FetchAudioArtAsync(record)
+                : EpisodePattern.IsMatch(Path.GetFileNameWithoutExtension(file.Name))
+                    ? await FetchEpisodeAsync(Path.GetFileNameWithoutExtension(file.Name))
+                    : await FetchMovieAsync(record, file);
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Online metadata lookup failed for {file.Name}: {exception.Message}");
+            return null;
+        }
+    }
+
+    private static bool IsAudioFile(StorageFile file) =>
+        file.FileType.ToLowerInvariant() is ".mp3" or ".flac" or ".wav" or ".aac" or ".m4a" or ".ogg";
+
+    /// <summary>Parses "Artist - Title" audio file names (hyphen, en dash or
+    /// em dash) for untagged files.</summary>
+    private static bool TryParseArtistTitleFileName(string path, out string artist, out string title)
+    {
+        artist = string.Empty;
+        title = string.Empty;
+        var match = Regex.Match(
+            Path.GetFileNameWithoutExtension(path),
+            @"^\s*(.+?)\s*[-–—]\s*(.+?)\s*$");
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        artist = match.Groups[1].Value.Trim();
+        title = match.Groups[2].Value.Trim();
+        return artist.Length > 0 && title.Length > 0;
+    }
+
+    private static async Task<OnlineMetadataResult?> FetchAudioArtAsync(LibraryMediaRecord record)
+    {
+        var artist = record.Artist.Trim();
+        var title = record.TagTitle.Trim();
+        if ((string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title))
+            && TryParseArtistTitleFileName(record.Path, out var fileArtist, out var fileTitle))
+        {
+            if (string.IsNullOrWhiteSpace(artist))
+            {
+                artist = fileArtist;
+            }
+
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                title = fileTitle;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title))
+        {
+            return null;
+        }
+
+        string? album = null;
+        string? coverPath = null;
+
+        await MusicBrainzGate.WaitAsync();
+        try
+        {
+            // MusicBrainz allows one request per second.
+            var wait = _lastMusicBrainzCall + TimeSpan.FromSeconds(1) - DateTimeOffset.UtcNow;
+            if (wait > TimeSpan.Zero)
+            {
+                await Task.Delay(wait);
+            }
+
+            _lastMusicBrainzCall = DateTimeOffset.UtcNow;
+            var query = $"artist:\"{SanitizeQueryPart(artist)}\" AND recording:\"{SanitizeQueryPart(title)}\"";
+            var url = "https://musicbrainz.org/ws/2/recording/?fmt=json&limit=1&query="
+                + Uri.EscapeDataString(query);
+            using var document = JsonDocument.Parse(await Client.GetStringAsync(url));
+            if (document.RootElement.TryGetProperty("recordings", out var recordings)
+                && recordings.GetArrayLength() > 0)
+            {
+                var recording = recordings[0];
+                if (recording.TryGetProperty("releases", out var releases) && releases.GetArrayLength() > 0)
+                {
+                    var release = releases[0];
+                    album = release.TryGetProperty("title", out var albumTitle) ? albumTitle.GetString() : null;
+                    if (release.TryGetProperty("id", out var releaseId) && releaseId.GetString() is string id)
+                    {
+                        try
+                        {
+                            var bytes = await Client.GetByteArrayAsync(
+                                $"https://coverartarchive.org/release/{id}/front-500");
+                            if (bytes.Length > 0)
+                            {
+                                coverPath = await SaveCoverAsync(bytes, record.Path);
+                            }
+                        }
+                        catch (HttpRequestException)
+                        {
+                            // No front cover in the Cover Art Archive for this release.
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            MusicBrainzGate.Release();
+        }
+
+        // Fallbacks (both keyless): iTunes album art, then Deezer album art.
+        if (coverPath is null)
+        {
+            var fallback = await FetchItunesAudioArtAsync(artist, title, record.Path)
+                ?? await FetchDeezerArtAsync(artist, title, record.Path);
+            if (fallback is not null)
+            {
+                coverPath = fallback.CoverPath;
+                album ??= fallback.Album;
+            }
+        }
+
+        return coverPath is null && album is null ? null : new OnlineMetadataResult(null, coverPath, album);
+    }
+
+    private static async Task<OnlineMetadataResult?> FetchItunesAudioArtAsync(string artist, string title, string recordPath)
+    {
+        try
+        {
+            var url = "https://itunes.apple.com/search?media=music&limit=5&term="
+                + Uri.EscapeDataString($"{artist} {title}");
+            using var document = JsonDocument.Parse(await Client.GetStringAsync(url));
+            if (!document.RootElement.TryGetProperty("results", out var results)
+                || results.GetArrayLength() == 0)
+            {
+                return null;
+            }
+
+            var track = results[0];
+            var album = track.TryGetProperty("collectionName", out var albumElement)
+                ? albumElement.GetString()
+                : null;
+            string? coverPath = null;
+            var artworkUrl = track.TryGetProperty("artworkUrl100", out var artworkElement)
+                ? artworkElement.GetString()
+                : null;
+            if (!string.IsNullOrWhiteSpace(artworkUrl))
+            {
+                var bytes = await Client.GetByteArrayAsync(
+                    artworkUrl.Replace("100x100bb.jpg", "600x600bb.jpg"));
+                if (bytes.Length > 0)
+                {
+                    coverPath = await SaveCoverAsync(bytes, recordPath);
+                }
+            }
+
+            return coverPath is null && album is null ? null : new OnlineMetadataResult(null, coverPath, album);
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Debug", $"iTunes music lookup failed: {exception.Message}");
+            return null;
+        }
+    }
+
+    private static async Task<OnlineMetadataResult?> FetchDeezerArtAsync(string artist, string title, string recordPath)
+    {
+        try
+        {
+            var query = $"artist:\"{SanitizeQueryPart(artist)}\" track:\"{SanitizeQueryPart(title)}\"";
+            var url = "https://api.deezer.com/search?q=" + Uri.EscapeDataString(query) + "&limit=1";
+            using var document = JsonDocument.Parse(await Client.GetStringAsync(url));
+            if (!document.RootElement.TryGetProperty("data", out var data)
+                || data.GetArrayLength() == 0)
+            {
+                return null;
+            }
+
+            var track = data[0];
+            string? album = null;
+            string? coverPath = null;
+            if (track.TryGetProperty("album", out var albumElement))
+            {
+                album = albumElement.TryGetProperty("title", out var albumTitle)
+                    ? albumTitle.GetString()
+                    : null;
+                var coverUrl = albumElement.TryGetProperty("cover_big", out var coverElement)
+                    ? coverElement.GetString()
+                    : null;
+                if (!string.IsNullOrWhiteSpace(coverUrl))
+                {
+                    var bytes = await Client.GetByteArrayAsync(coverUrl);
+                    if (bytes.Length > 0)
+                    {
+                        coverPath = await SaveCoverAsync(bytes, recordPath);
+                    }
+                }
+            }
+
+            return coverPath is null && album is null ? null : new OnlineMetadataResult(null, coverPath, album);
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Debug", $"Deezer lookup failed: {exception.Message}");
+            return null;
+        }
+    }
+
+    private static readonly Regex EpisodePattern = new(
+        @"^(?<show>.+?)[\s._\-]*[Ss](?<season>\d{1,2})[Ee](?<episode>\d{1,3})(?:[\s._\-].*)?$",
+        RegexOptions.Compiled);
+
+    private static readonly Dictionary<long, List<EpisodeRef>> EpisodesByShow = new();
+    private static readonly Dictionary<string, ShowRef?> ShowByQuery = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly record struct EpisodeRef(int Season, int Number, string Name, string? Image);
+
+    private static async Task<EpisodeRef?> FindEpisodeAsync(long showId, int season, int episode)
+    {
+        List<EpisodeRef> episodes;
+        lock (EpisodesByShow)
+        {
+            if (!EpisodesByShow.TryGetValue(showId, out var cached))
+            {
+                cached = new List<EpisodeRef>();
+                EpisodesByShow[showId] = cached;
+            }
+
+            episodes = cached;
+        }
+
+        if (episodes.Count == 0)
+        {
+            // TVMaze has no by-number route; the full episode list is the
+            // supported lookup, so it is cached per show for the session.
+            using var document = JsonDocument.Parse(await Client.GetStringAsync(
+                $"https://api.tvmaze.com/shows/{showId}/episodes"));
+            foreach (var item in document.RootElement.EnumerateArray())
+            {
+                if (!item.TryGetProperty("season", out var seasonElement)
+                    || !item.TryGetProperty("number", out var numberElement)
+                    || numberElement.ValueKind != JsonValueKind.Number)
+                {
+                    continue;
+                }
+
+                var name = item.TryGetProperty("name", out var nameElement)
+                    ? nameElement.GetString() ?? string.Empty
+                    : string.Empty;
+                string? image = null;
+                if (item.TryGetProperty("image", out var imageElement)
+                    && imageElement.ValueKind == JsonValueKind.Object)
+                {
+                    image = (imageElement.TryGetProperty("medium", out var medium) ? medium.GetString() : null)
+                        ?? (imageElement.TryGetProperty("original", out var original) ? original.GetString() : null);
+                }
+
+                episodes.Add(new EpisodeRef(
+                    seasonElement.GetInt32(), numberElement.GetInt32(), name, image));
+            }
+        }
+
+        return episodes.FirstOrDefault(item => item.Season == season && item.Number == episode);
+    }
+
+    private static async Task<OnlineMetadataResult?> FetchEpisodeAsync(string fileNameWithoutExtension)
+    {
+        var match = EpisodePattern.Match(fileNameWithoutExtension.Trim());
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var showQuery = CleanShowName(match.Groups["show"].Value);
+        if (string.IsNullOrWhiteSpace(showQuery))
+        {
+            return null;
+        }
+
+        var season = int.Parse(match.Groups["season"].Value);
+        var episode = int.Parse(match.Groups["episode"].Value);
+        var show = await FindShowAsync(showQuery);
+        if (show is null)
+        {
+            return null;
+        }
+
+        var found = await FindEpisodeAsync(show.Value.Id, season, episode);
+        if (found is null || string.IsNullOrWhiteSpace(found.Value.Name))
+        {
+            return null;
+        }
+
+        string? coverPath = null;
+        if (!string.IsNullOrWhiteSpace(found.Value.Image))
+        {
+            var bytes = await Client.GetByteArrayAsync(found.Value.Image);
+            if (bytes.Length > 0)
+            {
+                coverPath = await SaveCoverAsync(bytes, fileNameWithoutExtension);
+            }
+        }
+
+        var title = $"{show.Value.Name} \u2014 {found.Value.Name}";
+        return new OnlineMetadataResult(title, coverPath, null);
+    }
+
+    private readonly record struct ShowRef(long Id, string Name);
+
+    /// <summary>Movie poster/title via Wikipedia's REST summary API (keyless).
+    /// Tries "{Name} ({Year} film)", then "{Name} (film)", then the bare
+    /// name. A summary that resolves confirms the film exists even when it
+    /// has no poster thumbnail.</summary>
+    private static async Task<OnlineMetadataResult?> FetchWikiMovieAsync(string movieName, int? year, string recordPath)
+    {
+        var candidates = new List<string>();
+        if (year is not null)
+        {
+            candidates.Add($"{movieName} ({year.Value} film)");
+        }
+
+        candidates.Add($"{movieName} (film)");
+        candidates.Add(movieName);
+
+        var displayTitle = year is not null ? $"{movieName} ({year.Value})" : movieName;
+        string? coverPath = null;
+        var confirmed = false;
+        foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var url = "https://en.wikipedia.org/api/rest_v1/page/summary/"
+                    + Uri.EscapeDataString(candidate.Replace(' ', '_'));
+                using var document = JsonDocument.Parse(await Client.GetStringAsync(url));
+                confirmed = true;
+                var root = document.RootElement;
+                var thumbnailUrl = root.TryGetProperty("thumbnail", out var thumbnail)
+                    && thumbnail.TryGetProperty("source", out var source)
+                    ? source.GetString()?.Split('?')[0]
+                    : null;
+                if (!string.IsNullOrWhiteSpace(thumbnailUrl))
+                {
+                    var bytes = await Client.GetByteArrayAsync(thumbnailUrl);
+                    if (bytes.Length > 0)
+                    {
+                        coverPath = await SaveCoverAsync(bytes, recordPath);
+                        break;
+                    }
+                }
+            }
+            catch (HttpRequestException)
+            {
+                // No summary under this title; try the next candidate.
+            }
+        }
+
+        return confirmed
+            ? new OnlineMetadataResult(displayTitle, coverPath, null)
+            : null;
+    }
+
+    /// <summary>Movie lookup via the iTunes Search API (keyless): cleaned
+    /// file/container title (+ release year) in, movie title and poster art
+    /// out. Falls back to length only when iTunes has no match.</summary>
+    private static async Task<OnlineMetadataResult?> FetchMovieAsync(LibraryMediaRecord record, StorageFile file)
+    {
+        var source = !string.IsNullOrWhiteSpace(record.TagTitle)
+            ? record.TagTitle
+            : Path.GetFileNameWithoutExtension(file.Name);
+        var (movieName, year) = CleanMovieName(source);
+        if (string.IsNullOrWhiteSpace(movieName))
+        {
+            return null;
+        }
+
+        var term = year is null ? movieName : $"{movieName} {year}";
+        var url = "https://itunes.apple.com/search?media=movie&limit=5&term="
+            + Uri.EscapeDataString(term);
+        using var document = JsonDocument.Parse(await Client.GetStringAsync(url));
+        if (!document.RootElement.TryGetProperty("results", out var results)
+            || results.GetArrayLength() == 0)
+        {
+            // iTunes movie search is empty in some storefronts; Wikipedia
+            // (poster via the REST summary API) is the fallback.
+            return await FetchWikiMovieAsync(movieName, year, record.Path);
+        }
+
+        JsonElement? chosen = null;
+        foreach (var candidate in results.EnumerateArray())
+        {
+            if (year is null)
+            {
+                chosen = candidate;
+                break;
+            }
+
+            var releaseDate = candidate.TryGetProperty("releaseDate", out var dateElement)
+                ? dateElement.GetString()
+                : null;
+            if (releaseDate is not null && releaseDate.StartsWith(year.Value.ToString(), StringComparison.Ordinal))
+            {
+                chosen = candidate;
+                break;
+            }
+        }
+
+        chosen ??= results[0];
+        var trackName = chosen.Value.TryGetProperty("trackName", out var nameElement)
+            ? nameElement.GetString()
+            : null;
+        if (string.IsNullOrWhiteSpace(trackName))
+        {
+            return await FetchWikiMovieAsync(movieName, year, record.Path);
+        }
+
+        string? coverPath = null;
+        var artworkUrl = chosen.Value.TryGetProperty("artworkUrl100", out var artworkElement)
+            ? artworkElement.GetString()
+            : null;
+        if (!string.IsNullOrWhiteSpace(artworkUrl))
+        {
+            // iTunes serves the same artwork at other sizes by name.
+            var largeArtwork = artworkUrl.Replace("100x100bb.jpg", "600x600bb.jpg");
+            try
+            {
+                var bytes = await Client.GetByteArrayAsync(largeArtwork);
+                if (bytes.Length > 0)
+                {
+                    coverPath = await SaveCoverAsync(bytes, record.Path);
+                }
+            }
+            catch (HttpRequestException)
+            {
+                // Poster art is best effort; the title still applies.
+            }
+        }
+
+        if (coverPath is null)
+        {
+            coverPath = (await FetchWikiMovieAsync(movieName, year, record.Path))?.CoverPath;
+        }
+
+        var title = year is not null && !trackName.Contains(year.Value.ToString(), StringComparison.Ordinal)
+            ? $"{trackName} ({year.Value})"
+            : trackName;
+        return new OnlineMetadataResult(title, coverPath, null);
+    }
+
+    private static (string Name, int? Year) CleanMovieName(string source)
+    {
+        var yearMatch = Regex.Match(source, @"[\(\[]?\b((?:19|20)\d\d)\b[\)\]]?");
+        int? year = yearMatch.Success && int.TryParse(yearMatch.Groups[1].Value, out var parsedYear)
+            ? parsedYear
+            : null;
+
+        var cleaned = Regex.Replace(source, @"[._]+", " ");
+        cleaned = Regex.Replace(cleaned, @"\[[^\]]*\]", " ");
+        cleaned = Regex.Replace(
+            cleaned,
+            @"(?i)\b(480p|720p|1080p|2160p|4k|bluray|blu-ray|brrip|bdrip|webrip|web-dl|webdl|hdrip|dvdrip|hdtv|ppv|x264|x265|h\.?264|h\.?265|hevc|aac|ac3|dts|proper|repack|extended|unrated|remux|amzn)\b",
+            " ");
+        cleaned = Regex.Replace(cleaned, @"\s+\([^)]*\)", " ");
+        cleaned = Regex.Replace(cleaned, @"\s*-\s*[A-Za-z0-9]+$", " ");
+        cleaned = Regex.Replace(cleaned, @"\s+", " ").Trim().Trim('-', ' ');
+
+        // Drop the release year token itself; it is sent separately and
+        // re-added to the display title by the caller.
+        if (year is not null)
+        {
+            cleaned = Regex.Replace(
+                cleaned,
+                $@"\b{year.Value}\b",
+                string.Empty,
+                RegexOptions.IgnoreCase).Trim();
+            cleaned = Regex.Replace(cleaned, @"\s+", " ").Trim().Trim('-', ' ');
+        }
+
+        return (cleaned, year);
+    }
+
+    private static async Task<ShowRef?> FindShowAsync(string showQuery)
+    {
+        lock (ShowByQuery)
+        {
+            if (ShowByQuery.TryGetValue(showQuery, out var cached))
+            {
+                return cached;
+            }
+        }
+
+        var result = await FindShowUncachedAsync(showQuery);
+        lock (ShowByQuery)
+        {
+            ShowByQuery[showQuery] = result;
+        }
+
+        return result;
+    }
+
+    private static async Task<ShowRef?> FindShowUncachedAsync(string showQuery)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(await Client.GetStringAsync(
+                "https://api.tvmaze.com/singlesearch/shows?q=" + Uri.EscapeDataString(showQuery)));
+            var root = document.RootElement;
+            if (root.TryGetProperty("id", out var id))
+            {
+                var name = root.TryGetProperty("name", out var nameElement)
+                    ? nameElement.GetString() ?? showQuery
+                    : showQuery;
+                return new ShowRef(id.GetInt64(), name);
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // Fall through to the broader search below.
+        }
+
+        using var search = JsonDocument.Parse(await Client.GetStringAsync(
+            "https://api.tvmaze.com/search/shows?q=" + Uri.EscapeDataString(showQuery)));
+        if (search.RootElement.ValueKind != JsonValueKind.Array || search.RootElement.GetArrayLength() == 0)
+        {
+            return null;
+        }
+
+        var first = search.RootElement[0].GetProperty("show");
+        var showName = first.TryGetProperty("name", out var foundName)
+            ? foundName.GetString() ?? showQuery
+            : showQuery;
+        return new ShowRef(first.GetProperty("id").GetInt64(), showName);
+    }
+
+    private static string CleanShowName(string show)
+    {
+        var cleaned = Regex.Replace(show, @"[._]+", " ");
+        cleaned = Regex.Replace(cleaned, @"\s+", " ").Trim();
+        cleaned = cleaned.TrimEnd('-', ' ');
+        return cleaned;
+    }
+
+    private static string SanitizeQueryPart(string value) => value.Replace("\"", string.Empty).Trim();
+
+    private static async Task<string?> SaveCoverAsync(byte[] bytes, string keySource)
+    {
+        try
+        {
+            var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(
+                "OnlineArt", CreationCollisionOption.OpenIfExists);
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(keySource)))[..16];
+            var file = await folder.CreateFileAsync(hash + ".jpg", CreationCollisionOption.ReplaceExisting);
+            await FileIO.WriteBytesAsync(file, bytes);
+            return file.Path;
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Online cover art could not be saved: {exception.Message}");
+            return null;
+        }
+    }
+}

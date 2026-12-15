@@ -9,6 +9,7 @@ using Windows.Storage.AccessCache;
 using Windows.Storage.Pickers;
 using System.Collections.ObjectModel;
 using System.Text;
+using System.Text.RegularExpressions;
 using WinRT.Interop;
 using LibVLCSharp.Shared;
 using LibVLCSharp.Platforms.Windows;
@@ -85,6 +86,11 @@ public sealed partial class HomePage : Page
     private bool _shuffleEnabled;
     private int _repeatMode;
     private StorageFile? _currentFile;
+    private bool _onlineFetchRunning;
+    private ScrobbleItem? _scrobbleCandidate;
+    private string _scrobblePath = string.Empty;
+    private bool _scrobbleNowPlayingSent;
+    private bool _scrobbleSubmitted;
     private DispatcherQueueTimer? _sleepTimer;
     private string _activeSection = "Home";
     private string _activeCategory = "Folders";
@@ -670,8 +676,26 @@ public sealed partial class HomePage : Page
     {
         private ImageSource? _thumbnail;
         private string _durationText = string.Empty;
+        private string _title = string.Empty;
+        private string _artist = string.Empty;
+        private string _album = string.Empty;
+        private string _genre = string.Empty;
+        private string _tagTitle = string.Empty;
 
-        public string Title { get; init; } = string.Empty;
+        public string Title
+        {
+            get => _title;
+            internal set
+            {
+                if (_title == value)
+                {
+                    return;
+                }
+
+                _title = value;
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Title)));
+            }
+        }
         public StorageFile? File { get; init; }
         // Folder entries in the mixed Home library grid: File stays null and
         // clicks navigate into the folder instead of playing media.
@@ -680,9 +704,30 @@ public sealed partial class HomePage : Page
         public string FolderMetaText { get; init; } = string.Empty;
         public string IconGlyph => IsFolder ? "\uE24A" : "\uEA22";
         public string FileType { get; init; } = string.Empty;
-        public string Artist { get; init; } = string.Empty;
-        public string Album { get; init; } = string.Empty;
-        public string Genre { get; init; } = string.Empty;
+        public string Artist
+        {
+            get => _artist;
+            internal set => _artist = value;
+        }
+
+        public string Album
+        {
+            get => _album;
+            internal set => _album = value;
+        }
+
+        public string Genre
+        {
+            get => _genre;
+            internal set => _genre = value;
+        }
+
+        // Title from the file's own tags, when it has any.
+        public string TagTitle
+        {
+            get => _tagTitle;
+            internal set => _tagTitle = value;
+        }
         public string? MetadataGroupType { get; init; }
         public string? MetadataGroupKey { get; init; }
         public string TypeLabel => FileType.TrimStart('.').ToUpperInvariant();
@@ -2048,6 +2093,14 @@ public sealed partial class HomePage : Page
                 break;
             case SettingsService.PrivacySaveRecents:
                 RefreshMediaView();
+                break;
+            case SettingsService.PrivacyFetchMetadata:
+            case SettingsService.LibraryFetchArtwork:
+                if (OnlineMetadataService.IsEnabled)
+                {
+                    _ = FetchOnlineMetadataAsync();
+                }
+
                 break;
             case SettingsService.Visualizer:
                 UpdateTransportVisualMode();
@@ -4583,6 +4636,7 @@ public sealed partial class HomePage : Page
 
     private async Task LoadLibraryThumbnailsAsync()
     {
+        var tagsChanged = false;
         foreach (var item in _libraryItems.ToArray())
         {
             var file = item.File;
@@ -4593,15 +4647,198 @@ public sealed partial class HomePage : Page
             }
 
             var isAudio = IsAudioItem(item);
+            tagsChanged |= await BackfillTagsAsync(item, file, isAudio);
             var thumbnailTask = CreateLibraryThumbnailAsync(file, isAudio);
             var durationTask = GetLibraryDurationTextAsync(file, isAudio);
-            var bitmap = await thumbnailTask;
+            var bitmap = await LoadOnlineCoverAsync(item, file);
+            bitmap ??= await thumbnailTask;
             if (bitmap is not null)
             {
                 item.SetThumbnail(bitmap);
             }
 
             item.SetDurationText(await durationTask);
+        }
+
+        if (tagsChanged)
+        {
+            await MediaLibraryStore.SaveAsync(_libraryData);
+        }
+
+        if (OnlineMetadataService.IsEnabled)
+        {
+            _ = FetchOnlineMetadataAsync();
+        }
+    }
+
+    /// <summary>Reads the file's own tags (title/artist/album/genre) into the
+    /// library record the first time each item is seen. Local only; for video
+    /// the container title is used when no music tags exist.</summary>
+    private async Task<bool> BackfillTagsAsync(MediaItem item, StorageFile file, bool isAudio)
+    {
+        if (!string.IsNullOrWhiteSpace(item.TagTitle)
+            && !string.IsNullOrWhiteSpace(item.Artist)
+            && !string.IsNullOrWhiteSpace(item.Album)
+            && !string.IsNullOrWhiteSpace(item.Genre))
+        {
+            return false;
+        }
+
+        var record = _libraryData.Media.FirstOrDefault(entry =>
+            string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+        if (record is null)
+        {
+            return false;
+        }
+
+        var changed = false;
+        try
+        {
+            var music = await file.Properties.GetMusicPropertiesAsync();
+            if (string.IsNullOrWhiteSpace(item.TagTitle) && !string.IsNullOrWhiteSpace(music.Title))
+            {
+                item.TagTitle = music.Title;
+                record.TagTitle = music.Title;
+                changed = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(item.Artist) && !string.IsNullOrWhiteSpace(music.Artist))
+            {
+                item.Artist = music.Artist;
+                record.Artist = music.Artist;
+                changed = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(item.Album) && !string.IsNullOrWhiteSpace(music.Album))
+            {
+                item.Album = music.Album;
+                record.Album = music.Album;
+                changed = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(item.Genre) && music.Genre.Count > 0)
+            {
+                var genre = string.Join(", ", music.Genre);
+                item.Genre = genre;
+                record.Genre = genre;
+                changed = true;
+            }
+        }
+        catch (Exception)
+        {
+            // Tag reading is best effort; file-name titles still work.
+        }
+
+        if (!isAudio && string.IsNullOrWhiteSpace(item.TagTitle))
+        {
+            try
+            {
+                var video = await file.Properties.GetVideoPropertiesAsync();
+                if (!string.IsNullOrWhiteSpace(video.Title))
+                {
+                    item.TagTitle = video.Title;
+                    record.TagTitle = video.Title;
+                    changed = true;
+                }
+            }
+            catch (Exception)
+            {
+                // As above: best effort only.
+            }
+        }
+
+        return changed;
+    }
+
+    private async Task<BitmapImage?> LoadOnlineCoverAsync(MediaItem item, StorageFile file)
+    {
+        var record = _libraryData.Media.FirstOrDefault(entry =>
+            string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrWhiteSpace(record?.CoverPath))
+        {
+            return null;
+        }
+
+        return await LoadSavedLibraryPreviewAsync(record.CoverPath);
+    }
+
+    /// <summary>Fetches missing online titles/covers in the background (one
+    /// item at a time). Each item is attempted once; failures are remembered
+    /// so a launch does not hammer the metadata services for items that
+    /// simply have nothing to find.</summary>
+    private async Task FetchOnlineMetadataAsync()
+    {
+        if (_onlineFetchRunning || !OnlineMetadataService.IsEnabled)
+        {
+            return;
+        }
+
+        _onlineFetchRunning = true;
+        try
+        {
+            var changed = false;
+            foreach (var item in _libraryItems.ToArray())
+            {
+                var file = item.File;
+                if (file is null || string.IsNullOrWhiteSpace(file.Path))
+                {
+                    continue;
+                }
+
+                var record = _libraryData.Media.FirstOrDefault(entry =>
+                    string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+                if (record is null || record.OnlineFetchAttempted)
+                {
+                    continue;
+                }
+
+                record.OnlineFetchAttempted = true;
+                var result = await OnlineMetadataService.FetchAsync(record, file);
+                if (result is not null)
+                {
+                    if (!string.IsNullOrWhiteSpace(result.Title)
+                        && !string.Equals(result.Title, record.OnlineTitle, StringComparison.Ordinal))
+                    {
+                        record.OnlineTitle = result.Title;
+                        item.Title = result.Title;
+                        changed = true;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(result.Album) && string.IsNullOrWhiteSpace(record.Album))
+                    {
+                        record.Album = result.Album;
+                        item.Album = result.Album;
+                        changed = true;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(result.CoverPath)
+                        && !string.Equals(result.CoverPath, record.CoverPath, StringComparison.Ordinal))
+                    {
+                        record.CoverPath = result.CoverPath;
+                        changed = true;
+                        var bitmap = await LoadSavedLibraryPreviewAsync(result.CoverPath);
+                        if (bitmap is not null)
+                        {
+                            item.SetThumbnail(bitmap);
+                        }
+                    }
+                }
+
+                await MediaLibraryStore.SaveAsync(_libraryData);
+            }
+
+            if (changed)
+            {
+                RefreshMediaView();
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Online metadata fetch failed: {exception.Message}");
+        }
+        finally
+        {
+            _onlineFetchRunning = false;
         }
     }
 
@@ -5267,12 +5504,106 @@ public sealed partial class HomePage : Page
         }
     }
 
+    /// <summary>Prepares a last.fm scrobble candidate for the file that just
+    /// started. Only items with an artist tag can be scrobbled; everything
+    /// else (streams, untagged video) is skipped.</summary>
+    private void BeginScrobbleCandidate(StorageFile file, MediaItem? item)
+    {
+        _scrobbleCandidate = null;
+        _scrobblePath = string.Empty;
+        _scrobbleNowPlayingSent = false;
+        _scrobbleSubmitted = false;
+        if (!LastFmScrobbler.IsConfigured)
+        {
+            return;
+        }
+
+        var artist = item?.Artist?.Trim() ?? string.Empty;
+        var title = !string.IsNullOrWhiteSpace(item?.TagTitle) ? item.TagTitle.Trim() : string.Empty;
+        if (IsSupportedAudioType(file.FileType)
+            && (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title)))
+        {
+            // Untagged audio files are commonly named "Artist - Title.ext"
+            // (with hyphen, en dash or em dash); that is enough to scrobble.
+            var match = Regex.Match(
+                System.IO.Path.GetFileNameWithoutExtension(file.Name),
+                @"^\s*(.+?)\s*[-–—]\s*(.+?)\s*$");
+            if (match.Success)
+            {
+                if (string.IsNullOrWhiteSpace(artist))
+                {
+                    artist = match.Groups[1].Value.Trim();
+                }
+
+                if (string.IsNullOrWhiteSpace(title))
+                {
+                    title = match.Groups[2].Value.Trim();
+                }
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(artist))
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            title = System.IO.Path.GetFileNameWithoutExtension(file.Name);
+        }
+
+        var startedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            - Math.Max(0, CurrentPositionMs / 1000);
+        _scrobbleCandidate = new ScrobbleItem(
+            artist,
+            title,
+            item?.Album?.Trim() ?? string.Empty,
+            startedAt,
+            0,
+            file.FileType);
+        _scrobblePath = file.Path;
+    }
+
+    /// <summary>Called from the playback timer: sends the now-playing notice
+    /// once the duration is known, then scrobbles once at least half the
+    /// track (or four minutes, whichever is less) has played.</summary>
+    private void MaybeScrobble()
+    {
+        var candidate = _scrobbleCandidate;
+        if (candidate is null || _currentFile is null
+            || !string.Equals(_currentFile.Path, _scrobblePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var durationMs = CurrentDurationMs;
+        if (!_scrobbleNowPlayingSent && durationMs > 30_000)
+        {
+            _scrobbleNowPlayingSent = true;
+            _ = LastFmScrobbler.SubmitNowPlayingAsync(
+                candidate with { DurationSeconds = durationMs / 1000 });
+        }
+
+        if (_scrobbleSubmitted || durationMs <= 30_000)
+        {
+            return;
+        }
+
+        var threshold = Math.Min(durationMs / 2, 240_000);
+        if (CurrentPositionMs >= threshold)
+        {
+            _scrobbleSubmitted = true;
+            _ = LastFmScrobbler.SubmitAsync(candidate with { DurationSeconds = durationMs / 1000 });
+        }
+    }
+
     private void PlaybackTimer_Tick(DispatcherQueueTimer sender, object args)
     {
         UpdatePlaybackTimeline();
         if (HasPlaybackSource)
         {
             UpdateLibraryCardProgress();
+            MaybeScrobble();
         }
 
         if (SettingsService.IsOn(SettingsService.PrivacyRememberPosition, true)
@@ -6294,12 +6625,15 @@ public sealed partial class HomePage : Page
         var brushes = GetTileBrushes();
         return new MediaItem
         {
-            Title = string.IsNullOrWhiteSpace(record.Title) ? file.Name : record.Title,
+            Title = !string.IsNullOrWhiteSpace(record.OnlineTitle)
+                ? record.OnlineTitle
+                : string.IsNullOrWhiteSpace(record.Title) ? file.Name : record.Title,
             File = file,
             FileType = record.FileType,
             Artist = record.Artist,
             Album = record.Album,
             Genre = record.Genre,
+            TagTitle = record.TagTitle,
             LastPlayed = record.LastPlayed,
             HasBeenPlayed = record.HasBeenPlayed || record.LastPlayed is not null,
             Accent = brushes.Accent,
@@ -6606,6 +6940,7 @@ public sealed partial class HomePage : Page
         UpdateLibraryNowPlayingBar();
         UpdatePictureInPictureTitle();
         PublishMediaSessionMetadata(file, audioItem);
+        BeginScrobbleCandidate(file, audioItem);
 
         if (item is not null)
         {

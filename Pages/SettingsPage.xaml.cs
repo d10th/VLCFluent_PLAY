@@ -19,6 +19,7 @@ public sealed partial class SettingsPage : Page
         Toggle,
         Choice,
         Text,
+        Password,
         Button,
         Slider,
         Info,
@@ -164,10 +165,17 @@ public sealed partial class SettingsPage : Page
                 K(SettingsService.PrivacyNeverRemember, X("Never remember items matching")),
                 B("Clear history now", "Clear", "clear-history")),
             Sec("Network",
-                K(SettingsService.PrivacyFetchMetadata, T("Fetch titles and cover art from the internet")),
-                K(SettingsService.PrivacyLastFm, T("Submit played tracks to last.fm")),
+                K(SettingsService.PrivacyFetchMetadata, T("Fetch titles and cover art from the internet") with
+                {
+                    Description = "Allow PLAY to look up episode/track titles and cover art online (TVMaze, MusicBrainz) when media is added. Also requires Library \u201cFetch titles and artwork\u201d set to \u201cFrom the internet\u201d."
+                }),
+                K(SettingsService.PrivacyLastFm, T("Submit played tracks to last.fm") with
+                {
+                    Description = "Scrobble tracks you play to last.fm (once at least half, or four minutes, has played). Uses the username and password below."
+                }),
                 K(SettingsService.PrivacyLastFmUser, X("Last.fm username")),
-                K(SettingsService.PrivacyLastFmUrl, X("Last.fm submission URL"))),
+                K(SettingsService.PrivacyLastFmPassword, Pw("Last.fm password")),
+                K(SettingsService.PrivacyLastFmUrl, X("Last.fm submission URL", "http://post.audioscrobbler.com/"))),
             new SettingSection("Advanced Options", new[] { I("No additional privacy options are available.") }, Advanced: true)
         }),
 
@@ -412,7 +420,10 @@ public sealed partial class SettingsPage : Page
                 K(SettingsService.LibraryFolderRecursion, C("When opening a folder", "Include subfolders", "Include subfolders", "Ignore subfolders")),
                 K(SettingsService.LibraryShowHidden, T("Show hidden files"))),
             Sec("Metadata & Artwork",
-                K(SettingsService.LibraryFetchArtwork, C("Fetch titles and artwork", "From the file only", "From the file only", "From the internet")),
+                K(SettingsService.LibraryFetchArtwork, C("Fetch titles and artwork", "From the file only", "From the file only", "From the internet") with
+                {
+                    Description = "Where titles and cover art come from. \u201cFrom the internet\u201d also requires Privacy \u201cFetch titles and cover art from the internet\u201d to be on."
+                }),
                 T("Use the media library", true)),
             new SettingSection("Advanced Options", new[] { I("No additional library options are available.") }, Advanced: true)
         }),
@@ -577,6 +588,12 @@ public sealed partial class SettingsPage : Page
         ["default"] = new[] { "reset" },
         ["update"] = new[] { "upgrade", "version" },
         ["version"] = new[] { "update" },
+        ["scrobble"] = new[] { "last", "fm", "submit", "played" },
+        ["lastfm"] = new[] { "last", "fm", "scrobble" },
+        ["cover"] = new[] { "artwork", "art", "poster", "thumbnail" },
+        ["artwork"] = new[] { "cover", "art", "poster" },
+        ["metadata"] = new[] { "titles", "artwork", "cover", "internet" },
+        ["fetch"] = new[] { "download", "internet", "online" },
         ["theme"] = new[] { "appearance", "dark", "light" },
         ["appearance"] = new[] { "theme" },
         ["font"] = new[] { "typeface" },
@@ -629,15 +646,10 @@ public sealed partial class SettingsPage : Page
         "Start minimized to the tray",
         "Show a popup when the track changes",
         "Popup duration",
-        "Fetch titles and cover art from the internet",
-        "Submit played tracks to last.fm",
-        "Last.fm username",
-        "Last.fm submission URL",
         "Web remote control",
         "Port",
         "Only allow one PLAY window",
         "Apply to files opened from the file manager",
-        "Fetch titles and artwork",
         "Use the media library",
         "Cipher preference",
         "HTTP proxy password",
@@ -719,6 +731,8 @@ public sealed partial class SettingsPage : Page
         new(label, RowKind.Choice, value, options, Key: key, Action: action);
     private static SettingRow X(string label, string value = "", bool advanced = false) =>
         new(label, RowKind.Text, value, Advanced: advanced);
+    private static SettingRow Pw(string label) =>
+        new(label, RowKind.Password);
     private static SettingRow CL(string label, string value, bool advanced = false) =>
         new(label, RowKind.Color, value, Advanced: advanced);
     private static SettingRow B(string label, string value, string action, bool danger = false, bool advanced = false) =>
@@ -1436,6 +1450,8 @@ public sealed partial class SettingsPage : Page
             case RowKind.Text:
             case RowKind.Color:
                 return CreateTextRow(row, categoryId);
+            case RowKind.Password:
+                return CreatePasswordRow(row, categoryId);
             case RowKind.Button:
                 return CreateButtonRow(row, categoryId);
             case RowKind.Slider:
@@ -1575,6 +1591,21 @@ public sealed partial class SettingsPage : Page
         AutomationProperties.SetName(textBox, row.Label);
         textBox.TextChanged += (_, _) => SaveSetting(categoryId, row, textBox.Text);
         return CreateSettingCard(row, textBox);
+    }
+
+    private UIElement CreatePasswordRow(SettingRow row, string categoryId)
+    {
+        var passwordBox = new PasswordBox
+        {
+            Password = GetString(categoryId, row),
+            Width = 260,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            PlaceholderText = row.Label
+        };
+        SetAutomationId(passwordBox, row, categoryId);
+        AutomationProperties.SetName(passwordBox, row.Label);
+        passwordBox.PasswordChanged += (_, _) => SaveSetting(categoryId, row, passwordBox.Password);
+        return CreateSettingCard(row, passwordBox);
     }
 
     private UIElement CreateButtonRow(SettingRow row, string categoryId)
@@ -2580,7 +2611,9 @@ public sealed partial class SettingsPage : Page
             return;
         }
 
-        AppLogger.Log("Debug", $"{key}: {previous} -> {value}");
+        AppLogger.Log("Debug", row.Kind == RowKind.Password
+            ? $"{key}: value updated"
+            : $"{key}: {previous} -> {value}");
         App.MainWindow?.ApplySettingChanged(key, value);
     }
 }
