@@ -431,7 +431,7 @@ public sealed partial class MainWindow : Window
         var width = Math.Clamp(available, 96, 480);
         TitleBarSearchBox.Width = width;
         TitleBarSearchBox.Margin = new Thickness(leftLimit + (available - width) / 2, 0, 0, 0);
-        TitleBarSearchButton.Margin = new Thickness(leftLimit + Math.Max(0, (free - 36) / 2), 0, 0, 0);
+        TitleBarSearchButton.Margin = new Thickness(leftLimit + Math.Max(0, (free - 32) / 2), 0, 0, 0);
         UpdateNetworkIconPosition();
         UpdateTitleBarSearchVisibility();
     }

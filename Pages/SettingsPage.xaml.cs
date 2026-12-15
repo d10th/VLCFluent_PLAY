@@ -931,9 +931,32 @@ public sealed partial class SettingsPage : Page
     public void ApplySearchQuery(string? query)
     {
         var text = query ?? string.Empty;
+        _suppressSearch = true;
         if (!string.Equals(SettingsSearchBox.Text, text, StringComparison.Ordinal))
         {
             SettingsSearchBox.Text = text;
+        }
+
+        _suppressSearch = false;
+        // Drive the search explicitly instead of relaying through
+        // SettingsSearchBox.TextChanged: the in-page box is Collapsed (the
+        // title bar is the visible search UI), and a collapsed
+        // AutoSuggestBox never raises TextChanged for programmatic text,
+        // which silently dropped every title-bar keystroke.
+        ApplySettingsSearch(text);
+    }
+
+    private void ApplySettingsSearch(string? query)
+    {
+        var trimmed = (query ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            RenderCategory(_currentCategoryId);
+        }
+        else
+        {
+            ApplySettingsPaneLayout(SettingsRoot.ActualWidth);
+            RenderSearchResults(trimmed);
         }
     }
 
@@ -953,16 +976,7 @@ public sealed partial class SettingsPage : Page
             return;
         }
 
-        var query = sender.Text.Trim();
-        if (query.Length == 0)
-        {
-            RenderCategory(_currentCategoryId);
-        }
-        else
-        {
-            ApplySettingsPaneLayout(SettingsRoot.ActualWidth);
-            RenderSearchResults(query);
-        }
+        ApplySettingsSearch(sender.Text);
     }
 
     private void RenderCategory(string categoryId)
