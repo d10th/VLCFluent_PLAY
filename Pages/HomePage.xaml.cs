@@ -4288,6 +4288,29 @@ public sealed partial class HomePage : Page
         }
     }
 
+    /// <summary>Pushes the active-playback state to the shell's persistent
+    /// Now Playing strip (shown on non-library screens; Home has its card).</summary>
+    public void SyncNowPlayingStrip()
+    {
+        if (!HasPlaybackSource)
+        {
+            App.MainWindow?.ApplyNowPlayingStrip(null, false, 0, 0);
+            return;
+        }
+
+        App.MainWindow?.ApplyNowPlayingStrip(
+            NowPlayingTitle.Text,
+            IsPlaybackPlaying,
+            CurrentPositionMs,
+            CurrentDurationMs);
+    }
+
+    public void TogglePlaybackFromStrip() => PlayButton_Click(this, new RoutedEventArgs());
+
+    public void OpenCompactFromStrip() => MiniPlayerButton_Click(this, new RoutedEventArgs());
+
+    public void ReturnToPlayerFromStrip() => RestorePlayerButton_Click(this, new RoutedEventArgs());
+
     private void UpdateLibraryNowPlayingBar()
     {
         var resume = !HasPlaybackSource && _smartResumeFile is not null ? GetSmartResumeRecord() : null;

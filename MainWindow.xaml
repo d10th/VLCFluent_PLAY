@@ -17,6 +17,7 @@
           DragOver="WindowRoot_DragOver" Drop="WindowRoot_Drop">
         <Grid.RowDefinitions>
             <RowDefinition Height="40" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <TitleBar
@@ -119,7 +120,7 @@
 
         <NavigationView
             x:Name="NavView"
-            Grid.Row="0" Grid.RowSpan="2"
+            Grid.Row="0" Grid.RowSpan="3"
             Background="Transparent"
             PaneDisplayMode="LeftMinimal"
             IsPaneOpen="False"
@@ -222,5 +223,52 @@
             </NavigationView.FooterMenuItems>
             <Frame x:Name="NavFrame" Margin="0,40,0,0" Background="Transparent" />
         </NavigationView>
+
+        <!-- Persistent Now Playing strip: shown on every non-library screen
+             while playback is active (Home has its own card), hidden in
+             immersive/fullscreen where the player chrome takes over. -->
+        <Border
+            x:Name="NowPlayingStrip"
+            Grid.Row="1"
+            Canvas.ZIndex="5"
+            Margin="32,4,32,4"
+            Padding="12,8"
+            CornerRadius="12"
+            Style="{StaticResource PlayContainerStyle}"
+            Visibility="Collapsed">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="NowPlayingStripPlayPause" Style="{StaticResource PlayerPillButtonStyle}"
+                        Content="&#xE39E;" Click="NowPlayingStripPlayPause_Click"
+                        AutomationProperties.Name="Play or pause" />
+                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                    <TextBlock x:Name="NowPlayingStripTitle" FontWeight="SemiBold" FontSize="15"
+                               MaxLines="1" TextTrimming="CharacterEllipsis" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ProgressBar x:Name="NowPlayingStripProgress" Minimum="0" Maximum="100" Value="0"
+                                     VerticalAlignment="Center"
+                                     Foreground="{ThemeResource BrandAccentBrush}"
+                                     AutomationProperties.Name="Playback progress" />
+                        <TextBlock x:Name="NowPlayingStripTime" Grid.Column="1" FontSize="11"
+                                   VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="00:00 / 00:00" />
+                    </Grid>
+                </StackPanel>
+                <Button Grid.Column="2" Content="Compact view" Padding="12,7" VerticalAlignment="Center"
+                        Click="NowPlayingStripCompact_Click" AutomationProperties.Name="Open compact view" />
+                <Button Grid.Column="3" Content="Return to player" Padding="12,7" VerticalAlignment="Center"
+                        Style="{StaticResource BrandAccentButtonStyle}" Click="NowPlayingStripReturn_Click"
+                        AutomationProperties.Name="Return to player" />
+            </Grid>
+        </Border>
     </Grid>
 </Window>

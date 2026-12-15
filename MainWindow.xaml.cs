@@ -48,6 +48,7 @@ public sealed partial class MainWindow : Window
     private bool _searchNarrow;
     private bool _searchExpanded;
     private bool _syncingTitleBarSearch;
+    private bool _nowPlayingStripActive;
     private int _statusTick;
     private int _lastBatteryPercent = -1;
     private bool _lastBatteryCharging;
@@ -260,6 +261,61 @@ public sealed partial class MainWindow : Window
                 break;
         }
     }
+
+    /// <summary>Feeds the persistent Now Playing strip (shown on every
+    /// non-library screen while playback is active; Home has its own card).</summary>
+    public void ApplyNowPlayingStrip(string? title, bool isPlaying, long positionMs, long durationMs)
+    {
+        _nowPlayingStripActive = !string.IsNullOrWhiteSpace(title);
+        if (!_nowPlayingStripActive)
+        {
+            NowPlayingStrip.Visibility = Visibility.Collapsed;
+            UpdateFrameTopMargin();
+            return;
+        }
+
+        NowPlayingStripTitle.Text = title;
+        NowPlayingStripPlayPause.Content = isPlaying ? "\uE39E" : "\uE3D0";
+        NowPlayingStripProgress.Maximum = Math.Max(1, durationMs);
+        NowPlayingStripProgress.Value = Math.Clamp(positionMs, 0, Math.Max(1, durationMs));
+        NowPlayingStripTime.Text = $"{FormatStripTime(positionMs)} / {FormatStripTime(durationMs)}";
+        UpdateNowPlayingStripVisibility();
+    }
+
+    private void UpdateNowPlayingStripVisibility()
+    {
+        var show = _nowPlayingStripActive
+            && NavFrame.Content is not HomePage
+            && !_isPlaybackFullScreen
+            && !_isImmersivePlayback;
+        NowPlayingStrip.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        UpdateFrameTopMargin();
+    }
+
+    private void UpdateFrameTopMargin()
+    {
+        var hideChrome = _isPlaybackFullScreen || _isImmersivePlayback;
+        NavFrame.Margin = hideChrome
+            ? new Thickness(0)
+            : new Thickness(0, 40 + (NowPlayingStrip.Visibility == Visibility.Visible ? 60 : 0), 0, 0);
+    }
+
+    private static string FormatStripTime(long milliseconds)
+    {
+        var time = TimeSpan.FromMilliseconds(Math.Max(0, milliseconds));
+        return time.TotalHours >= 1
+            ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}"
+            : $"{(int)time.TotalMinutes}:{time.Seconds:00}";
+    }
+
+    private void NowPlayingStripPlayPause_Click(object sender, RoutedEventArgs e)
+        => _homePage?.TogglePlaybackFromStrip();
+
+    private void NowPlayingStripCompact_Click(object sender, RoutedEventArgs e)
+        => _homePage?.OpenCompactFromStrip();
+
+    private void NowPlayingStripReturn_Click(object sender, RoutedEventArgs e)
+        => _homePage?.ReturnToPlayerFromStrip();
 
     /// <summary>Clears the title-bar search without forwarding (used when a
     /// page resets its own search, e.g. picking a settings category).</summary>
@@ -888,6 +944,7 @@ public sealed partial class MainWindow : Window
         _statusTimer.Tick += (_, _) =>
         {
             UpdateTitleBarClock();
+            _homePage?.SyncNowPlayingStrip();
             // Connectivity and battery change slowly, so poll them less often.
             if (++_statusTick % 15 == 0)
             {
@@ -1240,6 +1297,7 @@ public sealed partial class MainWindow : Window
         }
 
         UpdateTitleBarSearchVisibility();
+        UpdateNowPlayingStripVisibility();
 
         // Each searchable page keeps its own query; reflect it in the
         // title bar when arriving (without re-forwarding it as a change).
@@ -1569,7 +1627,7 @@ public sealed partial class MainWindow : Window
         var hideChrome = _isPlaybackFullScreen || _isImmersivePlayback;
         AppTitleBar.Visibility = hideChrome ? Visibility.Collapsed : Visibility.Visible;
         WindowRoot.RowDefinitions[0].Height = hideChrome ? new GridLength(0) : new GridLength(40);
-        NavFrame.Margin = hideChrome ? new Thickness(0) : new Thickness(0, 40, 0, 0);
+        UpdateNowPlayingStripVisibility();
         NavView.IsPaneVisible = !hideChrome && IsOnboardingComplete();
 
         if (hideChrome)
