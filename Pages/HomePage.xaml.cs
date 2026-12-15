@@ -6989,16 +6989,19 @@ public sealed partial class HomePage : Page
                 .OrderByDescending(item => item.LastPlayed)
                 .ToList()
             : new List<MediaItem>();
-        // Recents are categorized like the Library (Movies/Shows/Anime/
-        // Music/Other), one subsection per category with content.
-        var recentsVisible = BuildRecentsCategorySections(allRecents);
-
-        RecentsSection.Visibility = recentsVisible
+        // Recents live on Home only (categorized like the Library:
+        // Movies/Shows/Anime/Music/Other). The Videos/Music roots and
+        // every drilled-in view show their own content without it.
+        var showRecents = _activeSection == "Home"
+            && _activeCategory == "Folders"
             && _selectedFolderPath is null
             && _selectedMetadataGroupType is null
-            && _selectedVideoShow is null
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            && _selectedVideoShow is null;
+        var recentsVisible = showRecents && BuildRecentsCategorySections(allRecents);
+
+        RecentsSection.Visibility = recentsVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         RecentsShowMoreButton.Content = _recentsExpanded ? "Show less" : "Show more";
         RecentsShowMoreButton.Visibility = allRecents.Count > _recentsVisibleCount
             ? Visibility.Visible
