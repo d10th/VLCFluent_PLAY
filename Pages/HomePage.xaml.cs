@@ -4695,24 +4695,27 @@ public sealed partial class HomePage : Page
         try
         {
             var music = await file.Properties.GetMusicPropertiesAsync();
-            if (string.IsNullOrWhiteSpace(item.TagTitle) && !string.IsNullOrWhiteSpace(music.Title))
+            var tagTitle = OnlineMetadataService.CleanTagText(music.Title);
+            if (string.IsNullOrWhiteSpace(item.TagTitle) && tagTitle.Length > 0)
             {
-                item.TagTitle = music.Title;
-                record.TagTitle = music.Title;
+                item.TagTitle = tagTitle;
+                record.TagTitle = tagTitle;
                 changed = true;
             }
 
-            if (string.IsNullOrWhiteSpace(item.Artist) && !string.IsNullOrWhiteSpace(music.Artist))
+            var artist = OnlineMetadataService.CleanTagText(music.Artist);
+            if (string.IsNullOrWhiteSpace(item.Artist) && artist.Length > 0)
             {
-                item.Artist = music.Artist;
-                record.Artist = music.Artist;
+                item.Artist = artist;
+                record.Artist = artist;
                 changed = true;
             }
 
-            if (string.IsNullOrWhiteSpace(item.Album) && !string.IsNullOrWhiteSpace(music.Album))
+            var album = OnlineMetadataService.CleanTagText(music.Album);
+            if (string.IsNullOrWhiteSpace(item.Album) && album.Length > 0)
             {
-                item.Album = music.Album;
-                record.Album = music.Album;
+                item.Album = album;
+                record.Album = album;
                 changed = true;
             }
 
@@ -4804,7 +4807,28 @@ public sealed partial class HomePage : Page
                         changed = true;
                     }
 
-                    if (!string.IsNullOrWhiteSpace(result.Album) && string.IsNullOrWhiteSpace(record.Album))
+                    if (!string.IsNullOrWhiteSpace(result.Artist)
+                        && (string.IsNullOrWhiteSpace(record.Artist)
+                            || OnlineMetadataService.IsJunkTagText(record.Artist)))
+                    {
+                        record.Artist = result.Artist;
+                        item.Artist = result.Artist;
+                        changed = true;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(result.TrackTitle)
+                        && (string.IsNullOrWhiteSpace(record.TagTitle)
+                            || OnlineMetadataService.IsJunkTagText(record.TagTitle)
+                            || record.TagTitle.Contains(" | ", StringComparison.Ordinal)))
+                    {
+                        record.TagTitle = result.TrackTitle;
+                        item.TagTitle = result.TrackTitle;
+                        changed = true;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(result.Album)
+                        && (string.IsNullOrWhiteSpace(record.Album)
+                            || OnlineMetadataService.IsJunkTagText(record.Album)))
                     {
                         record.Album = result.Album;
                         item.Album = result.Album;

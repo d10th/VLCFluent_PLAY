@@ -7,7 +7,12 @@ using Windows.Storage;
 
 namespace VLCFluent;
 
-public sealed record OnlineMetadataResult(string? Title, string? CoverPath, string? Album);
+public sealed record OnlineMetadataResult(
+    string? Title,
+    string? CoverPath,
+    string? Album,
+    string? Artist = null,
+    string? TrackTitle = null);
 
 /// <summary>
 /// Looks up titles and cover art on the internet for library items:
@@ -56,6 +61,30 @@ public static class OnlineMetadataService
     private static bool IsAudioFile(StorageFile file) =>
         file.FileType.ToLowerInvariant() is ".mp3" or ".flac" or ".wav" or ".aac" or ".m4a" or ".ogg";
 
+    /// <summary>Promo-site junk is endemic in downloaded music tags
+    /// (artist/album set to a domain, titles suffixed with "| site.com").
+    /// Returns the cleaned text, or empty when the value is junk.</summary>
+    public static string CleanTagText(string value)
+    {
+        var cleaned = value.Trim();
+        var pipeIndex = cleaned.IndexOf(" | ", StringComparison.Ordinal);
+        if (pipeIndex > 0)
+        {
+            cleaned = cleaned[..pipeIndex].Trim();
+        }
+
+        return IsJunkTagText(cleaned) ? string.Empty : cleaned;
+    }
+
+    public static bool IsJunkTagText(string value)
+    {
+        var trimmed = value.Trim();
+        return trimmed.Length > 0
+            && !trimmed.Contains(' ')
+            && Regex.IsMatch(trimmed, @"^[\w-]+(\.[\w-]+)+$", RegexOptions.IgnoreCase)
+            && Regex.IsMatch(trimmed, @"\.(com|net|org|info|io|co|me|tv|biz)$", RegexOptions.IgnoreCase);
+    }
+
     /// <summary>Parses "Artist - Title" audio file names (hyphen, en dash or
     /// em dash) for untagged files.</summary>
     private static bool TryParseArtistTitleFileName(string path, out string artist, out string title)
@@ -77,27 +106,50 @@ public static class OnlineMetadataService
 
     private static async Task<OnlineMetadataResult?> FetchAudioArtAsync(LibraryMediaRecord record)
     {
-        var artist = record.Artist.Trim();
-        var title = record.TagTitle.Trim();
-        if ((string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title))
-            && TryParseArtistTitleFileName(record.Path, out var fileArtist, out var fileTitle))
+        var candidates = new List<(string Artist, string Title)>();
+        void AddCandidate(string artist, string title)
         {
-            if (string.IsNullOrWhiteSpace(artist))
+            if (artist.Length > 0 && title.Length > 0
+                && !candidates.Any(candidate =>
+                    string.Equals(candidate.Artist, artist, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(candidate.Title, title, StringComparison.OrdinalIgnoreCase)))
             {
-                artist = fileArtist;
-            }
-
-            if (string.IsNullOrWhiteSpace(title))
-            {
-                title = fileTitle;
+                candidates.Add((artist, title));
             }
         }
 
-        if (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title))
+        var tagArtist = CleanTagText(record.Artist.Trim());
+        var tagTitle = CleanTagText(record.TagTitle.Trim());
+        AddCandidate(tagArtist, tagTitle);
+        if (TryParseArtistTitleFileName(record.Path, out var fileArtist, out var fileTitle))
         {
-            return null;
+            // Embedded tags can be wrong (promo-site junk is common in
+            // downloaded files); the file name is the second identity to
+            // try when tag lookups find no cover.
+            AddCandidate(
+                tagArtist.Length > 0 ? tagArtist : fileArtist,
+                tagTitle.Length > 0 ? tagTitle : fileTitle);
+            AddCandidate(fileArtist, fileTitle);
         }
 
+        OnlineMetadataResult? best = null;
+        foreach (var (artist, title) in candidates)
+        {
+            var result = await FetchAudioForArtistTitleAsync(artist, title, record);
+            if (result?.CoverPath is not null)
+            {
+                return result;
+            }
+
+            best ??= result;
+        }
+
+        return best;
+    }
+
+    private static async Task<OnlineMetadataResult?> FetchAudioForArtistTitleAsync(
+        string artist, string title, LibraryMediaRecord record)
+    {
         string? album = null;
         string? coverPath = null;
 
@@ -160,7 +212,11 @@ public static class OnlineMetadataService
             }
         }
 
-        return coverPath is null && album is null ? null : new OnlineMetadataResult(null, coverPath, album);
+        // Report the identity that produced a cover so callers can adopt it
+        // when the embedded tags were missing or junk.
+        return coverPath is null && album is null
+            ? null
+            : new OnlineMetadataResult(null, coverPath, album, coverPath is null ? null : artist, coverPath is null ? null : title);
     }
 
     private static async Task<OnlineMetadataResult?> FetchItunesAudioArtAsync(string artist, string title, string recordPath)
