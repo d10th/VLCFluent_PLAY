@@ -4365,7 +4365,6 @@ public sealed partial class HomePage : Page
         try
         {
             var presenter = OverlappedPresenter.Create();
-            presenter.SetBorderAndTitleBar(false, false);
             presenter.IsResizable = true;
             presenter.IsAlwaysOnTop = true;
             presenter.IsMaximizable = false;
@@ -4382,10 +4381,17 @@ public sealed partial class HomePage : Page
         try
         {
             window.AppWindow.TitleBar.ExtendsContentIntoTitleBar = true;
+            window.AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Collapsed;
+            window.AppWindow.TitleBar.BackgroundColor = Microsoft.UI.Colors.Black;
+            window.AppWindow.TitleBar.InactiveBackgroundColor = Microsoft.UI.Colors.Black;
+            window.AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
+            window.AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
+            window.AppWindow.TitleBar.ButtonForegroundColor = Microsoft.UI.Colors.Transparent;
+            window.AppWindow.TitleBar.ButtonInactiveForegroundColor = Microsoft.UI.Colors.Transparent;
         }
         catch (Exception)
         {
-            // Optional full-bleed content; borderless presentation still applies.
+            // Optional full-bleed content; presentation above still applies.
         }
 
         window.AppWindow.Resize(new Windows.Graphics.SizeInt32(760, 480));
