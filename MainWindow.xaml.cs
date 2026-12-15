@@ -52,7 +52,15 @@ public sealed partial class MainWindow : Window
     private int _statusTick;
     private int _lastBatteryPercent = -1;
     private bool _lastBatteryCharging;
+    private bool _lastBatteryPlugged;
+    private bool _lastBatterySaver;
+    private Windows.UI.Color _lastBatteryFillColor;
+    private string _lastBatteryToolTip = string.Empty;
     private string _lastNetworkGlyph = string.Empty;
+    private string _lastNetworkStateKey = string.Empty;
+    private Windows.UI.Color _lastNetworkColor;
+    private string _lastNetworkName = "Wi-Fi";
+    private string _lastNetworkStateText = "Online";
 
     public MainWindow()
     {
@@ -234,7 +242,10 @@ public sealed partial class MainWindow : Window
         var displayTitle = !showFileName || string.IsNullOrWhiteSpace(title) ? "PLAY" : title;
         Title = displayTitle;
         AppTitleBar.Title = displayTitle;
-        DispatcherQueue.TryEnqueue(UpdateNetworkIconPosition);
+        // The custom TitleBar can measure its icon/title segment stale
+        // after a title change (visible kink/overlap until a resize);
+        // force a fresh measure instead of waiting for one.
+        AppTitleBar.InvalidateMeasure();
         UpdateTitleBarSearchVisibility();
     }
 
@@ -391,35 +402,19 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        UpdateNetworkIconPosition();
-        // between the left PLAY/wifi group and the right clock/battery
-        // cluster (both measured at their rendered positions), so it shrinks
-        // on narrow windows instead of disappearing or overlapping. At very
-        // narrow widths the glanceable icons give way first: clock/battery
-        // below 640px, then wifi below 480px.
+        // The search box centers in the free space between the title text
+        // and the caption buttons (status icons live beside the Open
+        // button in the page now), so it shrinks on narrow windows
+        // instead of disappearing or overlapping.
         var total = WindowRoot.ActualWidth;
-        RightHeaderPanel.Visibility = total >= 640 ? Visibility.Visible : Visibility.Collapsed;
-        NetworkStatusIcon.Visibility = total >= 480 ? Visibility.Visible : Visibility.Collapsed;
-        if (total >= 640 && _lastBatteryPercent >= 0)
-        {
-            BatteryStatusPanel.Visibility = Visibility.Visible;
-        }
-
         var leftLimit = 208.0;
         var titleText = FindTitleTextBlock(AppTitleBar);
         if (titleText is not null)
         {
-            // Title end + (wifi icon + gaps) or just a gap when wifi is hidden.
-            leftLimit = GetVisualLeft(titleText) + titleText.ActualWidth
-                + (NetworkStatusIcon.Visibility == Visibility.Visible ? 34 : 12);
+            leftLimit = GetVisualLeft(titleText) + titleText.ActualWidth + 12;
         }
 
         var rightLimit = total - 188;
-        if (RightHeaderPanel.Visibility == Visibility.Visible && RightHeaderPanel.ActualWidth > 0)
-        {
-            rightLimit = GetVisualLeft(RightHeaderPanel) - 12;
-        }
-
         var free = rightLimit - leftLimit;
         _searchNarrow = free < 460;
         if (!_searchNarrow)
@@ -429,10 +424,11 @@ public sealed partial class MainWindow : Window
 
         var available = Math.Max(96, free);
         var width = Math.Clamp(available, 96, 480);
+        // Top margin 8 nudges the box (and its button) a few px below the
+        // row center; the template's internal padding otherwise reads high.
         TitleBarSearchBox.Width = width;
-        TitleBarSearchBox.Margin = new Thickness(leftLimit + (available - width) / 2, 0, 0, 0);
-        TitleBarSearchButton.Margin = new Thickness(leftLimit + Math.Max(0, (free - 32) / 2), 0, 0, 0);
-        UpdateNetworkIconPosition();
+        TitleBarSearchBox.Margin = new Thickness(leftLimit + (available - width) / 2, 8, 0, 0);
+        TitleBarSearchButton.Margin = new Thickness(leftLimit + Math.Max(0, (free - 32) / 2), 8, 0, 0);
         UpdateTitleBarSearchVisibility();
     }
 
@@ -446,29 +442,6 @@ public sealed partial class MainWindow : Window
         catch (Exception)
         {
             return 0;
-        }
-    }
-
-    /// <summary>Places the network icon immediately after the rendered
-    /// PLAY/title text in the title bar, whatever buttons (pane toggle,
-    /// back) are currently visible and however long the title is.</summary>
-    private void UpdateNetworkIconPosition()
-    {
-        try
-        {
-            var titleText = FindTitleTextBlock(AppTitleBar);
-            if (titleText is null)
-            {
-                return;
-            }
-
-            var origin = titleText.TransformToVisual(WindowRoot)
-                .TransformPoint(new Windows.Foundation.Point(0, 0));
-            NetworkStatusIcon.Margin = new Thickness(origin.X + titleText.ActualWidth + 12, 0, 0, 0);
-        }
-        catch (Exception)
-        {
-            // Template layout not ready yet; the next resize/title change retries.
         }
     }
 
@@ -939,6 +912,16 @@ public sealed partial class MainWindow : Window
         UpdateTitleBarClock();
         UpdateNetworkStatus();
         UpdateBatteryStatus();
+        try
+        {
+            Windows.System.Power.PowerManager.EnergySaverStatusChanged +=
+                (_, _) => DispatcherQueue.TryEnqueue(UpdateBatteryStatus);
+        }
+        catch (Exception)
+        {
+            // Battery saver state then only refreshes on the 15s poll.
+        }
+
         _statusTimer = DispatcherQueue.CreateTimer();
         _statusTimer.Interval = TimeSpan.FromSeconds(1);
         _statusTimer.Tick += (_, _) =>
@@ -957,38 +940,57 @@ public sealed partial class MainWindow : Window
 
     private void UpdateTitleBarClock()
     {
-        if (TitleBarClock is not null)
-        {
-            TitleBarClock.Text = DateTime.Now.ToString("HH:mm", CultureInfo.CurrentCulture);
-            _homePage?.SetImmersiveClock(TitleBarClock.Text);
-        }
+        var text = DateTime.Now.ToString("HH:mm", CultureInfo.CurrentCulture);
+        _homePage?.SetStatusClock(text);
+        _homePage?.SetImmersiveClock(text);
     }
 
     private void UpdateNetworkStatus()
     {
-        if (NetworkStatusIcon is null)
-        {
-            return;
-        }
-
         try
         {
             var profile = NetworkInformation.GetInternetConnectionProfile();
             var level = profile?.GetNetworkConnectivityLevel() ?? NetworkConnectivityLevel.None;
-            var glyph = level == NetworkConnectivityLevel.None
-                ? "\uE4F2"
-                : profile!.IsWlanConnectionProfile ? "\uE4EA" : "\uEB5A";
-            if (glyph == _lastNetworkGlyph)
+            var isWlan = profile?.IsWlanConnectionProfile == true;
+            var secondary = PlayGlass.CurrentTheme == ElementTheme.Light
+                ? Windows.UI.Color.FromArgb(255, 92, 92, 92)
+                : Windows.UI.Color.FromArgb(255, 158, 158, 158);
+            string glyph;
+            Windows.UI.Color color;
+            string stateText;
+            switch (level)
+            {
+                case NetworkConnectivityLevel.InternetAccess:
+                    glyph = isWlan ? "\uE4EA" : "\uEB5A";
+                    color = secondary;
+                    stateText = "Online";
+                    break;
+                case NetworkConnectivityLevel.LocalAccess:
+                    glyph = isWlan ? "\uE4EE" : "\uEB5A";
+                    color = Windows.UI.Color.FromArgb(255, 232, 163, 61);
+                    stateText = "Connecting";
+                    break;
+                default:
+                    glyph = "\uE4F2";
+                    color = Windows.UI.Color.FromArgb(255, 229, 83, 75);
+                    stateText = "Offline";
+                    break;
+            }
+
+            var networkName = !string.IsNullOrWhiteSpace(profile?.ProfileName)
+                ? profile.ProfileName
+                : isWlan ? "Wi-Fi" : "Ethernet";
+            var stateKey = $"{glyph}|{stateText}|{networkName}";
+            if (stateKey == _lastNetworkStateKey)
             {
                 return;
             }
 
+            _lastNetworkStateKey = stateKey;
             _lastNetworkGlyph = glyph;
-            NetworkStatusIcon.Glyph = glyph;
-            NetworkStatusIcon.Opacity = level == NetworkConnectivityLevel.None ? 0.45 : 1;
-            ToolTipService.SetToolTip(NetworkStatusIcon, level == NetworkConnectivityLevel.None
-                ? "No internet connection"
-                : profile!.ProfileName);
+            _lastNetworkColor = color;
+            _lastNetworkName = networkName;
+            _lastNetworkStateText = stateText;
         }
         catch
         {
@@ -996,74 +998,116 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            _homePage?.SetImmersiveNetwork(NetworkStatusIcon.Glyph,
-                NetworkStatusIcon.Opacity,
-                ToolTipService.GetToolTip(NetworkStatusIcon) as string);
+            _homePage?.SetStatusNetwork(_lastNetworkGlyph, _lastNetworkColor, _lastNetworkName, _lastNetworkStateText);
+            _homePage?.SetImmersiveNetwork(
+                _lastNetworkGlyph,
+                _lastNetworkColor,
+                $"{_lastNetworkName}: {_lastNetworkStateText}");
         }
     }
 
-    /// <summary>Pushes the current main-window battery values into the
+    /// <summary>Pushes the current battery values into the
     /// immersive/fullscreen player's larger status cluster.</summary>
     private void SyncImmersiveBattery()
     {
-        if (_homePage is null || BatteryStatusPanel is null)
+        if (_homePage is null)
         {
             return;
         }
 
         _homePage.SetImmersiveBattery(
-            BatteryStatusPanel.Visibility == Visibility.Visible,
-            BatteryStatusText.Text ?? string.Empty,
-            _lastBatteryPercent,
-            _lastBatteryCharging,
-            ToolTipService.GetToolTip(BatteryStatusPanel) as string);
+            WindowRoot.ActualWidth >= 640 && _lastBatteryPercent >= 0,
+            _lastBatteryPercent >= 0 ? $"{_lastBatteryPercent}%" : string.Empty,
+            Math.Max(0, _lastBatteryPercent),
+            _lastBatteryFillColor,
+            string.IsNullOrEmpty(_lastBatteryToolTip) ? null : _lastBatteryToolTip);
+    }
+
+    /// <summary>Battery fill color by state: green charging/full, amber in
+    /// battery saver, red when low and discharging, theme-neutral otherwise.</summary>
+    private Windows.UI.Color GetBatteryFillColor(int percent, bool charging, bool plugged, bool full, bool saver)
+    {
+        if (saver)
+        {
+            return Windows.UI.Color.FromArgb(255, 232, 163, 61);
+        }
+
+        if (charging || full)
+        {
+            return Windows.UI.Color.FromArgb(255, 46, 160, 67);
+        }
+
+        if (!plugged && percent <= 20)
+        {
+            return Windows.UI.Color.FromArgb(255, 229, 83, 75);
+        }
+
+        return PlayGlass.CurrentTheme == ElementTheme.Light
+            ? Windows.UI.Color.FromArgb(255, 92, 92, 92)
+            : Windows.UI.Color.FromArgb(255, 158, 158, 158);
     }
 
     private void UpdateBatteryStatus()
     {
-        if (BatteryStatusPanel is null)
-        {
-            return;
-        }
-
         try
         {
             var report = Battery.AggregateBattery.GetReport();
-            var full = report.FullChargeCapacityInMilliwattHours ?? 0;
+            var fullCapacity = report.FullChargeCapacityInMilliwattHours ?? 0;
             var remaining = report.RemainingCapacityInMilliwattHours ?? 0;
-            if (full <= 0)
+            if (fullCapacity <= 0)
             {
                 // Desktops and virtual machines report no battery.
-                BatteryStatusPanel.Visibility = Visibility.Collapsed;
+                _lastBatteryPercent = -1;
+                _homePage?.SetStatusBattery(-1, _lastBatteryFillColor, null);
                 return;
             }
 
-            var percent = Math.Clamp((int)Math.Round(remaining * 100.0 / full), 0, 100);
+            var percent = Math.Clamp((int)Math.Round(remaining * 100.0 / fullCapacity), 0, 100);
             var charging = report.Status == Windows.System.Power.BatteryStatus.Charging;
-            if (percent == _lastBatteryPercent && charging == _lastBatteryCharging)
+            var plugged = charging || report.Status == Windows.System.Power.BatteryStatus.Idle;
+            var full = percent >= 100;
+            bool saver;
+            try
             {
-                // Values unchanged, but visibility may differ after a resize
-                // (the panel is hidden on narrow windows).
-                BatteryStatusPanel.Visibility = WindowRoot.ActualWidth >= 640 ? Visibility.Visible : Visibility.Collapsed;
+                saver = Windows.System.Power.PowerManager.EnergySaverStatus
+                    == Windows.System.Power.EnergySaverStatus.On;
+            }
+            catch (Exception)
+            {
+                // Energy Saver state unavailable here; keep last known.
+                saver = _lastBatterySaver;
+            }
+            if (percent == _lastBatteryPercent
+                && charging == _lastBatteryCharging
+                && plugged == _lastBatteryPlugged
+                && saver == _lastBatterySaver)
+            {
                 return;
             }
 
             _lastBatteryPercent = percent;
             _lastBatteryCharging = charging;
-            BatteryStatusPanel.Visibility = WindowRoot.ActualWidth >= 640 ? Visibility.Visible : Visibility.Collapsed;
-            BatteryStatusText.Text = $"{percent}%";
-            // The outline is 24 wide with 1px walls and a 2px inset.
-            BatteryStatusFill.Width = Math.Max(2, 18.0 * percent / 100.0);
-            BatteryStatusFill.Opacity = charging ? 1 : 0.85;
-            ToolTipService.SetToolTip(BatteryStatusPanel,
-                charging ? $"Battery {percent}% (charging)" : $"Battery {percent}%");
+            _lastBatteryPlugged = plugged;
+            _lastBatterySaver = saver;
+            _lastBatteryFillColor = GetBatteryFillColor(percent, charging, plugged, full, saver);
+            _lastBatteryToolTip = saver
+                ? $"Battery {percent}% (battery saver on)"
+                : full
+                    ? $"Battery {percent}% (full)"
+                    : charging
+                        ? $"Battery {percent}% (charging)"
+                        : $"Battery {percent}%";
         }
         catch
         {
-            BatteryStatusPanel.Visibility = Visibility.Collapsed;
+            _lastBatteryPercent = -1;
         }
         finally
         {
+            _homePage?.SetStatusBattery(
+                _lastBatteryPercent,
+                _lastBatteryFillColor,
+                string.IsNullOrEmpty(_lastBatteryToolTip) ? null : _lastBatteryToolTip);
             SyncImmersiveBattery();
         }
     }
@@ -1317,8 +1361,8 @@ public sealed partial class MainWindow : Window
         }
 
         // Back-button/title layout shifts on navigation; re-measure the
-        // wifi icon position once the new page has been arranged.
-        DispatcherQueue.TryEnqueue(UpdateNetworkIconPosition);
+        // title bar once the new page has been arranged.
+        DispatcherQueue.TryEnqueue(() => AppTitleBar.InvalidateMeasure());
     }
 
     /// <summary>

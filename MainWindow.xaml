@@ -23,6 +23,7 @@
         <TitleBar
             x:Name="AppTitleBar"
             Canvas.ZIndex="10"
+            Height="40"
             Title="PLAY"
             Background="Transparent"
             BackRequested="TitleBar_BackRequested"
@@ -71,53 +72,6 @@
             AutomationProperties.Name="Search media">
             <FontIcon Glyph="&#xE30C;" FontSize="16" />
         </Button>
-
-        <!-- Network icon sits right after the PLAY title; its left margin is
-             measured from the rendered title text (see MainWindow code). -->
-        <FontIcon
-            x:Name="NetworkStatusIcon"
-            Grid.Row="0"
-            Canvas.ZIndex="20"
-            Glyph="&#xE4EA;"
-            FontSize="14"
-            Width="14"
-            HorizontalAlignment="Left"
-            VerticalAlignment="Center"
-            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-            AutomationProperties.Name="Network status" />
-
-        <!-- Clock + battery pinned beside the caption buttons (the title
-             bar's RightHeader column centres its content with a gap). -->
-        <StackPanel
-            x:Name="RightHeaderPanel"
-            Grid.Row="0"
-            Canvas.ZIndex="20"
-            Orientation="Horizontal"
-            Spacing="10"
-            VerticalAlignment="Center"
-            HorizontalAlignment="Right"
-            Margin="0,0,154,0">
-            <TextBlock x:Name="TitleBarClock" FontSize="13" VerticalAlignment="Center"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                       AutomationProperties.Name="Current time" />
-            <StackPanel x:Name="BatteryStatusPanel" Orientation="Horizontal" Spacing="6"
-                        VerticalAlignment="Center" Visibility="Collapsed">
-                <Grid Width="24" Height="12">
-                    <Border CornerRadius="3" BorderThickness="1.5"
-                            BorderBrush="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Border x:Name="BatteryStatusFill" Width="16" Height="7" Margin="2.5,0,0,0"
-                            HorizontalAlignment="Left" VerticalAlignment="Center"
-                            CornerRadius="1.5"
-                            Background="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Rectangle Width="2" Height="5" HorizontalAlignment="Right"
-                               Margin="0,0,-3,0" RadiusX="1" RadiusY="1"
-                               Fill="{ThemeResource TextFillColorSecondaryBrush}" />
-                </Grid>
-                <TextBlock x:Name="BatteryStatusText" FontSize="13"
-                           VerticalAlignment="Center"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-        </StackPanel>
 
         <NavigationView
             x:Name="NavView"

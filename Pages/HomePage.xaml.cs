@@ -3473,6 +3473,7 @@ public sealed partial class HomePage : Page
 
     private void PlaybackView_Tapped(object sender, TappedRoutedEventArgs e)
     {
+        ShowCompactChrome();
         if (!HasPlaybackSource || IsControlSource(e.OriginalSource))
         {
             return;
@@ -3780,6 +3781,55 @@ public sealed partial class HomePage : Page
     {
         _isPlaybackChromeVisible = visible;
         UpdatePlaybackHeaderVisibility();
+        UpdateCompactChromeVisibility();
+    }
+
+    /// <summary>Compact (PiP) chrome follows the same auto-hide rule as the
+    /// immersive/fullscreen chrome: visible on hover/touch/interaction and
+    /// whenever paused or seeking, hidden after the overlay timeout while
+    /// playing.</summary>
+    private void UpdateCompactChromeVisibility()
+    {
+        if (!_isPictureInPicture)
+        {
+            return;
+        }
+
+        var show = _isPlaybackChromeVisible || !IsPlaybackPlaying || _isSeeking;
+        CompactChrome.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowCompactChrome()
+    {
+        if (!_isPictureInPicture)
+        {
+            return;
+        }
+
+        SetPlaybackChromeVisible(true);
+        EnsureOverlayTimer();
+        _overlayTimer?.Stop();
+        if (_autoHideEnabled && IsPlaybackPlaying && !_isSeeking && !_isPointerOverTransport)
+        {
+            _overlayTimer?.Start();
+        }
+    }
+
+    private void CompactChrome_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        _isPointerOverTransport = true;
+        _overlayTimer?.Stop();
+        SetPlaybackChromeVisible(true);
+    }
+
+    private void CompactChrome_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        _isPointerOverTransport = false;
+        if (IsPlaybackPlaying && !_isSeeking)
+        {
+            _overlayTimer?.Stop();
+            _overlayTimer?.Start();
+        }
     }
 
     private void ShowActiveVideoSurface()
@@ -3915,18 +3965,16 @@ public sealed partial class HomePage : Page
         _overlayTimer.IsRepeating = false;
         _overlayTimer.Tick += (_, _) =>
         {
-            if (_isPictureInPicture)
-            {
-                return;
-            }
-
             if (!_autoHideEnabled || !IsPlaybackPlaying || _isSeeking || _isPointerOverTransport)
             {
                 return;
             }
 
-            TransportBar.Visibility = Visibility.Collapsed;
             SetPlaybackChromeVisible(false);
+            if (!_isPictureInPicture)
+            {
+                TransportBar.Visibility = Visibility.Collapsed;
+            }
         };
     }
 
@@ -4075,8 +4123,13 @@ public sealed partial class HomePage : Page
 
     private void ShowPlaybackControls()
     {
-        if (_isPictureInPicture
-            || LibraryView.Visibility == Visibility.Visible
+        if (_isPictureInPicture)
+        {
+            ShowCompactChrome();
+            return;
+        }
+
+        if (LibraryView.Visibility == Visibility.Visible
             || PlaybackView.Visibility != Visibility.Visible)
         {
             return;
@@ -4100,6 +4153,12 @@ public sealed partial class HomePage : Page
 
     private void ContentGrid_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
+        if (_isPictureInPicture)
+        {
+            ShowCompactChrome();
+            return;
+        }
+
         if (LibraryView.Visibility == Visibility.Visible || PlaybackView.Visibility != Visibility.Visible)
         {
             return;
@@ -4308,7 +4367,14 @@ public sealed partial class HomePage : Page
         PlaybackHeaderBar.Visibility = Visibility.Collapsed;
         RestorePlayerButton.Visibility = Visibility.Collapsed;
         MiniControls.Visibility = Visibility.Collapsed;
-        CompactChrome.Visibility = Visibility.Visible;
+        // Chrome starts visible, then auto-hides while playing (immersive rule).
+        UpdateCompactChromeVisibility();
+        EnsureOverlayTimer();
+        _overlayTimer?.Stop();
+        if (_autoHideEnabled && IsPlaybackPlaying && !_isSeeking)
+        {
+            _overlayTimer?.Start();
+        }
         ClosePictureInPictureButton.Visibility = Visibility.Collapsed;
         UpdatePlayButton();
         UpdateMuteButtons();
@@ -5904,6 +5970,7 @@ public sealed partial class HomePage : Page
 
     private void ContentGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
+        UpdateStatusClusterResponsive();
         PositionPlaybackViewInLibraryPreview();
     }
 
@@ -6168,6 +6235,7 @@ public sealed partial class HomePage : Page
         AutomationProperties.SetName(CompactPlayButton, name);
         AutomationProperties.SetName(LibraryPlayPauseButton, name);
         _mediaSession?.SetPlaybackStatus(HasPlaybackSource, isPlaying);
+        UpdateCompactChromeVisibility();
     }
 
     public string SearchQueryText => _searchQuery;
@@ -6463,39 +6531,110 @@ public sealed partial class HomePage : Page
     /// </summary>
     private void PlaceTopOpenButton()
     {
-        Border host;
-        if (_selectedFolderPath is not null || _selectedMetadataGroupType is not null)
+        try
         {
-            host = HeaderOpenHost;
+            Border statusSlot;
+            Border buttonSlot;
+            if (_selectedFolderPath is not null || _selectedMetadataGroupType is not null)
+            {
+                statusSlot = HeaderStatusSlot;
+                buttonSlot = HeaderButtonSlot;
+            }
+            else if (LibraryNowPlayingBar.Visibility == Visibility.Visible)
+            {
+                statusSlot = NowPlayingStatusSlot;
+                buttonSlot = NowPlayingButtonSlot;
+            }
+            else if (RecentsSection.Visibility == Visibility.Visible)
+            {
+                statusSlot = RecentsStatusSlot;
+                buttonSlot = RecentsButtonSlot;
+            }
+            else
+            {
+                statusSlot = LibraryStatusSlot;
+                buttonSlot = LibraryButtonSlot;
+            }
+
+            if (ReferenceEquals(TopOpenButton.Parent, buttonSlot)
+                && ReferenceEquals(StatusClusterPanel.Parent, statusSlot))
+            {
+                return;
+            }
+
+            DetachElement(TopOpenButton);
+            DetachElement(StatusClusterPanel);
+            buttonSlot.Child = TopOpenButton;
+            statusSlot.Child = StatusClusterPanel;
+            UpdateStatusClusterResponsive();
         }
-        else if (LibraryNowPlayingBar.Visibility == Visibility.Visible)
+        catch (Exception exception)
         {
-            host = NowPlayingOpenHost;
+            AppLogger.Log("Error", $"PlaceTopOpenButton failed: {exception}");
         }
-        else if (RecentsSection.Visibility == Visibility.Visible)
+    }
+
+    private static void DetachElement(FrameworkElement element)
+    {
+        if (element.Parent is Panel panel)
         {
-            host = RecentsOpenHost;
+            panel.Children.Remove(element);
         }
-        else
+        else if (element.Parent is ContentPresenter presenter
+            && ReferenceEquals(presenter.Content, element))
         {
-            host = LibraryOpenHost;
+            presenter.Content = null;
+        }
+        else if (element.Parent is Border border)
+        {
+            border.Child = null;
+        }
+    }
+
+    // Status cluster beside the Open button, fed by MainWindow's status
+    // timer (clock/network/battery). Hides its parts on narrow windows:
+    // clock+battery below 640px, wifi below 480px.
+    private bool _statusBatteryAvailable;
+
+    public void SetStatusClock(string text) => StatusClockText.Text = text;
+
+    public void SetStatusNetwork(string glyph, Windows.UI.Color color, string networkName, string stateText)
+    {
+        StatusNetworkIcon.Glyph = glyph;
+        StatusNetworkIcon.Foreground = new SolidColorBrush(color);
+        StatusNetworkName.Text = networkName;
+        StatusNetworkState.Text = stateText;
+        ToolTipService.SetToolTip(StatusNetworkBlock, $"{networkName}: {stateText}");
+    }
+
+    public void SetStatusBattery(int percent, Windows.UI.Color fillColor, string? toolTip)
+    {
+        _statusBatteryAvailable = percent >= 0;
+        if (percent >= 0)
+        {
+            StatusBatteryText.Text = $"{percent}%";
+            StatusBatteryFill.Width = Math.Max(2, 18.0 * percent / 100.0);
+            StatusBatteryFill.Background = new SolidColorBrush(fillColor);
+            ToolTipService.SetToolTip(StatusBatteryPanel, toolTip);
         }
 
-        if (TopOpenButton.Parent == host)
+        UpdateStatusClusterResponsive();
+    }
+
+    private void UpdateStatusClusterResponsive()
+    {
+        var width = ContentGrid.ActualWidth;
+        if (width <= 0)
         {
             return;
         }
 
-        if (TopOpenButton.Parent is Panel panel)
-        {
-            panel.Children.Remove(TopOpenButton);
-        }
-        else if (TopOpenButton.Parent is Border border)
-        {
-            border.Child = null;
-        }
-
-        host.Child = TopOpenButton;
+        StatusNetworkBlock.Visibility = width >= 480 ? Visibility.Visible : Visibility.Collapsed;
+        var clockBatteryVisible = width >= 640;
+        StatusClockText.Visibility = clockBatteryVisible ? Visibility.Visible : Visibility.Collapsed;
+        StatusBatteryPanel.Visibility = clockBatteryVisible && _statusBatteryAvailable
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     /// <summary>Gives the library page a minimum height equal to the
@@ -6548,19 +6687,19 @@ public sealed partial class HomePage : Page
     // shown on hover/pause/touch); MainWindow's status timer feeds both.
     public void SetImmersiveClock(string text) => ImmersiveTitleBarClock.Text = text;
 
-    public void SetImmersiveNetwork(string glyph, double opacity, string? toolTip)
+    public void SetImmersiveNetwork(string glyph, Windows.UI.Color color, string? toolTip)
     {
         ImmersiveNetworkStatusIcon.Glyph = glyph;
-        ImmersiveNetworkStatusIcon.Opacity = opacity;
+        ImmersiveNetworkStatusIcon.Foreground = new SolidColorBrush(color);
         ToolTipService.SetToolTip(ImmersiveNetworkStatusIcon, toolTip);
     }
 
-    public void SetImmersiveBattery(bool show, string text, int percent, bool charging, string? toolTip)
+    public void SetImmersiveBattery(bool show, string text, int percent, Windows.UI.Color fillColor, string? toolTip)
     {
         ImmersiveBatteryPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         ImmersiveBatteryText.Text = text;
         ImmersiveBatteryFill.Width = Math.Max(2, 26.0 * Math.Clamp(percent, 0, 100) / 100.0);
-        ImmersiveBatteryFill.Opacity = charging ? 1 : 0.85;
+        ImmersiveBatteryFill.Background = new SolidColorBrush(fillColor);
         ToolTipService.SetToolTip(ImmersiveBatteryPanel, toolTip);
     }
 
