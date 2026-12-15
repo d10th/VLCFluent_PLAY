@@ -7205,6 +7205,11 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         PlayMediaFile(file);
     }
 
+    /// <summary>Current library section/category, for shell navigation sync.</summary>
+    public string ActiveSection => _activeSection;
+
+    public string ActiveCategory => _activeCategory;
+
     public void SetLibraryCategory(string section, string category)
     {
         _activeSection = section switch

@@ -48,6 +48,7 @@ public sealed partial class MainWindow : Window
     private bool _searchNarrow;
     private bool _searchExpanded;
     private bool _syncingTitleBarSearch;
+    private bool _syncingNavSelection;
     private bool _nowPlayingStripActive;
     private int _statusTick;
     private int _lastBatteryPercent = -1;
@@ -223,7 +224,10 @@ public sealed partial class MainWindow : Window
 
     private void TitleBar_BackRequested(TitleBar sender, object args)
     {
-        NavFrame.GoBack();
+        if (NavFrame.CanGoBack)
+        {
+            NavFrame.GoBack();
+        }
     }
 
     private void ExitPlaybackFullScreen_Invoked(
@@ -506,6 +510,10 @@ public sealed partial class MainWindow : Window
     {
         // The pane is a hamburger drawer; choosing a destination closes it.
         sender.IsPaneOpen = false;
+        if (_syncingNavSelection)
+        {
+            return;
+        }
         // The NavigationView selects its first item while it is being created,
         // which must not navigate away from first-run setup.
         if (NavFrame.Content is OnboardingPage || !IsOnboardingComplete())
@@ -1331,10 +1339,62 @@ public sealed partial class MainWindow : Window
         homePage?.ApplyAudioOutputDevice(deviceId);
     }
 
+    /// <summary>Keeps the drawer selection in step with frame navigation
+    /// (including GoBack and other programmatic navigation), so the
+    /// highlighted item always matches the page on screen — otherwise
+    /// returning from Settings via Back leaves Settings "selected" and
+    /// clicking it again does nothing. Deferred to the dispatcher queue
+    /// so HomePage category changes issued right after navigation (drawer
+    /// category picks) have settled before reading the active section.</summary>
+    private void SyncNavSelection(object? content)
+    {
+        var tag = content switch
+        {
+            SettingsPage => "settings",
+            HomePage home => home.ActiveSection switch
+            {
+                "Videos" => "videos",
+                "Music" => "music",
+                _ => "home"
+            },
+            NetworkPage => "network",
+            PlaylistPage => "playlists",
+            KeyboardShortcutsPage => "shortcuts",
+            _ => null
+        };
+        NavigationViewItem? target = null;
+        if (tag is not null)
+        {
+            target = NavView.MenuItems.OfType<NavigationViewItem>()
+                    .FirstOrDefault(item => string.Equals(item.Tag as string, tag, StringComparison.Ordinal))
+                ?? NavView.FooterMenuItems.OfType<NavigationViewItem>()
+                    .FirstOrDefault(item => string.Equals(item.Tag as string, tag, StringComparison.Ordinal));
+        }
+
+        if (ReferenceEquals(NavView.SelectedItem, target))
+        {
+            return;
+        }
+
+        _syncingNavSelection = true;
+        try
+        {
+            NavView.SelectedItem = target;
+        }
+        finally
+        {
+            _syncingNavSelection = false;
+        }
+    }
+
     private void NavFrame_Navigated(object sender, NavigationEventArgs e)
     {
         // Never leave the drawer hanging over the page after navigating.
         NavView.IsPaneOpen = false;
+        // CanGoBack is a plain CLR property on Frame: the x:Bind OneWay in
+        // XAML only evaluates at load, so drive visibility explicitly.
+        AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack;
+        DispatcherQueue.TryEnqueue(() => SyncNavSelection(e.Content));
         if (e.Content is HomePage page)
         {
             _homePage = page;
