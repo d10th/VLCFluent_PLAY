@@ -7220,7 +7220,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                         .OrderByDescending(item => item.LastPlayed)
                     : Enumerable.Empty<MediaItem>(),
                 "Unwatched" => _libraryItems.Where(item => !item.HasBeenPlayed),
-                "Folders" or "Video folders" or "Music folders" => Enumerable.Empty<MediaItem>(),
+                "Folders" or "Video folders" => Enumerable.Empty<MediaItem>(),
                 _ => _libraryItems
             };
         }
@@ -7539,6 +7539,20 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         }
 
         return new[] { GetMetadataValue(item, field) };
+    }
+
+    /// <summary>The Music landing list: smart album tiles for every resolved
+    /// album (a lone track surfaces as a Single tile; more tracks from that
+    /// album merge into the same tile as they resolve) followed by loose
+    /// tracks with no resolved album yet. Albums are virtual groupings —
+    /// tracks stay in their physical folders as well.</summary>
+    private IEnumerable<MediaItem> BuildSmartMusicItems()
+    {
+        var audio = _libraryItems.Where(IsAudioItem).ToList();
+        var albums = BuildMetadataGroups(
+            audio.Where(track => !string.IsNullOrWhiteSpace(track.Album)), "Album");
+        var looseTracks = audio.Where(track => string.IsNullOrWhiteSpace(track.Album));
+        return albums.Concat(looseTracks);
     }
 
     private static IEnumerable<MediaItem> BuildMetadataGroups(IEnumerable<MediaItem> tracks, string field)
