@@ -345,8 +345,6 @@ public sealed partial class HomePage : Page
             current.TitleBrush = GetBrandAccentBrush();
         }
 
-        SetTabIndicator(VideoFoldersTab, VideoFoldersIndicator, _activeCategory == "Video folders");
-        SetTabIndicator(AllVideosTab, AllVideosIndicator, _activeCategory == "All videos");
         SetTabIndicator(MusicFoldersTab, MusicFoldersIndicator, _activeCategory == "Music folders");
         SetTabIndicator(AllMusicTab, AllMusicIndicator, _activeCategory == "All music");
         UpdateWaveform(GetPlaybackRatio());
@@ -7188,20 +7186,18 @@ public sealed partial class HomePage : Page
 
     private void UpdateLibraryTabs()
     {
-        // Home has no tabs (its library mixes folders and files); only the
-        // Videos and Music sections keep folder/list tabs.
+        // Home has no tabs (categorized sections instead) and Videos no
+        // longer needs folder/list tabs: its landing page is the physical
+        // folders, with Shows/Films/Anime in the drawer. Only Music keeps
+        // folder/list tabs.
         var showTabs = _selectedFolderPath is null
             && _selectedMetadataGroupType is null
             && _selectedVideoShow is null
-            && (_activeSection is "Videos" or "Music");
+            && _activeSection == "Music";
         LibrarySectionTabs.Visibility = showTabs ? Visibility.Visible : Visibility.Collapsed;
-        VideoFoldersTab.Visibility = showTabs && _activeSection == "Videos" ? Visibility.Visible : Visibility.Collapsed;
-        AllVideosTab.Visibility = showTabs && _activeSection == "Videos" ? Visibility.Visible : Visibility.Collapsed;
-        MusicFoldersTab.Visibility = showTabs && _activeSection == "Music" ? Visibility.Visible : Visibility.Collapsed;
-        AllMusicTab.Visibility = showTabs && _activeSection == "Music" ? Visibility.Visible : Visibility.Collapsed;
+        MusicFoldersTab.Visibility = showTabs ? Visibility.Visible : Visibility.Collapsed;
+        AllMusicTab.Visibility = showTabs ? Visibility.Visible : Visibility.Collapsed;
 
-        SetTabIndicator(VideoFoldersTab, VideoFoldersIndicator, _activeCategory == "Video folders");
-        SetTabIndicator(AllVideosTab, AllVideosIndicator, _activeCategory == "All videos");
         SetTabIndicator(MusicFoldersTab, MusicFoldersIndicator, _activeCategory == "Music folders");
         SetTabIndicator(AllMusicTab, AllMusicIndicator, _activeCategory == "All music");
     }

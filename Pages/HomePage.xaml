@@ -339,24 +339,6 @@
                            MaxLines="1" TextTrimming="CharacterEllipsis" />
                 <StackPanel x:Name="LibrarySectionTabs" Grid.Column="1" Orientation="Horizontal" Spacing="24"
                             VerticalAlignment="Center">
-                    <Button x:Name="VideoFoldersTab" Tag="Video folders" Click="LibraryTab_Click"
-                            Padding="0" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
-                            Visibility="Collapsed">
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="Video folders" FontSize="15" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                            <Border x:Name="VideoFoldersIndicator" Height="2" Width="20"
-                                    Background="{ThemeResource BrandAccentBrush}" />
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="AllVideosTab" Tag="All videos" Click="LibraryTab_Click"
-                            Padding="0" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
-                            Visibility="Collapsed">
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="All videos" FontSize="15" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <Border x:Name="AllVideosIndicator" Height="2" Width="20"
-                                    Background="{ThemeResource BrandAccentBrush}" Visibility="Collapsed" />
-                        </StackPanel>
-                    </Button>
                     <Button x:Name="MusicFoldersTab" Tag="Music folders" Click="LibraryTab_Click"
                             Padding="0" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
                             Visibility="Collapsed">
