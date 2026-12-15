@@ -7491,7 +7491,9 @@ public sealed partial class HomePage : Page
     /// subsections use the Recents tile template and the collapsed-row /
     /// expanded-wrap panels; Library subsections reuse the MediaGrid
     /// template (context flyout included) in the standard wrap panel.</summary>
-    private StackPanel CreateCategorySection(string title, IReadOnlyList<MediaItem> items, bool isRecents)
+    private StackPanel CreateCategorySection(
+        string title, IReadOnlyList<MediaItem> items, bool isRecents,
+        string libraryPanelKey = "LibraryWrapPanel", DataTemplate? libraryTemplate = null)
     {
         var grid = new GridView
         {
@@ -7503,11 +7505,11 @@ public sealed partial class HomePage : Page
                 : null,
             ItemTemplate = isRecents
                 ? (DataTemplate)Resources["RecentsTileTemplate"]
-                : MediaGrid.ItemTemplate,
+                : libraryTemplate ?? MediaGrid.ItemTemplate,
             ItemsPanel = (ItemsPanelTemplate)Resources[
                 isRecents
                     ? _recentsExpanded ? "RecentsWrapPanel" : "RecentsRowPanel"
-                    : "LibraryWrapPanel"],
+                    : libraryPanelKey],
             ItemsSource = items
         };
         ScrollViewer.SetHorizontalScrollMode(grid, ScrollMode.Disabled);
@@ -7541,7 +7543,9 @@ public sealed partial class HomePage : Page
     {
         HomeCategorySections.Children.Clear();
         var any = false;
-        void AddSection(string title, IEnumerable<MediaItem> items)
+        void AddSection(
+            string title, IEnumerable<MediaItem> items,
+            string panelKey = "LibraryWrapPanel", DataTemplate? template = null)
         {
             var array = items.ToArray();
             if (array.Length == 0)
@@ -7549,17 +7553,25 @@ public sealed partial class HomePage : Page
                 return;
             }
 
-            HomeCategorySections.Children.Add(CreateCategorySection(title, array, isRecents: false));
+            HomeCategorySections.Children.Add(
+                CreateCategorySection(title, array, isRecents: false, libraryPanelKey: panelKey, libraryTemplate: template));
             any = true;
         }
 
+        // Movies pack at poster width (narrow cells) instead of rattling
+        // around in the standard 300px column; wide tiles (shows, folders,
+        // other videos) use shorter rows so sections don't carry a band of
+        // dead space under every row.
         AddSection("Movies", _libraryItems
             .Where(item => IsVideoItem(item) && item.IsMovieVideo && MatchesTitleQuery(item, query))
-            .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase));
+            .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase),
+            panelKey: "LibraryMovieWrapPanel",
+            template: (DataTemplate)Resources["MovieTileTemplate"]);
         AddSection("Shows", BuildVideoShowGroups(_libraryItems
             .Where(item => IsVideoItem(item)
                 && item.VideoKind == VideoClassification.Episode
-                && MatchesEpisodeQuery(item, query))));
+                && MatchesEpisodeQuery(item, query))),
+            panelKey: "LibraryWideWrapPanel");
         var animeEpisodes = BuildVideoShowGroups(_libraryItems
             .Where(item => IsVideoItem(item)
                 && item.VideoKind == VideoClassification.AnimeEpisode
@@ -7575,8 +7587,10 @@ public sealed partial class HomePage : Page
         AddSection("Other videos", _libraryItems
             .Where(item => IsVideoItem(item)
                 && item.VideoKind == VideoClassification.Unknown
-                && MatchesTitleQuery(item, query)));
-        AddSection("Folders", folderItems.Select(CreateFolderTile));
+                && MatchesTitleQuery(item, query)),
+            panelKey: "LibraryWideWrapPanel");
+        AddSection("Folders", folderItems.Select(CreateFolderTile),
+            panelKey: "LibraryWideWrapPanel");
         return any;
     }
 
