@@ -199,7 +199,6 @@ public sealed partial class HomePage : Page
         EnsureOtherAudioTimer();
         MediaGrid.ItemsSource = _libraryItems;
         FolderGrid.ItemsSource = _folderItems;
-        UpdateLibraryTabs();
         UpdateTransportAvailability();
         UpdatePlayButton();
         UpdateMuteButtons();
@@ -345,8 +344,6 @@ public sealed partial class HomePage : Page
             current.TitleBrush = GetBrandAccentBrush();
         }
 
-        SetTabIndicator(MusicFoldersTab, MusicFoldersIndicator, _activeCategory == "Music folders");
-        SetTabIndicator(AllMusicTab, AllMusicIndicator, _activeCategory == "All music");
         UpdateWaveform(GetPlaybackRatio());
     }
 
@@ -680,7 +677,6 @@ public sealed partial class HomePage : Page
             _selectedMetadataGroup = null;
             _selectedMetadataGroupType = null;
             MetadataGroupBackButton.Visibility = Visibility.Visible;
-            UpdateLibraryTabs();
             RefreshMediaView();
         }
         else if (args.ClickedItem is MediaItem { IsFolder: true } folder)
@@ -692,7 +688,6 @@ public sealed partial class HomePage : Page
             _selectedVideoSeason = null;
             PageTitle.Text = folder.Title;
             MetadataGroupBackButton.Visibility = Visibility.Visible;
-            UpdateLibraryTabs();
             RefreshMediaView();
         }
         else if (args.ClickedItem is MediaItem { MetadataGroupType: not null } group)
@@ -703,7 +698,6 @@ public sealed partial class HomePage : Page
             _selectedVideoSeason = null;
             PageTitle.Text = group.MetadataGroupKey;
             MetadataGroupBackButton.Visibility = Visibility.Visible;
-            UpdateLibraryTabs();
             RefreshMediaView();
         }
         else if (args.ClickedItem is MediaItem item)
@@ -5287,7 +5281,10 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
     /// project: sibling tracks (same cleaned artist, same folder) that
     /// resolved nothing adopt the album (and cover) of a sibling that did —
     /// e.g. one EP track's lookup succeeds while the others fail, and all
-    /// four should still group as one album. Returns true on any change.</summary>
+    /// four should still group as one album. Album inheritance only happens
+    /// when the folder's resolved tracks agree on a single album; mixed
+    /// folders keep per-project virtual albums and unresolved tracks stay
+    /// ungrouped (their lookup keeps retrying). Returns true on any change.</summary>
     private async Task<bool> PropagateAlbumMetadataAsync()
     {
         var changed = false;
@@ -5320,6 +5317,19 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 continue;
             }
 
+            var donorRecord = donor.Record;
+
+            // Single-project folders (an album/EP dropped in as a folder)
+            // unify onto the one resolved album. Mixed folders keep each
+            // track's own resolved album as its own virtual album; tracks
+            // that resolved nothing stay ungrouped instead of being forced
+            // into a guessed album (their lookup keeps retrying).
+            var distinctAlbums = members
+                .Select(entry => entry.Record!.Album)
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var singleProject = distinctAlbums.Count == 1;
             var donorGenre = members
                 .Select(entry => entry.Record!.Genre)
                 .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
@@ -5327,25 +5337,25 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             // tracks already on the donor album (a sibling whose own lookup
             // matched a different release gets unified to the project art).
             var canonicalCover = members
-                .Where(entry => string.Equals(entry.Record!.Album, donor.Record.Album, StringComparison.OrdinalIgnoreCase)
+                .Where(entry => string.Equals(entry.Record!.Album, donorRecord.Album, StringComparison.OrdinalIgnoreCase)
                     && !string.IsNullOrWhiteSpace(entry.Record.CoverPath))
                 .GroupBy(entry => entry.Record!.CoverPath!, StringComparer.OrdinalIgnoreCase)
                 .OrderByDescending(entry => entry.Count())
                 .Select(entry => entry.Key)
-                .FirstOrDefault() ?? donor.Record.CoverPath;
+                .FirstOrDefault() ?? donorRecord.CoverPath;
             BitmapImage? donorBitmap = null;
             var donorBitmapLoaded = false;
             foreach (var (item, record) in members)
             {
-                if (string.IsNullOrWhiteSpace(record!.Album))
+                if (singleProject && string.IsNullOrWhiteSpace(record!.Album))
                 {
-                    record.Album = donor.Record.Album;
-                    item.Album = donor.Record.Album;
+                    record.Album = donorRecord.Album;
+                    item.Album = donorRecord.Album;
                     changed = true;
                 }
 
                 if (!string.IsNullOrWhiteSpace(canonicalCover)
-                    && string.Equals(record.Album, donor.Record.Album, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(record!.Album, donorRecord.Album, StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(record.CoverPath, canonicalCover, StringComparison.OrdinalIgnoreCase))
                 {
                     record.CoverPath = canonicalCover;
@@ -5370,7 +5380,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                     }
                 }
 
-                if (string.IsNullOrWhiteSpace(record.Genre) && !string.IsNullOrWhiteSpace(donorGenre))
+                if (string.IsNullOrWhiteSpace(record!.Genre) && !string.IsNullOrWhiteSpace(donorGenre))
                 {
                     record.Genre = donorGenre;
                     item.Genre = donorGenre;
@@ -6958,7 +6968,6 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         _selectedVideoSeason = null;
         PageTitle.Text = _activeSection;
         MetadataGroupBackButton.Visibility = Visibility.Collapsed;
-        UpdateLibraryTabs();
         RefreshMediaView();
     }
 
@@ -7146,13 +7155,14 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
     {
         var query = _searchQuery;
         var audioItems = _libraryItems.Where(IsAudioItem).ToList();
-        // Videos/Music keep separate folder grids; Home's Library is
-        // categorized into Movies/Shows/Anime/Music/Other/Folders sections
-        // (same categories as the Videos/Music pages, so the visual
-        // language matches everywhere).
+        // Videos keeps its physical folder grid; Music's landing page is
+        // the smart view (resolved albums as album tiles + loose tracks).
+        // Home's Library is categorized into Movies/Shows/Anime/Music/
+        // Other/Folders sections (same categories as the Videos/Music
+        // pages, so the visual language matches everywhere).
         var folderView = _selectedFolderPath is null
             && _selectedVideoShow is null
-            && (_activeCategory is "Video folders" or "Music folders");
+            && _activeCategory == "Video folders";
         var categorizedHomeView = _activeSection == "Home"
             && _selectedFolderPath is null
             && _selectedMetadataGroupType is null
@@ -7197,6 +7207,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 "Artists" => BuildMetadataGroups(audioItems, "Artist"),
                 "Genres" => BuildMetadataGroups(audioItems, "Genre"),
                 "Music" or "Songs" or "All music" => audioItems,
+                "Music folders" => BuildSmartMusicItems(),
                 "Shows" => BuildVideoShowGroups(_libraryItems.Where(item =>
                     IsVideoItem(item) && item.VideoKind == VideoClassification.Episode)),
                 "Films" => _libraryItems.Where(item => IsVideoItem(item) && item.IsMovieVideo)
@@ -7483,48 +7494,6 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         return filePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 
-    private void UpdateLibraryTabs()
-    {
-        // Home has no tabs (categorized sections instead) and Videos no
-        // longer needs folder/list tabs: its landing page is the physical
-        // folders, with Shows/Films/Anime in the drawer. Only Music keeps
-        // folder/list tabs.
-        var showTabs = _selectedFolderPath is null
-            && _selectedMetadataGroupType is null
-            && _selectedVideoShow is null
-            && _activeSection == "Music";
-        LibrarySectionTabs.Visibility = showTabs ? Visibility.Visible : Visibility.Collapsed;
-        MusicFoldersTab.Visibility = showTabs ? Visibility.Visible : Visibility.Collapsed;
-        AllMusicTab.Visibility = showTabs ? Visibility.Visible : Visibility.Collapsed;
-
-        SetTabIndicator(MusicFoldersTab, MusicFoldersIndicator, _activeCategory == "Music folders");
-        SetTabIndicator(AllMusicTab, AllMusicIndicator, _activeCategory == "All music");
-    }
-
-    private static void SetTabIndicator(Button button, Border indicator, bool isSelected)
-    {
-        indicator.Visibility = isSelected ? Visibility.Visible : Visibility.Collapsed;
-        button.Opacity = 1;
-        if (button.Content is StackPanel content
-            && content.Children.OfType<TextBlock>().FirstOrDefault() is TextBlock label)
-        {
-            // Theme-paired brushes (mirroring TextFillColorPrimary/Secondary):
-            // an Application.Current.Resources lookup would always return the
-            // Light values because the application theme is never set.
-            label.Foreground = new SolidColorBrush(isSelected
-                ? (IsDarkTheme ? Windows.UI.Color.FromArgb(255, 255, 255, 255) : Windows.UI.Color.FromArgb(230, 0, 0, 0))
-                : (IsDarkTheme ? Windows.UI.Color.FromArgb(153, 255, 255, 255) : Windows.UI.Color.FromArgb(156, 0, 0, 0)));
-        }
-    }
-
-    private void LibraryTab_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string category })
-        {
-            SetLibraryCategory(_activeSection, category);
-        }
-    }
-
     private void RecentsShowMoreButton_Click(object sender, RoutedEventArgs e)
     {
         _recentsExpanded = !_recentsExpanded;
@@ -7545,7 +7514,6 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         _selectedVideoSeason = null;
         PageTitle.Text = folder.Title;
         MetadataGroupBackButton.Visibility = Visibility.Visible;
-        UpdateLibraryTabs();
         RefreshMediaView();
     }
 
@@ -8377,7 +8345,6 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             MetadataGroupBackButton.Visibility = Visibility.Collapsed;
         }
 
-        UpdateLibraryTabs();
         RefreshMediaView();
     }
 
