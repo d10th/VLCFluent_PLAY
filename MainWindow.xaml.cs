@@ -1338,6 +1338,11 @@ public sealed partial class MainWindow : Window
         if (e.Content is HomePage page)
         {
             _homePage = page;
+            // The status cluster lives on HomePage now; push current values
+            // immediately instead of waiting for the next timer poll.
+            UpdateTitleBarClock();
+            UpdateNetworkStatus();
+            UpdateBatteryStatus();
         }
 
         UpdateTitleBarSearchVisibility();

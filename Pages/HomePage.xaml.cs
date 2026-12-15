@@ -4868,7 +4868,8 @@ public sealed partial class HomePage : Page
 
     private async Task LoadLibraryThumbnailsAsync()
     {
-        var tagsChanged = false;
+        var pending = new List<Task<bool>>();
+        using var gate = new SemaphoreSlim(4);
         foreach (var item in _libraryItems.ToArray())
         {
             var file = item.File;
@@ -4878,21 +4879,11 @@ public sealed partial class HomePage : Page
                 continue;
             }
 
-            var isAudio = IsAudioItem(item);
-            tagsChanged |= await BackfillTagsAsync(item, file, isAudio);
-            var thumbnailTask = CreateLibraryThumbnailAsync(file, isAudio);
-            var durationTask = GetLibraryDurationTextAsync(file, isAudio);
-            var bitmap = await LoadOnlineCoverAsync(item, file);
-            bitmap ??= await thumbnailTask;
-            if (bitmap is not null)
-            {
-                item.SetThumbnail(bitmap);
-            }
-
-            item.SetDurationText(await durationTask);
+            pending.Add(LoadItemThumbnailAsync(item, file, gate));
         }
 
-        if (tagsChanged)
+        var results = await Task.WhenAll(pending);
+        if (results.Any(changed => changed))
         {
             await MediaLibraryStore.SaveAsync(_libraryData);
         }
@@ -4903,30 +4894,53 @@ public sealed partial class HomePage : Page
         }
     }
 
-    /// <summary>Reads the file's own tags (title/artist/album/genre) into the
-    /// library record the first time each item is seen. Local only; for video
-    /// the container title is used when no music tags exist.</summary>
-    private async Task<bool> BackfillTagsAsync(MediaItem item, StorageFile file, bool isAudio)
+    private async Task<bool> LoadItemThumbnailAsync(MediaItem item, StorageFile file, SemaphoreSlim gate)
     {
-        if (!string.IsNullOrWhiteSpace(item.TagTitle)
-            && !string.IsNullOrWhiteSpace(item.Artist)
-            && !string.IsNullOrWhiteSpace(item.Album)
-            && !string.IsNullOrWhiteSpace(item.Genre))
+        await gate.WaitAsync();
+        try
         {
-            return false;
-        }
+            var isAudio = IsAudioItem(item);
+            var (tagsChanged, durationText) = await BackfillTagsAsync(item, file, isAudio);
+            var thumbnailTask = CreateLibraryThumbnailAsync(file, isAudio);
+            var bitmap = await LoadOnlineCoverAsync(item, file);
+            bitmap ??= await thumbnailTask;
+            if (bitmap is not null)
+            {
+                item.SetThumbnail(bitmap);
+            }
 
+            if (durationText.Length > 0)
+            {
+                item.SetDurationText(durationText);
+            }
+
+            return tagsChanged;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>Reads the file's own tags (title/artist/album/genre) into the
+    /// library record the first time each item is seen, and returns the
+    /// duration text from the same property reads (no second fetch). Local
+    /// only; for video the container title is used when no music tags exist.</summary>
+    private async Task<(bool Changed, string DurationText)> BackfillTagsAsync(MediaItem item, StorageFile file, bool isAudio)
+    {
         var record = _libraryData.Media.FirstOrDefault(entry =>
             string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
         if (record is null)
         {
-            return false;
+            return (false, string.Empty);
         }
 
         var changed = false;
+        var duration = TimeSpan.Zero;
         try
         {
             var music = await file.Properties.GetMusicPropertiesAsync();
+            duration = music.Duration;
             var tagTitle = OnlineMetadataService.CleanTagText(music.Title);
             if (string.IsNullOrWhiteSpace(item.TagTitle) && tagTitle.Length > 0)
             {
@@ -4964,12 +4978,17 @@ public sealed partial class HomePage : Page
             // Tag reading is best effort; file-name titles still work.
         }
 
-        if (!isAudio && string.IsNullOrWhiteSpace(item.TagTitle))
+        if (!isAudio)
         {
             try
             {
                 var video = await file.Properties.GetVideoPropertiesAsync();
-                if (!string.IsNullOrWhiteSpace(video.Title))
+                if (video.Duration > duration)
+                {
+                    duration = video.Duration;
+                }
+
+                if (string.IsNullOrWhiteSpace(item.TagTitle) && !string.IsNullOrWhiteSpace(video.Title))
                 {
                     item.TagTitle = video.Title;
                     record.TagTitle = video.Title;
@@ -4980,9 +4999,27 @@ public sealed partial class HomePage : Page
             {
                 // As above: best effort only.
             }
+
+            if (duration <= TimeSpan.Zero && !IsMatroskaFile(file))
+            {
+                try
+                {
+                    // Online-only files can lack cached properties; the media
+                    // pipeline still reports the duration when it opens the
+                    // container.
+                    duration = (await MediaClip.CreateFromFileAsync(file)).OriginalDuration;
+                }
+                catch (Exception)
+                {
+                    // Best effort; the card simply omits its duration.
+                }
+            }
         }
 
-        return changed;
+        var durationText = !IsMatroskaFile(file) && duration > TimeSpan.Zero
+            ? FormatTime(duration)
+            : string.Empty;
+        return (changed, durationText);
     }
 
     private async Task<BitmapImage?> LoadOnlineCoverAsync(MediaItem item, StorageFile file)
@@ -5104,34 +5141,6 @@ public sealed partial class HomePage : Page
         finally
         {
             _onlineFetchRunning = false;
-        }
-    }
-
-    private static async Task<string> GetLibraryDurationTextAsync(StorageFile file, bool isAudio)
-    {
-        if (IsMatroskaFile(file))
-        {
-            return string.Empty;
-        }
-
-        try
-        {
-            var duration = isAudio
-                ? (await file.Properties.GetMusicPropertiesAsync()).Duration
-                : (await file.Properties.GetVideoPropertiesAsync()).Duration;
-            if (duration <= TimeSpan.Zero && !isAudio)
-            {
-                // Online-only files can lack cached properties; the media pipeline
-                // still reports the duration when it opens the container.
-                duration = (await MediaClip.CreateFromFileAsync(file)).OriginalDuration;
-            }
-
-            return duration > TimeSpan.Zero ? FormatTime(duration) : string.Empty;
-        }
-        catch (Exception)
-        {
-            // Metadata extraction is best effort; the card simply omits its duration.
-            return string.Empty;
         }
     }
 
@@ -7168,6 +7177,32 @@ public sealed partial class HomePage : Page
         return tokens;
     }
 
+    private static async Task<StorageFile?> ResolveRecordFileAsync(LibraryMediaRecord record)
+    {
+        try
+        {
+            return !string.IsNullOrWhiteSpace(record.AccessToken)
+                ? await StorageApplicationPermissions.FutureAccessList.GetFileAsync(record.AccessToken)
+                : await StorageFile.GetFileFromPathAsync(record.Path);
+        }
+        catch (Exception) when (!string.IsNullOrWhiteSpace(record.AccessToken))
+        {
+            try
+            {
+                return await StorageFile.GetFileFromPathAsync(record.Path);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+        catch (Exception)
+        {
+            // Files that were moved, deleted, or whose stored access expired.
+            return null;
+        }
+    }
+
     private async Task RestoreLibraryAsync()
     {
         if (_libraryRestored)
@@ -7213,36 +7248,29 @@ public sealed partial class HomePage : Page
             }
         }
 
-        foreach (var record in _libraryData.Media)
+        // Resolve record files concurrently; item building below stays
+        // sequential to preserve order and de-duplication.
+        var resolvedFiles = await Task.WhenAll(_libraryData.Media.Select(ResolveRecordFileAsync));
+        for (var index = 0; index < _libraryData.Media.Count; index++)
         {
-            try
+            var record = _libraryData.Media[index];
+            var file = resolvedFiles[index];
+            if (file is null)
             {
-                StorageFile file;
-                try
-                {
-                    file = !string.IsNullOrWhiteSpace(record.AccessToken)
-                        ? await StorageApplicationPermissions.FutureAccessList.GetFileAsync(record.AccessToken)
-                        : await StorageFile.GetFileFromPathAsync(record.Path);
-                }
-                catch (Exception) when (!string.IsNullOrWhiteSpace(record.AccessToken))
-                {
-                    file = await StorageFile.GetFileFromPathAsync(record.Path);
-                }
-                var libraryItem = _libraryItems.FirstOrDefault(item =>
-                    string.Equals(item.File?.Path, file.Path, StringComparison.OrdinalIgnoreCase));
-                if (libraryItem is null)
-                {
-                    libraryItem = ToMediaItem(record, file);
-                    _libraryItems.Add(libraryItem);
-                }
-                if (_mediaItems.All(item => !string.Equals(item.File?.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
-                {
-                    _mediaItems.Add(libraryItem);
-                }
+                continue;
             }
-            catch (Exception)
+
+            var libraryItem = _libraryItems.FirstOrDefault(item =>
+                string.Equals(item.File?.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+            if (libraryItem is null)
             {
-                // Skip files that were moved, deleted, or whose stored access expired.
+                libraryItem = ToMediaItem(record, file);
+                _libraryItems.Add(libraryItem);
+            }
+
+            if (_mediaItems.All(item => !string.Equals(item.File?.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
+            {
+                _mediaItems.Add(libraryItem);
             }
         }
 
@@ -7278,6 +7306,10 @@ public sealed partial class HomePage : Page
             await MediaLibraryStore.SaveAsync(_libraryData);
         }
 
+        // Show the tiles immediately (glyphs first); thumbnails, tags and
+        // durations fill in behind LoadLibraryThumbnailsAsync instead of
+        // blanking the page for seconds on launch.
+        RefreshMediaView();
         await LoadLibraryThumbnailsAsync();
         RefreshMediaView();
     }
