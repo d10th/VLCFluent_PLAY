@@ -4301,7 +4301,10 @@ public sealed partial class HomePage : Page
         previewPlayer.UpdateLayout();
         RebindVideoSurfaces(wasPlaying, positionMs);
         CompactChrome.RequestedTheme = _isAudioPlayback ? ElementTheme.Default : ElementTheme.Dark;
-        PlaybackView.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        // Black behind video so letterbox gaps don't show the window's
+        // light backdrop as bands above/below the frame.
+        PlaybackView.Background = new SolidColorBrush(
+            _isAudioPlayback ? Microsoft.UI.Colors.Transparent : Microsoft.UI.Colors.Black);
         PlaybackHeaderBar.Visibility = Visibility.Collapsed;
         RestorePlayerButton.Visibility = Visibility.Collapsed;
         MiniControls.Visibility = Visibility.Collapsed;
