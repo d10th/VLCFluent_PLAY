@@ -512,7 +512,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="LibraryPreviewHost" Width="288" Height="162" CornerRadius="12"
+                    <Border x:Name="LibraryPreviewHost" Width="288" Height="162" CornerRadius="12" Tapped="LibraryPreviewHost_Tapped"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                         <Grid>
@@ -963,33 +963,17 @@
                  stacked under it. -->
             <Grid x:Name="AudioPlaybackSurface" Grid.RowSpan="2" Visibility="Collapsed"
                   Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                <Border
-                    Width="520"
-                    Height="520"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    CornerRadius="80"
-                    Background="{ThemeResource BrandIvoryWashBrush}"
-                    IsHitTestVisible="False" />
-                <Border
-                    Width="340"
-                    Height="340"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    CornerRadius="48"
-                    Background="{ThemeResource BrandAccentWashBrush}"
-                    IsHitTestVisible="False" />
-                <StackPanel
+                <StackPanel x:Name="AudioCenteredStack"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Spacing="16"
                     MaxWidth="420">
-                    <Border Width="320" Height="320" CornerRadius="16"
+                    <Border x:Name="AudioCoverBorder" Width="320" Height="320" CornerRadius="16"
                             HorizontalAlignment="Center"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                         <Grid>
-                            <controls:PlayerArtwork Width="320" Height="320" />
+                            <controls:PlayerArtwork x:Name="AudioArtwork" Width="320" Height="320" />
                             <!-- Fetched/embedded cover art replaces the generated
                                  artwork when the track has any. -->
                             <Image x:Name="AudioCoverImage" Stretch="UniformToFill"
@@ -1009,6 +993,175 @@
                     </StackPanel>
                 </StackPanel>
             </Grid>
+            <!-- Immersive music (sketch): playing-from centred at top; cover,
+                 title/artist and prev/play/next on the left; big synced
+                 lyrics on the right (bold current line, translucent rest);
+                 wide seek bar along the bottom with lyrics/output icons at
+                 the bottom-right. Shown instead of the centred stack. -->
+            <Grid x:Name="ImmersiveMusicGrid" Grid.RowSpan="2" Visibility="Collapsed" Margin="48,72,48,24">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Image x:Name="ImmersiveBackdropImage" Grid.RowSpan="3" Stretch="UniformToFill" Opacity="0.45" IsHitTestVisible="False" />
+                <Border Grid.RowSpan="3" Background="#66000000" IsHitTestVisible="False" />
+                <TextBlock x:Name="ImmersiveContextText" Text="Playing from Library" HorizontalAlignment="Center"
+                           FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Grid Grid.Row="1" Margin="0,24,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="340" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Spacing="12" HorizontalAlignment="Center" Width="320">
+                        <Border x:Name="ImmersiveCoverBorder" Width="280" Height="280" CornerRadius="16"
+                                HorizontalAlignment="Center"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                            <Grid>
+                                <controls:PlayerArtwork x:Name="ImmersiveArtwork" Width="280" Height="280" />
+                                <Image x:Name="ImmersiveCoverImage" Stretch="UniformToFill" Visibility="Collapsed" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <StackPanel Spacing="2" HorizontalAlignment="Center">
+                            <TextBlock x:Name="ImmersiveTrackTitle" Text="Track title" FontSize="22" FontWeight="SemiBold"
+                                       TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="ImmersiveTrackArtist" Text="Unknown artist" FontSize="15"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Grid ColumnSpacing="8" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ImmersivePositionText" Text="00:00" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Grid x:Name="ImmersiveWaveformTrack" Grid.Column="1" Height="28" VerticalAlignment="Center">
+                                <Border Height="22" CornerRadius="4" IsHitTestVisible="False" />
+                                <StackPanel x:Name="ImmersiveWaveformBars" Orientation="Horizontal" Spacing="2"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                <Slider x:Name="ImmersiveSeekSlider" Minimum="0" Maximum="1" IsEnabled="False"
+                                        Background="Transparent" Foreground="Transparent"
+                                        HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                        ValueChanged="ImmersiveSeekSlider_ValueChanged"
+                                        PointerPressed="ImmersiveSeekSlider_PointerPressed" PointerReleased="ImmersiveSeekSlider_PointerReleased"
+                                        PointerCaptureLost="ImmersiveSeekSlider_PointerCaptureLost"
+                                        AutomationProperties.Name="Playback position" />
+                            </Grid>
+                            <TextBlock x:Name="ImmersiveDurationText" Grid.Column="2" Text="00:00" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                            <Button x:Name="ImmersiveShuffleButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="PanelShuffleButton_Click" AutomationProperties.Name="Shuffle off"
+                                    ToolTipService.ToolTip="Shuffle">
+                                <FontIcon Glyph="&#xE8B1;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                            </Button>
+                            <Button x:Name="ImmersivePrevButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE5A4;"
+                                    IsEnabled="False" Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
+                            <Button x:Name="ImmersivePlayButton" Style="{StaticResource PlayerPillButtonStyle}" Content="&#xE3D0;"
+                                    IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
+                            <Button x:Name="ImmersiveNextButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE5A6;"
+                                    IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next" />
+                            <Grid x:Name="ImmersiveRepeatHost">
+                                <Button x:Name="ImmersiveRepeatButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        Click="PanelRepeatButton_Click" AutomationProperties.Name="Repeat off"
+                                        ToolTipService.ToolTip="Repeat">
+                                    <FontIcon Glyph="&#xE8EE;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                                </Button>
+                                <TextBlock x:Name="ImmersiveRepeatBadge" Text="1" FontSize="10" FontWeight="SemiBold"
+                                           HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,3,0"
+                                           Foreground="{ThemeResource BrandAccentBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
+                            </Grid>
+                        </StackPanel>
+                        <Grid ColumnSpacing="8" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="ImmersiveMuteButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE44A;"
+                                    Click="MuteButton_Click" AutomationProperties.Name="Mute" />
+                            <Slider x:Name="ImmersiveVolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" Value="65"
+                                    VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged"
+                                    AutomationProperties.Name="Volume level" />
+                            <FontIcon Grid.Column="2" Glyph="&#xE44A;" FontFamily="Segoe Fluent Icons" FontSize="14"
+                                      VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                      IsHitTestVisible="False" />
+                        </Grid>
+                    </StackPanel>
+                    <ScrollViewer x:Name="ImmersiveLyricsScroll" Grid.Column="1" Margin="48,0,0,0"
+                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="ImmersiveLyricsLines" Spacing="14" Padding="0,24,24,24" />
+                    </ScrollViewer>
+                </Grid>
+                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,6,0,0">
+                    <Button x:Name="ImmersiveLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="ImmersiveLyricsButton_Click" AutomationProperties.Name="Lyrics"
+                            ToolTipService.ToolTip="Lyrics">
+                        <FontIcon Glyph="&#xE33C;" FontFamily="ms-appx:///Assets/Phosphor.ttf#Phosphor" FontSize="16" />
+                    </Button>
+                    <Button x:Name="ImmersiveOutputButton" Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device"
+                            ToolTipService.ToolTip="Audio output device">
+                        <FontIcon Glyph="&#xE44A;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+            <!-- Compact music player: the Now Playing panel in miniature
+                 (cover left, title/artist and prev/play/next beside it, app
+                 icon returns to the main window). The auto-hiding compact
+                 chrome (seek/volume/close) still overlays it. -->
+            <!-- Floating lyrics toggle pill (right edge, centred) shown in
+                 immersive lyrics mode, per the Apple Music reference. -->
+            <Border x:Name="ImmersiveLyricsPill" Grid.RowSpan="2" Visibility="Collapsed"
+                    HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,20,0"
+                    Width="34" Height="84" CornerRadius="17" Canvas.ZIndex="16"
+                    Style="{StaticResource PlayContainerStyle}">
+                <Button Style="{StaticResource PlayerIconButtonStyle}" Background="Transparent" BorderThickness="0"
+                        Click="ImmersiveLyricsButton_Click" AutomationProperties.Name="Lyrics"
+                        ToolTipService.ToolTip="Lyrics">
+                    <FontIcon Glyph="&#xE33C;" FontFamily="ms-appx:///Assets/Phosphor.ttf#Phosphor" FontSize="16" />
+                </Button>
+            </Border>
+            <Border x:Name="CompactMusicPanel" Grid.RowSpan="2" Visibility="Collapsed"
+                    Margin="12" Padding="12" CornerRadius="16"
+                    Style="{StaticResource PlayTransportStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="CompactMusicCoverBorder" Width="154" Height="154" CornerRadius="12" VerticalAlignment="Center"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                        <Grid>
+                            <controls:PlayerArtwork x:Name="CompactMusicArtwork" Width="154" Height="154" />
+                            <Image x:Name="CompactMusicCoverImage" Stretch="UniformToFill" Visibility="Collapsed" IsHitTestVisible="False" />
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
+                        <TextBlock x:Name="CompactMusicTitle" Text="Track title" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="CompactMusicArtist" Text="Unknown artist" FontSize="14"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+                            <Button x:Name="CompactMusicPrevButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE5A4;"
+                                    IsEnabled="False" Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
+                            <Button x:Name="CompactMusicPlayButton" Style="{StaticResource PlayerPillButtonStyle}" Content="&#xE3D0;"
+                                    IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
+                            <Button x:Name="CompactMusicNextButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE5A6;"
+                                    IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next" />
+                        </StackPanel>
+                    </StackPanel>
+                    <Button x:Name="CompactMusicRestoreButton" Grid.Column="2" Style="{StaticResource PlayerIconButtonStyle}" VerticalAlignment="Center"
+                            Click="RestorePlayerButton_Click" AutomationProperties.Name="Return to PLAY"
+                            ToolTipService.ToolTip="Return to PLAY">
+                        <Image Source="ms-appx:///Assets/AppIcon.png" Width="22" Height="22" Stretch="Uniform" />
+                    </Button>
+                </Grid>
+            </Border>
             <!-- Compact view chrome mirrors the immersive/fullscreen player:
                  transparent bars over the picture, title at the left, no
                  back button, and only a close button at the top-right. -->
@@ -1048,14 +1201,20 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Slider x:Name="CompactTimelineSlider"
-                                Minimum="0" Maximum="1" Value="0"
-                                ValueChanged="CompactTimelineSlider_ValueChanged"
-                                PointerPressed="CompactTimelineSlider_PointerPressed"
-                                PointerReleased="CompactTimelineSlider_PointerReleased"
-                                PointerCaptureLost="CompactTimelineSlider_PointerCaptureLost"
-                                AutomationProperties.AutomationId="CompactTimelineSlider"
-                                AutomationProperties.Name="Playback position" />
+                        <Grid x:Name="CompactWaveformTrack" Height="28" VerticalAlignment="Center">
+                            <StackPanel x:Name="CompactWaveformBars" Orientation="Horizontal" Spacing="2"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                            <Slider x:Name="CompactTimelineSlider"
+                                    Background="Transparent" Foreground="Transparent"
+                                    Minimum="0" Maximum="1" Value="0"
+                                    HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                    ValueChanged="CompactTimelineSlider_ValueChanged"
+                                    PointerPressed="CompactTimelineSlider_PointerPressed"
+                                    PointerReleased="CompactTimelineSlider_PointerReleased"
+                                    PointerCaptureLost="CompactTimelineSlider_PointerCaptureLost"
+                                    AutomationProperties.AutomationId="CompactTimelineSlider"
+                                    AutomationProperties.Name="Playback position" />
+                        </Grid>
                         <Grid Grid.Row="1" ColumnSpacing="12" VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -1245,8 +1404,74 @@
             CornerRadius="12"
             Style="{StaticResource PlayTransportAcrylicStyle}">
             <Grid RowSpacing="8">
+                <!-- Video transport: plain slider, original layout. -->
+                <Grid x:Name="VideoTransportContent">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="28" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Slider x:Name="TimelineSlider" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                            Minimum="0" Maximum="1" IsEnabled="False"
+                            ValueChanged="TimelineSlider_ValueChanged"
+                            PointerPressed="TimelineSlider_PointerPressed" PointerReleased="TimelineSlider_PointerReleased"
+                            PointerCaptureLost="TimelineSlider_PointerCaptureLost"
+                            AutomationProperties.Name="Playback position" />
+                    <Grid Grid.Row="1" ColumnSpacing="16" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel x:Name="TransportPrimaryPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <Button x:Name="PreviousButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    IsEnabled="False" Content="&#xE5A4;"
+                                    Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
+                            <Button x:Name="PlayButton" Click="PlayButton_Click" Style="{StaticResource PlayerPillButtonStyle}"
+                                    IsEnabled="False" Content="&#xE3D0;" AutomationProperties.Name="Play" />
+                            <Button x:Name="StopButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    IsEnabled="False" Content="&#xE46C;" Click="StopButton_Click"
+                                    AutomationProperties.AutomationId="StopButton" AutomationProperties.Name="Stop" />
+                            <Button x:Name="NextButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    IsEnabled="False" Content="&#xE5A6;"
+                                    Click="NextButton_Click" AutomationProperties.Name="Next" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <TextBlock x:Name="VideoPositionText" Text="00:00" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="/" FontSize="12" Foreground="{ThemeResource BrandMutedBrush}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="VideoDurationText" Text="00:00" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="VideoRemainingText" Text="-00:00" FontSize="11" Margin="2,0,0,0"
+                                       Foreground="{ThemeResource BrandMutedBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel x:Name="TransportSecondaryPanel" Grid.Column="3" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                            <Button x:Name="MuteButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Content="&#xE44A;" Click="MuteButton_Click" AutomationProperties.Name="Mute" />
+                            <Slider x:Name="VolumeSlider" Width="84" Minimum="0" Maximum="100" Value="65"
+                                    ValueChanged="VolumeSlider_ValueChanged" AutomationProperties.Name="Volume level" />
+                            <Button x:Name="QueueButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Content="&#xE6AA;" Click="QueueButton_Click"
+                                    AutomationProperties.Name="Queue, bookmarks, and chapters" />
+                            <Button x:Name="SubtitlesButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Content="&#xE1A4;" Click="SubtitlesButton_Click" AutomationProperties.Name="Subtitles" />
+                            <Button x:Name="PlayerOptionsButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Content="&#xE270;" Click="PlayerOptionsButton_Click"
+                                    AutomationProperties.Name="Playback, audio, and video settings" />
+                            <Button x:Name="FullScreenButton" Style="{StaticResource PlayerIconButtonStyle}" IsEnabled="False"
+                                    Content="&#xE1D0;" Click="FullScreenButton_Click" AutomationProperties.Name="Full screen" />
+                            <Button x:Name="MiniPlayerButton" Style="{StaticResource PlayerIconButtonStyle}" IsEnabled="False"
+                                    Content="&#xE64C;" Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+
+                <!-- Music transport: waveform seek, title/artist left,
+                     centred controls, utilities right, centred time. -->
+                <Grid x:Name="MusicTransportContent" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition x:Name="WaveformRow" Height="28" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
@@ -1259,77 +1484,260 @@
                         IsHitTestVisible="False" />
                     <StackPanel x:Name="WaveformBars" Orientation="Horizontal" Spacing="2"
                                 HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
-                    <Slider x:Name="TimelineSlider" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                    <Slider x:Name="MusicTimelineSlider" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                            Background="Transparent" Foreground="Transparent"
                             Minimum="0" Maximum="1" IsEnabled="False"
-                            ValueChanged="TimelineSlider_ValueChanged"
-                            PointerPressed="TimelineSlider_PointerPressed" PointerReleased="TimelineSlider_PointerReleased"
-                            PointerCaptureLost="TimelineSlider_PointerCaptureLost"
+                            ValueChanged="MusicTimelineSlider_ValueChanged"
+                            PointerPressed="MusicTimelineSlider_PointerPressed" PointerReleased="MusicTimelineSlider_PointerReleased"
+                            PointerCaptureLost="MusicTimelineSlider_PointerCaptureLost"
                             AutomationProperties.Name="Playback position" />
                 </Grid>
 
+                <!-- Sketch layout: title/artist left, transport controls
+                     centred, utilities right; time centred underneath. -->
                 <Grid Grid.Row="1" ColumnSpacing="16" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Grid ColumnSpacing="10" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel x:Name="NowPlayingInfo" VerticalAlignment="Center" Spacing="1">
+                            <TextBlock Text="Playing" FontSize="10"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock x:Name="NowPlayingTitle" Text="No media selected" FontWeight="SemiBold"
+                                       FontSize="15" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="NowPlayingDetails" Text="Open a file to begin" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                            <Button x:Name="MusicStopButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    IsEnabled="False" Content="&#xE4F6;" Click="StopButton_Click"
+                                    AutomationProperties.AutomationId="MusicStopButton" AutomationProperties.Name="Stop"
+                                    ToolTipService.ToolTip="Stop" />
+                            <Button x:Name="TransportAddButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    IsEnabled="False" Click="QueueButton_Click"
+                                    AutomationProperties.Name="Add to queue" ToolTipService.ToolTip="Add to queue">
+                                <FontIcon Glyph="&#xE710;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <StackPanel x:Name="MusicPrimaryPanel" Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <Button x:Name="MusicShuffleButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Click="PanelShuffleButton_Click" AutomationProperties.Name="Shuffle off"
+                                ToolTipService.ToolTip="Shuffle">
+                            <FontIcon Glyph="&#xE8B1;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                        </Button>
+                        <Button x:Name="MusicPreviousButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                IsEnabled="False" Content="&#xE5A4;"
+                                Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
+                        <Button x:Name="MusicPlayButton" Click="PlayButton_Click" Style="{StaticResource PlayerPillButtonStyle}"
+                                IsEnabled="False" Content="&#xE3D0;" AutomationProperties.Name="Play" />
+                        <Button x:Name="MusicNextButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                IsEnabled="False" Content="&#xE5A6;"
+                                Click="NextButton_Click" AutomationProperties.Name="Next" />
+                        <Grid x:Name="MusicRepeatHost">
+                            <Button x:Name="MusicRepeatButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="PanelRepeatButton_Click" AutomationProperties.Name="Repeat off"
+                                    ToolTipService.ToolTip="Repeat">
+                                <FontIcon Glyph="&#xE8EE;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                            </Button>
+                            <TextBlock x:Name="MusicRepeatBadge" Text="1" FontSize="10" FontWeight="SemiBold"
+                                       HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,3,0"
+                                       Foreground="{ThemeResource BrandAccentBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel x:Name="MusicSecondaryPanel" Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                        <Button x:Name="MusicMuteButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Content="&#xE44A;" Click="MuteButton_Click" AutomationProperties.Name="Mute" />
+                        <Slider x:Name="MusicVolumeSlider" Width="84" Minimum="0" Maximum="100" Value="65"
+                                ValueChanged="VolumeSlider_ValueChanged" AutomationProperties.Name="Volume level" />
+                        <Button x:Name="PanelExpandButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Visibility="Collapsed" Click="PanelExpandButton_Click"
+                                AutomationProperties.Name="Show Now Playing panel" ToolTipService.ToolTip="Show Now Playing panel">
+                            <FontIcon Glyph="&#xE08E;" FontSize="16" />
+                        </Button>
+                        <Button x:Name="MusicQueueButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Content="&#xE6AA;" Click="QueueButton_Click"
+                                AutomationProperties.Name="Queue, bookmarks, and chapters" />
+                        <Button x:Name="MusicSubtitlesButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Content="&#xE1A4;" Click="SubtitlesButton_Click" AutomationProperties.Name="Subtitles" />
+                        <Button x:Name="MusicPlayerOptionsButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Content="&#xE270;" Click="PlayerOptionsButton_Click"
+                                AutomationProperties.Name="Playback, audio, and video settings" />
+                        <Button x:Name="MusicFullScreenButton" Style="{StaticResource PlayerIconButtonStyle}" IsEnabled="False"
+                                Content="&#xE1D0;" Click="FullScreenButton_Click" AutomationProperties.Name="Full screen" />
+                        <Button x:Name="MusicMiniPlayerButton" Style="{StaticResource PlayerIconButtonStyle}" IsEnabled="False"
+                                Content="&#xE64C;" Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view" />
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="5" HorizontalAlignment="Center">
+                    <TextBlock x:Name="PlaybackPosition" Text="00:00" FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
+                               AutomationProperties.AutomationId="PlaybackPosition" />
+                    <TextBlock Text="/" FontSize="12" Foreground="{ThemeResource BrandMutedBrush}"
+                               VerticalAlignment="Center" />
+                    <TextBlock x:Name="PlaybackDuration" Text="00:00" FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
+                               AutomationProperties.AutomationId="PlaybackDuration" />
+                    <TextBlock x:Name="PlaybackRemaining" Text="-00:00" FontSize="11" Margin="2,0,0,0"
+                               Foreground="{ThemeResource BrandMutedBrush}" VerticalAlignment="Center"
+                               AutomationProperties.AutomationId="PlaybackRemaining" />
+                </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- Music Now Playing side panel: separate from the video player,
+             floats over whatever screen is showing (no layout space taken),
+             docks left/right via its top handle, and collapses into the
+             library transport card. -->
+        <Border x:Name="NowPlayingPanel" Grid.Row="1" Canvas.ZIndex="15"
+                HorizontalAlignment="Right" VerticalAlignment="Top"
+                Width="320" MaxHeight="640" Margin="12" Padding="14" CornerRadius="16"
+                Style="{StaticResource PlayTransportStyle}" Visibility="Collapsed">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Now Playing" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Border x:Name="PanelHandle" Grid.Column="1" Width="64" Height="18" CornerRadius="9"
+                            VerticalAlignment="Center"
+                            PointerPressed="PanelHandle_PointerPressed" PointerMoved="PanelHandle_PointerMoved"
+                            PointerReleased="PanelHandle_PointerReleased" PointerCanceled="PanelHandle_PointerReleased"
+                            AutomationProperties.Name="Move Now Playing panel">
+                        <Border Width="64" Height="5" CornerRadius="2.5" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Background="{ThemeResource TextFillColorSecondaryBrush}" IsHitTestVisible="False" />
+                    </Border>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
+                        <Button x:Name="PanelImmersiveButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE1D0;"
+                                Click="PanelImmersiveButton_Click" AutomationProperties.Name="Immersive player" />
+                        <Button x:Name="PanelCollapseButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE70E;"
+                                Click="PanelCollapseButton_Click" AutomationProperties.Name="Collapse Now Playing panel" />
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock x:Name="PanelContextText" Grid.Row="1" Text="Playing from Library" FontSize="12"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+
+                <Grid Grid.Row="2">
+                    <Border x:Name="PanelArtworkHost" Height="232" CornerRadius="12"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                        <Grid>
+                            <controls:PlayerArtwork />
+                            <Image x:Name="PanelCoverImage" Stretch="UniformToFill" Visibility="Collapsed" IsHitTestVisible="False" />
+                        </Grid>
+                    </Border>
+                    <ScrollViewer x:Name="PanelLyricsScroll" Height="232" Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="PanelLyricsLines" Spacing="10" Padding="4,24,4,24" />
+                    </ScrollViewer>
+                </Grid>
+
+                <StackPanel Grid.Row="3" Spacing="2">
+                    <TextBlock x:Name="PanelTrackTitle" Text="Track title" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="PanelTrackArtist" Text="Unknown artist" FontSize="13"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <Grid Grid.Row="4" ColumnSpacing="8" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-
-                    <StackPanel x:Name="TransportPrimaryPanel" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                        <Button x:Name="PreviousButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                IsEnabled="False" Content="&#xE5A4;"
-                                Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
-                        <Button x:Name="PlayButton" Click="PlayButton_Click" Style="{StaticResource PlayerPillButtonStyle}"
-                                IsEnabled="False" Content="&#xE3D0;" AutomationProperties.Name="Play" />
-                        <Button x:Name="StopButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                IsEnabled="False" Content="&#xE46C;" Click="StopButton_Click"
-                                AutomationProperties.AutomationId="StopButton" AutomationProperties.Name="Stop" />
-                        <Button x:Name="NextButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                IsEnabled="False" Content="&#xE5A6;"
-                                Click="NextButton_Click" AutomationProperties.Name="Next" />
-                    </StackPanel>
-
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                        <TextBlock x:Name="PlaybackPosition" Text="00:00" FontSize="12"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
-                                   AutomationProperties.AutomationId="PlaybackPosition" />
-                        <TextBlock Text="/" FontSize="12" Foreground="{ThemeResource BrandMutedBrush}"
-                                   VerticalAlignment="Center" />
-                        <TextBlock x:Name="PlaybackDuration" Text="00:00" FontSize="12"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
-                                   AutomationProperties.AutomationId="PlaybackDuration" />
-                        <TextBlock x:Name="PlaybackRemaining" Text="-00:00" FontSize="11" Margin="2,0,0,0"
-                                   Foreground="{ThemeResource BrandMutedBrush}" VerticalAlignment="Center"
-                                   AutomationProperties.AutomationId="PlaybackRemaining" />
-                    </StackPanel>
-
-                    <StackPanel x:Name="NowPlayingInfo" Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Center" Spacing="2" MaxWidth="280">
-                        <TextBlock x:Name="NowPlayingTitle" Text="No media selected" FontWeight="SemiBold"
-                                   FontSize="12" TextTrimming="CharacterEllipsis" />
-                        <TextBlock x:Name="NowPlayingDetails" Text="Open a file to begin" FontSize="11"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-
-                    <StackPanel x:Name="TransportSecondaryPanel" Grid.Column="3" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-                        <Button x:Name="MuteButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                Content="&#xE44A;" Click="MuteButton_Click" AutomationProperties.Name="Mute" />
-                        <Slider x:Name="VolumeSlider" Width="84" Minimum="0" Maximum="100" Value="65"
-                                ValueChanged="VolumeSlider_ValueChanged" AutomationProperties.Name="Volume level" />
-                        <Button x:Name="QueueButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                Content="&#xE6AA;" Click="QueueButton_Click"
-                                AutomationProperties.Name="Queue, bookmarks, and chapters" />
-                        <Button x:Name="SubtitlesButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                Content="&#xE1A4;" Click="SubtitlesButton_Click" AutomationProperties.Name="Subtitles" />
-                        <Button x:Name="PlayerOptionsButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                Content="&#xE270;" Click="PlayerOptionsButton_Click"
-                                AutomationProperties.Name="Playback, audio, and video settings" />
-                        <Button x:Name="FullScreenButton" Style="{StaticResource PlayerIconButtonStyle}" IsEnabled="False"
-                                Content="&#xE1D0;" Click="FullScreenButton_Click" AutomationProperties.Name="Full screen" />
-                        <Button x:Name="MiniPlayerButton" Style="{StaticResource PlayerIconButtonStyle}" IsEnabled="False"
-                                Content="&#xE64C;" Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view" />
-                    </StackPanel>
+                    <TextBlock x:Name="PanelPositionText" Text="00:00" FontSize="12" VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Grid x:Name="PanelWaveformTrack" Grid.Column="1" Height="28" VerticalAlignment="Center">
+                        <Border Height="22" CornerRadius="4" IsHitTestVisible="False" />
+                        <StackPanel x:Name="PanelWaveformBars" Orientation="Horizontal" Spacing="2"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        <Slider x:Name="PanelSeekSlider" Minimum="0" Maximum="1" IsEnabled="False"
+                                Background="Transparent" Foreground="Transparent"
+                                HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                ValueChanged="PanelSeekSlider_ValueChanged"
+                                PointerPressed="PanelSeekSlider_PointerPressed" PointerReleased="PanelSeekSlider_PointerReleased"
+                                PointerCaptureLost="PanelSeekSlider_PointerCaptureLost"
+                                AutomationProperties.Name="Playback position" />
+                    </Grid>
+                    <TextBlock x:Name="PanelDurationText" Grid.Column="2" Text="00:00" FontSize="12" VerticalAlignment="Center"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Grid>
+
+                <StackPanel Grid.Row="5" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
+                    <Button x:Name="PanelShuffleButton" Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="PanelShuffleButton_Click" AutomationProperties.Name="Shuffle off"
+                            ToolTipService.ToolTip="Shuffle">
+                        <FontIcon Glyph="&#xE8B1;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                    </Button>
+                    <Button x:Name="PanelPreviousButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE5A4;"
+                            IsEnabled="False" Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
+                    <Button x:Name="PanelPlayButton" Style="{StaticResource PlayerPillButtonStyle}" Content="&#xE3D0;"
+                            IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
+                    <Button x:Name="PanelNextButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE5A6;"
+                            IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next" />
+                    <Grid>
+                        <Button x:Name="PanelRepeatButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Click="PanelRepeatButton_Click" AutomationProperties.Name="Repeat off"
+                                ToolTipService.ToolTip="Repeat">
+                            <FontIcon Glyph="&#xE8EE;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                        </Button>
+                        <TextBlock x:Name="PanelRepeatOneBadge" Text="1" FontSize="10" FontWeight="SemiBold"
+                                   HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,3,0"
+                                   Foreground="{ThemeResource BrandAccentBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
+                    </Grid>
+                </StackPanel>
+
+                <Grid Grid.Row="6" ColumnSpacing="8" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="PanelMuteButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE44A;"
+                            Click="MuteButton_Click" AutomationProperties.Name="Mute" />
+                    <Slider x:Name="PanelVolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" Value="65"
+                            VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged"
+                            AutomationProperties.Name="Volume level" />
+                </Grid>
+
+                <StackPanel Grid.Row="7" Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="PanelLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="PanelLyricsButton_Click" AutomationProperties.Name="Lyrics"
+                            ToolTipService.ToolTip="Lyrics">
+                        <FontIcon Glyph="&#xE33C;" FontFamily="ms-appx:///Assets/Phosphor.ttf#Phosphor" FontSize="16" />
+                    </Button>
+                    <Button x:Name="PanelOutputButton" Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device"
+                            ToolTipService.ToolTip="Audio output device">
+                        <FontIcon Glyph="&#xE44A;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                    </Button>
+                </StackPanel>
             </Grid>
+            </ScrollViewer>
         </Border>
 
         <Button x:Name="BackToTopButton" Canvas.ZIndex="11"

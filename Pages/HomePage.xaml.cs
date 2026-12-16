@@ -123,6 +123,22 @@ public sealed partial class HomePage : Page
     private bool _pausedForMinimize;
     private bool _isPictureInPicture;
     private bool _isImmersivePlayer;
+    // Music Now Playing side panel (separate from the video player): floats
+    // over the library screens while audio is active, docks left/right.
+    private bool _nowPlayingPanelCollapsed;
+    private bool _panelDockLeft;
+    private bool _panelDragging;
+    private double _panelDragStartX;
+    private double _panelDragDelta;
+    private bool _lyricsShown;
+    private string _nowPlayingContext = string.Empty;
+    private string _lyricsKey = string.Empty;
+    private IReadOnlyList<LyricsLine>? _currentLyrics;
+    private bool _currentLyricsSynced;
+    private bool _lyricsNotFound;
+    private int _currentLyricsLineIndex = -1;
+    private readonly List<TextBlock> _panelLyricsBlocks = new();
+    private readonly List<TextBlock> _immersiveLyricsBlocks = new();
     private bool _isPlaybackChromeVisible = true;
     private Window? _pictureInPictureWindow;
     private Grid? _pictureInPictureHost;
@@ -152,6 +168,19 @@ public sealed partial class HomePage : Page
     private bool _pausedForOtherAudio;
     private string? _selfAppUserModelId;
     private readonly List<Rectangle> _waveformBars = new();
+    private readonly List<double> _waveformBaseHeights = new();
+    private readonly List<Rectangle> _panelWaveformBars = new();
+    private readonly List<double> _panelWaveformBaseHeights = new();
+    private readonly List<Rectangle> _immersiveWaveformBars = new();
+    private readonly List<double> _immersiveWaveformBaseHeights = new();
+    private readonly List<Rectangle> _compactWaveformBars = new();
+    private readonly List<double> _compactWaveformBaseHeights = new();
+    private double _lastPanelWaveformWidth = -1;
+    private double _lastImmersiveWaveformWidth = -1;
+    private double _lastCompactWaveformWidth = -1;
+    private float[]? _waveformBuckets;
+    private double _waveformBpm;
+    private string _waveformAnalysisKey = string.Empty;
 
     // Unplayed waveform bars must stay visible on the transport in both
     // themes: lighter grey on dark, dark grey on light.
@@ -199,6 +228,9 @@ public sealed partial class HomePage : Page
         RefreshBrandBrushes();
         ApplyInitialSettings();
         WaveformTrack.SizeChanged += WaveformTrack_SizeChanged;
+        PanelWaveformTrack.SizeChanged += PanelWaveformTrack_SizeChanged;
+        ImmersiveWaveformTrack.SizeChanged += ImmersiveWaveformTrack_SizeChanged;
+        CompactWaveformTrack.SizeChanged += CompactWaveformTrack_SizeChanged;
         EnsureOverlayTimer();
         EnsureOtherAudioTimer();
         MediaGrid.ItemsSource = _libraryItems;
@@ -229,40 +261,377 @@ public sealed partial class HomePage : Page
 
     private void BuildWaveform()
     {
-        WaveformBars.Children.Clear();
-        _waveformBars.Clear();
+        BuildBarsInto(WaveformTrack, WaveformBars, _waveformBars, _waveformBaseHeights, ref _lastWaveformWidth);
+        if (PanelWaveformTrack is not null)
+        {
+            BuildBarsInto(PanelWaveformTrack, PanelWaveformBars, _panelWaveformBars, _panelWaveformBaseHeights, ref _lastPanelWaveformWidth);
+        }
+
+        if (ImmersiveWaveformTrack is not null)
+        {
+            BuildBarsInto(ImmersiveWaveformTrack, ImmersiveWaveformBars, _immersiveWaveformBars, _immersiveWaveformBaseHeights, ref _lastImmersiveWaveformWidth);
+        }
+
+        if (CompactWaveformTrack is not null)
+        {
+            BuildBarsInto(CompactWaveformTrack, CompactWaveformBars, _compactWaveformBars, _compactWaveformBaseHeights, ref _lastCompactWaveformWidth);
+        }
+    }
+
+    private void BuildBarsInto(Grid track, StackPanel barsPanel, List<Rectangle> bars, List<double> baseHeights, ref double lastWidth)
+    {
+        barsPanel.Children.Clear();
+        bars.Clear();
+        baseHeights.Clear();
 
         const double barWidth = 3;
         const double spacing = 2;
-        var usableWidth = Math.Max(0, WaveformTrack.ActualWidth - 8);
+        var usableWidth = Math.Max(0, track.ActualWidth - 8);
         if (usableWidth < 24)
         {
-            _lastWaveformWidth = -1;
+            lastWidth = -1;
             return;
         }
 
-        _lastWaveformWidth = WaveformTrack.ActualWidth;
+        lastWidth = track.ActualWidth;
         var count = Math.Max(24, (int)Math.Floor((usableWidth + spacing) / (barWidth + spacing)));
+        var scale = GetVisualizerBarScale();
         for (var index = 0; index < count; index++)
         {
+            // Real per-section energy from the decoded track when analysis
+            // is available; otherwise the decorative pattern.
+            double height;
+            if (_waveformBuckets is { Length: > 0 })
+            {
+                var bucket = _waveformBuckets[Math.Min(_waveformBuckets.Length - 1, index * _waveformBuckets.Length / count)];
+                height = (4 + bucket * 20) * scale;
+            }
+            else
+            {
+                height = WaveformPattern[index % WaveformPattern.Length] * scale;
+            }
+
             var bar = new Rectangle
             {
                 Width = barWidth,
-                Height = WaveformPattern[index % WaveformPattern.Length] * GetVisualizerBarScale(),
+                Height = height,
                 RadiusX = 1,
                 RadiusY = 1,
                 Fill = WaveformIdleBrush,
                 VerticalAlignment = VerticalAlignment.Center,
                 IsHitTestVisible = false
             };
-            WaveformBars.Children.Add(bar);
-            _waveformBars.Add(bar);
+            barsPanel.Children.Add(bar);
+            bars.Add(bar);
+            baseHeights.Add(height);
         }
+    }
+
+    /// <summary>Pulses the waveform bars on the analysed beat: each bar
+    /// swells briefly at every beat boundary so the waveform visibly follows
+    /// the song's tempo. No analysis (or paused) means no pulse.</summary>
+    private void UpdateWaveformMotion(TimeSpan position)
+    {
+        if (_waveformBpm <= 0)
+        {
+            return;
+        }
+
+        var pulse = 0d;
+        if (IsPlaybackPlaying)
+        {
+            var beatPhase = position.TotalSeconds * _waveformBpm / 60d;
+            var fraction = beatPhase - Math.Floor(beatPhase);
+            pulse = Math.Exp(-fraction * 3.5);
+        }
+
+        ApplyWaveformPulse(_waveformBars, _waveformBaseHeights, pulse);
+        ApplyWaveformPulse(_panelWaveformBars, _panelWaveformBaseHeights, pulse);
+        ApplyWaveformPulse(_immersiveWaveformBars, _immersiveWaveformBaseHeights, pulse);
+        ApplyWaveformPulse(_compactWaveformBars, _compactWaveformBaseHeights, pulse);
+    }
+
+    private static void ApplyWaveformPulse(List<Rectangle> bars, List<double> baseHeights, double pulse)
+    {
+        if (bars.Count == 0 || baseHeights.Count != bars.Count)
+        {
+            return;
+        }
+
+        for (var index = 0; index < bars.Count; index++)
+        {
+            bars[index].Height = baseHeights[index] * (1 + 0.32 * pulse);
+        }
+    }
+
+    /// <summary>Decodes the track to WAV (cached), derives a 240-bucket
+    /// energy map for the waveform bars, and estimates BPM from the onset
+    /// envelope so the bars can pulse on the beat. Any failure leaves the
+    /// decorative pattern in place.</summary>
+    private async Task AnalyzeWaveformForCurrentTrackAsync(StorageFile file)
+    {
+        if (!_isAudioPlayback)
+        {
+            return;
+        }
+
+        try
+        {
+            var properties = await file.GetBasicPropertiesAsync();
+            var keySource = $"{file.Path}|{properties.Size}|{properties.DateModified.Ticks}";
+            var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(keySource)))[..16];
+            if (string.Equals(key, _waveformAnalysisKey, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _waveformAnalysisKey = key;
+            _waveformBuckets = null;
+            _waveformBpm = 0;
+
+            var cacheFolder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(
+                "WaveformCache", CreationCollisionOption.OpenIfExists);
+            var cacheFileName = $"{key}.json";
+            float[]? buckets = null;
+            var bpm = 0d;
+            try
+            {
+                var cached = await cacheFolder.GetFileAsync(cacheFileName);
+                var text = await FileIO.ReadTextAsync(cached);
+                var parsed = System.Text.Json.JsonSerializer.Deserialize<WaveformCacheEntry>(text);
+                if (parsed?.Buckets is { Length: > 0 })
+                {
+                    buckets = parsed.Buckets;
+                    bpm = parsed.Bpm;
+                }
+            }
+            catch (Exception)
+            {
+                // No cache yet; analyse below.
+            }
+
+            if (buckets is null)
+            {
+                var dest = await ApplicationData.Current.TemporaryFolder.CreateFileAsync(
+                    $"wave-{key}.wav", CreationCollisionOption.ReplaceExisting);
+                try
+                {
+                    var transcoder = new Windows.Media.Transcoding.MediaTranscoder();
+                    var profile = Windows.Media.MediaProperties.MediaEncodingProfile.CreateWav(
+                        Windows.Media.MediaProperties.AudioEncodingQuality.Medium);
+                    var prepareResult = await transcoder.PrepareFileTranscodeAsync(file, dest, profile);
+                    if (prepareResult.FailureReason != Windows.Media.Transcoding.TranscodeFailureReason.None)
+                    {
+                        AppLogger.Log("Warning", $"Waveform transcode prepare failed: {prepareResult.FailureReason}");
+                        return;
+                    }
+
+                    await prepareResult.TranscodeAsync();
+
+                    var buffer = await FileIO.ReadBufferAsync(dest);
+                    var bytes = new byte[buffer.Length];
+                    using (var reader = Windows.Storage.Streams.DataReader.FromBuffer(buffer))
+                    {
+                        reader.ReadBytes(bytes);
+                    }
+
+                    (buckets, bpm) = AnalyzePcmWaveform(bytes);
+                    if (buckets is not { Length: > 0 })
+                    {
+                        AppLogger.Log("Warning", $"Waveform analysis produced no buckets from {bytes.Length} WAV bytes");
+                    }
+                }
+                finally
+                {
+                    try { await dest.DeleteAsync(); } catch (Exception) { }
+                }
+
+                if (buckets is { Length: > 0 })
+                {
+                    try
+                    {
+                        var entry = new WaveformCacheEntry { Bpm = bpm, Buckets = buckets };
+                        var json = System.Text.Json.JsonSerializer.Serialize(entry);
+                        var cacheFile = await cacheFolder.CreateFileAsync(cacheFileName, CreationCollisionOption.ReplaceExisting);
+                        await FileIO.WriteTextAsync(cacheFile, json);
+                    }
+                    catch (Exception)
+                    {
+                        // Cache is best-effort.
+                    }
+                }
+            }
+
+            if (buckets is null || !string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _waveformBuckets = buckets;
+            _waveformBpm = bpm;
+            BuildWaveform();
+            UpdateWaveform(GetPlaybackRatio());
+            UpdateWaveformMotion(TimeSpan.FromMilliseconds(CurrentPositionMs));
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Waveform analysis failed: {exception.Message}");
+        }
+    }
+
+    private sealed class WaveformCacheEntry
+    {
+        public double Bpm { get; set; }
+        public float[] Buckets { get; set; } = Array.Empty<float>();
+    }
+
+    /// <summary>Parses 16-bit PCM WAV bytes into a 240-bucket RMS energy map
+    /// plus a BPM estimate from onset-envelope autocorrelation.</summary>
+    private static (float[] Buckets, double Bpm) AnalyzePcmWaveform(byte[] bytes)
+    {
+        var channels = 2;
+        var sampleRate = 44100;
+        var bitsPerSample = 16;
+        var dataStart = -1;
+        var dataLength = 0;
+        var chunkOffset = 12;
+        while (chunkOffset + 8 <= bytes.Length)
+        {
+            var id = System.Text.Encoding.ASCII.GetString(bytes, chunkOffset, 4);
+            var size = BitConverter.ToUInt32(bytes, chunkOffset + 4);
+            if (id == "fmt " && chunkOffset + 24 <= bytes.Length)
+            {
+                channels = Math.Max(1, (int)BitConverter.ToUInt16(bytes, chunkOffset + 10));
+                sampleRate = BitConverter.ToInt32(bytes, chunkOffset + 12);
+                bitsPerSample = BitConverter.ToUInt16(bytes, chunkOffset + 22);
+            }
+            else if (id == "data")
+            {
+                dataStart = chunkOffset + 8;
+                dataLength = (int)Math.Min((long)size, bytes.Length - dataStart);
+                break;
+            }
+
+            chunkOffset += 8 + (int)size + ((int)size & 1);
+        }
+
+        // CreateWav can emit 32-bit float samples; support both PCM16 and f32.
+        var bytesPerSample = bitsPerSample >= 32 ? 4 : 2;
+        var frameBytes = Math.Max(1, channels * bytesPerSample);
+        if (dataStart < 0 || dataLength < frameBytes || sampleRate <= 0)
+        {
+            return (Array.Empty<float>(), 0);
+        }
+
+        // 10 ms hops of mono RMS energy.
+        var hopSamples = Math.Max(1, sampleRate / 100);
+        var totalFrames = dataLength / frameBytes;
+        var hopCount = totalFrames / hopSamples;
+        if (hopCount < 20)
+        {
+            return (Array.Empty<float>(), 0);
+        }
+
+        var energies = new float[hopCount];
+        for (var hop = 0; hop < hopCount; hop++)
+        {
+            double sum = 0;
+            var start = dataStart + hop * hopSamples * frameBytes;
+            var samples = hopSamples * channels;
+            for (var s = 0; s < samples; s++)
+            {
+                var value = bytesPerSample == 4
+                    ? BitConverter.ToSingle(bytes, start + s * 4)
+                    : BitConverter.ToInt16(bytes, start + s * 2) / 32768d;
+                sum += value * value;
+            }
+
+            energies[hop] = (float)Math.Sqrt(sum / Math.Max(1, samples));
+        }
+
+        // Onset envelope: positive energy increase per hop.
+        var flux = new float[hopCount];
+        for (var i = 1; i < hopCount; i++)
+        {
+            flux[i] = Math.Max(0, energies[i] - energies[i - 1]);
+        }
+
+        var fluxMean = flux.Average();
+        var bestLag = 0;
+        var bestScore = double.NegativeInfinity;
+        // BPM 60..180 at 100 hops/sec => lag 33..100 hops.
+        for (var lag = 33; lag <= 100; lag++)
+        {
+            double score = 0;
+            var pairs = hopCount - lag;
+            for (var i = 0; i < pairs; i++)
+            {
+                score += (flux[i] - fluxMean) * (flux[i + lag] - fluxMean);
+            }
+
+            // Slight preference for the middle of the tempo range counters
+            // half/double-time octave errors.
+            score *= 1 - Math.Abs(lag - 55) / 400d;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestLag = lag;
+            }
+        }
+
+        var bpm = bestLag > 0 ? 6000d / bestLag : 0;
+
+        var bucketCount = 240;
+        var buckets = new float[bucketCount];
+        var maxEnergy = energies.Max();
+        for (var b = 0; b < bucketCount; b++)
+        {
+            var from = b * hopCount / bucketCount;
+            var to = Math.Max(from + 1, (b + 1) * hopCount / bucketCount);
+            double sum = 0;
+            for (var i = from; i < to && i < hopCount; i++)
+            {
+                sum += energies[i];
+            }
+
+            var mean = (float)(sum / Math.Max(1, to - from));
+            buckets[b] = maxEnergy > 0 ? Math.Clamp((float)Math.Sqrt(mean / maxEnergy), 0, 1) : 0;
+        }
+
+        return (buckets, bpm);
     }
 
     private void WaveformTrack_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (Math.Abs(e.NewSize.Width - _lastWaveformWidth) > 8)
+        {
+            BuildWaveform();
+        }
+        UpdateWaveform(GetPlaybackRatio());
+    }
+
+    private void PanelWaveformTrack_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (Math.Abs(e.NewSize.Width - _lastPanelWaveformWidth) > 8)
+        {
+            BuildWaveform();
+        }
+        UpdateWaveform(GetPlaybackRatio());
+    }
+
+    private void ImmersiveWaveformTrack_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (Math.Abs(e.NewSize.Width - _lastImmersiveWaveformWidth) > 8)
+        {
+            BuildWaveform();
+        }
+        UpdateWaveform(GetPlaybackRatio());
+    }
+
+    private void CompactWaveformTrack_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (Math.Abs(e.NewSize.Width - _lastCompactWaveformWidth) > 8)
         {
             BuildWaveform();
         }
@@ -281,10 +650,18 @@ public sealed partial class HomePage : Page
         ratio = Math.Clamp(ratio, 0, 1);
         _waveformPlayedBrush ??= GetBrandAccentBrush();
         var idleBrush = WaveformIdleBrush;
-        var playedBars = (int)Math.Round(ratio * _waveformBars.Count);
-        for (var index = 0; index < _waveformBars.Count; index++)
+        ColorWaveformBars(_waveformBars, ratio, idleBrush);
+        ColorWaveformBars(_panelWaveformBars, ratio, idleBrush);
+        ColorWaveformBars(_immersiveWaveformBars, ratio, idleBrush);
+        ColorWaveformBars(_compactWaveformBars, ratio, idleBrush);
+    }
+
+    private void ColorWaveformBars(List<Rectangle> bars, double ratio, Brush idleBrush)
+    {
+        var playedBars = (int)Math.Round(ratio * bars.Count);
+        for (var index = 0; index < bars.Count; index++)
         {
-            _waveformBars[index].Fill = index < playedBars ? _waveformPlayedBrush : idleBrush;
+            bars[index].Fill = index < playedBars ? _waveformPlayedBrush : idleBrush;
         }
     }
 
@@ -1075,8 +1452,29 @@ public sealed partial class HomePage : Page
         var name = !IsAudioEnabled ? "Audio is disabled in settings" : muted ? "Unmute" : "Mute";
         MuteButton.Content = glyph;
         CompactMuteButton.Content = glyph;
+        PanelMuteButton.Content = glyph;
+        if (ImmersiveMuteButton is not null)
+        {
+            ImmersiveMuteButton.Content = glyph;
+        }
+
+        if (MusicMuteButton is not null)
+        {
+            MusicMuteButton.Content = glyph;
+        }
+
         AutomationProperties.SetName(MuteButton, name);
         AutomationProperties.SetName(CompactMuteButton, name);
+        AutomationProperties.SetName(PanelMuteButton, name);
+        if (ImmersiveMuteButton is not null)
+        {
+            AutomationProperties.SetName(ImmersiveMuteButton, name);
+        }
+
+        if (MusicMuteButton is not null)
+        {
+            AutomationProperties.SetName(MusicMuteButton, name);
+        }
     }
 
     private async void QueueButton_Click(object sender, RoutedEventArgs e)
@@ -1909,6 +2307,7 @@ public sealed partial class HomePage : Page
         {
             _repeatMode = mode;
             UpdateNavigationButtons();
+            UpdatePanelTransportStates();
         }
     }
 
@@ -1916,6 +2315,7 @@ public sealed partial class HomePage : Page
     {
         _shuffleEnabled = !_shuffleEnabled;
         UpdateNavigationButtons();
+        UpdatePanelTransportStates();
     }
 
     private void SleepTimer_Click(object sender, RoutedEventArgs e)
@@ -2124,6 +2524,12 @@ public sealed partial class HomePage : Page
             .Equals("Disabled", StringComparison.OrdinalIgnoreCase)
                 ? Visibility.Collapsed
                 : Visibility.Visible;
+        _nowPlayingPanelCollapsed = SettingsService.IsOn(SettingsService.InterfaceNowPlayingPanelCollapsed);
+        _panelDockLeft = SettingsService.Get(SettingsService.InterfaceNowPlayingPanelSide, "Right")
+            .Equals("Left", StringComparison.OrdinalIgnoreCase);
+        ApplyPanelSide(_panelDockLeft);
+        UpdatePanelTransportStates();
+        UpdateLyricsToggleVisual();
     }
 
     private void ApplyVisualizerSize()
@@ -2146,12 +2552,14 @@ public sealed partial class HomePage : Page
 
     private void ApplyPlayerBarLayout()
     {
+        // The layout customisation manages the VIDEO transport only; the
+        // music transport has its own fixed sketch layout.
         string[] defaultLayout =
         {
             "previous", "play", "stop", "next",
             "mute", "queue", "subtitles", "options", "fullscreen", "miniplayer"
         };
-        var layout = SettingsService.GetList(SettingsService.InterfacePlayerBarLayout);
+        var layout = SettingsService.GetList(SettingsService.InterfacePlayerBarLayout).ToList();
         if (layout.Count == 0)
         {
             layout = defaultLayout.ToList();
@@ -2171,11 +2579,14 @@ public sealed partial class HomePage : Page
             ["miniplayer"] = (MiniPlayerButton, TransportSecondaryPanel)
         };
 
-        foreach (var panel in new[] { TransportPrimaryPanel, TransportSecondaryPanel })
+        // Detach every layout-managed control from wherever it currently
+        // lives (panels, or the repeat badge host) before re-adding in
+        // layout order; reparenting without detaching throws.
+        foreach (var control in controls.Values)
         {
-            foreach (var button in panel.Children.OfType<Button>().ToList())
+            if (control.Element.Parent is Panel parent)
             {
-                panel.Children.Remove(button);
+                parent.Children.Remove(control.Element);
             }
         }
         if (VolumeSlider.Parent is StackPanel volumeParent)
@@ -2221,6 +2632,16 @@ public sealed partial class HomePage : Page
         var maximum = SettingsService.GetPercent(SettingsService.AudioMaxVolume, 100);
         VolumeSlider.Maximum = maximum;
         CompactVolumeSlider.Maximum = maximum;
+        PanelVolumeSlider.Maximum = maximum;
+        if (ImmersiveVolumeSlider is not null)
+        {
+            ImmersiveVolumeSlider.Maximum = maximum;
+        }
+
+        if (MusicVolumeSlider is not null)
+        {
+            MusicVolumeSlider.Maximum = maximum;
+        }
 
         var startup = SettingsService.Get(SettingsService.AudioStartupVolume, "Remember last volume");
         var value = startup.Equals("Remember last volume", StringComparison.OrdinalIgnoreCase)
@@ -2231,6 +2652,17 @@ public sealed partial class HomePage : Page
         _isSyncingVolume = true;
         VolumeSlider.Value = value;
         CompactVolumeSlider.Value = value;
+        PanelVolumeSlider.Value = value;
+        if (ImmersiveVolumeSlider is not null)
+        {
+            ImmersiveVolumeSlider.Value = value;
+        }
+
+        if (MusicVolumeSlider is not null)
+        {
+            MusicVolumeSlider.Value = value;
+        }
+
         _isSyncingVolume = false;
 
         ApplyVolumeToEngine(value);
@@ -3926,6 +4358,7 @@ public sealed partial class HomePage : Page
         UpdatePlaybackHeaderVisibility();
         UpdateTransportVisualMode();
         UpdateBackToTopButton();
+        RefreshNowPlayingPanel();
     }
 
     private void UpdatePlaybackHeaderVisibility()
@@ -3954,6 +4387,15 @@ public sealed partial class HomePage : Page
     {
         if (!_isPictureInPicture)
         {
+            return;
+        }
+
+        // Music compact is the Now Playing panel in miniature: it carries
+        // its own controls, so the transport chrome (seek/volume/title)
+        // would only duplicate and overlap at this size.
+        if (_isAudioPlayback)
+        {
+            CompactChrome.Visibility = Visibility.Collapsed;
             return;
         }
 
@@ -4027,6 +4469,11 @@ public sealed partial class HomePage : Page
 
     private void UpdateTransportVisualMode()
     {
+        // Separate transports: music gets the waveform bar, video the
+        // plain slider bar; they never share the stage.
+        MusicTransportContent.Visibility = _isAudioPlayback ? Visibility.Visible : Visibility.Collapsed;
+        VideoTransportContent.Visibility = _isAudioPlayback ? Visibility.Collapsed : Visibility.Visible;
+
         // Over the picture the transport and title strip are transparent; forcing
         // the dark theme keeps their glyphs and labels legible on light Windows.
         var overPicture = _isImmersivePlayer || _isFullScreen;
@@ -4112,6 +4559,10 @@ public sealed partial class HomePage : Page
             SettingsService.SubtitlesFeedbackDuration,
             0.5);
         FullScreenButton.Content = isFullScreen ? "\uE1CE" : "\uE1D0";
+        if (MusicFullScreenButton is not null)
+        {
+            MusicFullScreenButton.Content = isFullScreen ? "\uE1CE" : "\uE1D0";
+        }
         AutomationProperties.SetName(FullScreenButton, isFullScreen ? "Exit full screen" : "Full screen");
     }
 
@@ -4127,7 +4578,8 @@ public sealed partial class HomePage : Page
         _overlayTimer.IsRepeating = false;
         _overlayTimer.Tick += (_, _) =>
         {
-            if (!_autoHideEnabled || !IsPlaybackPlaying || _isSeeking || _isPointerOverTransport)
+            if (!_autoHideEnabled || !IsPlaybackPlaying || _isSeeking || _isPointerOverTransport
+                || ShouldShowCollapsedTransport())
             {
                 return;
             }
@@ -4298,6 +4750,14 @@ public sealed partial class HomePage : Page
         }
 
         SetPlaybackChromeVisible(true);
+        if (ImmersiveLyricsModeActive())
+        {
+            // The immersive music surface has its own seek and controls.
+            TransportBar.Visibility = Visibility.Collapsed;
+            _overlayTimer?.Stop();
+            return;
+        }
+
         if (_isFullScreen && !SettingsService.IsOn(SettingsService.InterfaceShowFullscreenControls, true))
         {
             TransportBar.Visibility = Visibility.Collapsed;
@@ -4334,7 +4794,9 @@ public sealed partial class HomePage : Page
         _isPointerOverTransport = true;
         _overlayTimer?.Stop();
         SetPlaybackChromeVisible(true);
-        TransportBar.Visibility = Visibility.Visible;
+        // The expanded Now Playing panel carries its own transport; never
+        // let the bottom bar reappear underneath it.
+        TransportBar.Visibility = ShouldShowNowPlayingPanel() ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void TransportBar_PointerExited(object sender, PointerRoutedEventArgs e)
@@ -4538,6 +5000,7 @@ public sealed partial class HomePage : Page
             _overlayTimer?.Start();
         }
         ClosePictureInPictureButton.Visibility = Visibility.Collapsed;
+        UpdateCompactMusicPanel();
         UpdatePlayButton();
         UpdateMuteButtons();
         if (!_isSyncingVolume)
@@ -4597,8 +5060,10 @@ public sealed partial class HomePage : Page
             presenter.IsAlwaysOnTop = true;
             presenter.IsMaximizable = false;
             presenter.IsMinimizable = false;
-            presenter.PreferredMinimumWidth = 640;
-            presenter.PreferredMinimumHeight = 260;
+            // Music compact is a small strip (cover + title + trio), so it
+            // is allowed to shrink well below the video PiP minimum.
+            presenter.PreferredMinimumWidth = _isAudioPlayback ? 420 : 640;
+            presenter.PreferredMinimumHeight = _isAudioPlayback ? 180 : 260;
             window.AppWindow.SetPresenter(presenter);
         }
         catch
@@ -4622,7 +5087,9 @@ public sealed partial class HomePage : Page
             // Optional full-bleed content; presentation above still applies.
         }
 
-        window.AppWindow.Resize(new Windows.Graphics.SizeInt32(760, 480));
+        window.AppWindow.Resize(_isAudioPlayback
+            ? new Windows.Graphics.SizeInt32(560, 220)
+            : new Windows.Graphics.SizeInt32(760, 480));
 
         SetImmersivePlayer(false);
         AttachPlaybackViewToPictureInPicture(host);
@@ -4710,6 +5177,7 @@ public sealed partial class HomePage : Page
         _pictureInPictureWindow = null;
         _isPictureInPicture = false;
         _isDraggingCompact = false;
+        UpdateCompactMusicPanel();
 
         if (showFullPlayer)
         {
@@ -4770,6 +5238,7 @@ public sealed partial class HomePage : Page
                 HidePlaybackViewInLibraryPreview();
             }
 
+            RefreshNowPlayingPanel();
             return;
         }
 
@@ -4829,6 +5298,710 @@ public sealed partial class HomePage : Page
 
         UpdateLibraryCardProgress();
         UpdatePlayButton();
+        RefreshNowPlayingPanel();
+    }
+
+    // ---- Music Now Playing side panel -------------------------------------
+    // Separate from the video player: it floats over the library screens
+    // while audio is active (no layout space taken), docks left/right via
+    // its handle, and collapses into the inline library transport card.
+
+    private bool ShouldShowNowPlayingPanel() =>
+        !_nowPlayingPanelCollapsed
+        && _isAudioPlayback
+        && HasPlaybackSource
+        && !_isPictureInPicture
+        && !_isImmersivePlayer
+        && !_isFullScreen
+        && LibraryView.Visibility == Visibility.Visible;
+
+    /// <summary>While the panel is collapsed in the library, the bottom
+    /// transport takes its place and stays (no auto-hide).</summary>
+    private bool ShouldShowCollapsedTransport() =>
+        _nowPlayingPanelCollapsed
+        && _isAudioPlayback
+        && HasPlaybackSource
+        && !_isPictureInPicture
+        && !_isImmersivePlayer
+        && !_isFullScreen
+        && LibraryView.Visibility == Visibility.Visible;
+
+    private void PanelExpandButton_Click(object sender, RoutedEventArgs e) =>
+        ExpandNowPlayingPanel();
+
+    private void RefreshNowPlayingPanel()
+    {
+        if (NowPlayingPanel is null)
+        {
+            return;
+        }
+
+        var showPanel = ShouldShowNowPlayingPanel();
+        var showTransport = ShouldShowCollapsedTransport();
+        NowPlayingPanel.Visibility = showPanel ? Visibility.Visible : Visibility.Collapsed;
+        if (PanelExpandButton is not null)
+        {
+            PanelExpandButton.Visibility = showTransport ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        if (showPanel)
+        {
+            // The side panel carries its own controls, so the bottom
+            // transport and the inline library card both stand down.
+            LibraryNowPlayingBar.Visibility = Visibility.Collapsed;
+            TransportBar.Visibility = Visibility.Collapsed;
+            _overlayTimer?.Stop();
+            PanelTrackTitle.Text = AudioTrackTitle.Text;
+            PanelTrackArtist.Text = AudioTrackArtist.Text;
+            PanelContextText.Text = $"Playing from {(_nowPlayingContext.Length > 0 ? _nowPlayingContext : "Library")}";
+            PanelCoverImage.Source = AudioCoverImage.Source;
+            PanelCoverImage.Visibility = AudioCoverImage.Visibility;
+            UpdatePanelTransportStates();
+            UpdateLyricsToggleVisual();
+            UpdateLyricsViewsVisibility();
+        }
+        else if (showTransport)
+        {
+            // Collapsed panel: the bottom transport stays visible instead
+            // (and persists; the auto-hide timer is stopped above).
+            LibraryNowPlayingBar.Visibility = Visibility.Collapsed;
+            TransportBar.Visibility = Visibility.Visible;
+            _overlayTimer?.Stop();
+        }
+
+        UpdateImmersiveLyricsSurface();
+        UpdateCompactMusicPanel();
+    }
+
+    /// <summary>In the Compact (PiP) window, music uses the Now Playing
+    /// panel in miniature instead of the centred audio surface.</summary>
+    private void UpdateCompactMusicPanel()
+    {
+        if (CompactMusicPanel is null)
+        {
+            return;
+        }
+
+        var show = _isPictureInPicture && _isAudioPlayback;
+        CompactMusicPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        AudioPlaybackSurface.Visibility = show
+            ? Visibility.Collapsed
+            : (_isAudioPlayback ? Visibility.Visible : Visibility.Collapsed);
+        if (show)
+        {
+            CompactMusicTitle.Text = AudioTrackTitle.Text;
+            CompactMusicArtist.Text = AudioTrackArtist.Text;
+            CompactMusicCoverImage.Source = AudioCoverImage.Source;
+            CompactMusicCoverImage.Visibility = AudioCoverImage.Visibility;
+        }
+    }
+
+    private void ApplyPanelSide(bool left)
+    {
+        _panelDockLeft = left;
+        NowPlayingPanel.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        SettingsService.Set(SettingsService.InterfaceNowPlayingPanelSide, left ? "Left" : "Right");
+    }
+
+    private void UpdatePanelTransportStates()
+    {
+        if (PanelShuffleButton is null)
+        {
+            return;
+        }
+
+        PanelShuffleButton.Opacity = _shuffleEnabled ? 1 : 0.65;
+        AutomationProperties.SetName(PanelShuffleButton, _shuffleEnabled ? "Shuffle on" : "Shuffle off");
+        PanelRepeatButton.Opacity = _repeatMode == 0 ? 0.65 : 1;
+        PanelRepeatOneBadge.Visibility = _repeatMode == 2 ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(PanelRepeatButton, _repeatMode switch
+        {
+            1 => "Repeat all",
+            2 => "Repeat one",
+            _ => "Repeat off"
+        });
+        if (MusicShuffleButton is not null)
+        {
+            MusicShuffleButton.Opacity = _shuffleEnabled ? 1 : 0.65;
+            AutomationProperties.SetName(MusicShuffleButton, _shuffleEnabled ? "Shuffle on" : "Shuffle off");
+        }
+
+        if (MusicRepeatButton is not null)
+        {
+            MusicRepeatButton.Opacity = _repeatMode == 0 ? 0.65 : 1;
+            MusicRepeatBadge.Visibility = _repeatMode == 2 ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(MusicRepeatButton, _repeatMode switch
+            {
+                1 => "Repeat all",
+                2 => "Repeat one",
+                _ => "Repeat off"
+            });
+        }
+
+        if (ImmersiveShuffleButton is not null)
+        {
+            ImmersiveShuffleButton.Opacity = _shuffleEnabled ? 1 : 0.65;
+            AutomationProperties.SetName(ImmersiveShuffleButton, _shuffleEnabled ? "Shuffle on" : "Shuffle off");
+        }
+
+        if (ImmersiveRepeatButton is not null)
+        {
+            ImmersiveRepeatButton.Opacity = _repeatMode == 0 ? 0.65 : 1;
+            ImmersiveRepeatBadge.Visibility = _repeatMode == 2 ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(ImmersiveRepeatButton, _repeatMode switch
+            {
+                1 => "Repeat all",
+                2 => "Repeat one",
+                _ => "Repeat off"
+            });
+        }
+    }
+
+    private void PanelCollapseButton_Click(object sender, RoutedEventArgs e)
+    {
+        _nowPlayingPanelCollapsed = true;
+        SettingsService.SetOn(SettingsService.InterfaceNowPlayingPanelCollapsed, true);
+        RefreshNowPlayingPanel();
+    }
+
+    private void LibraryPreviewHost_Tapped(object sender, TappedRoutedEventArgs e) =>
+        ExpandNowPlayingPanel();
+
+    private void ExpandNowPlayingPanel()
+    {
+        if (!_nowPlayingPanelCollapsed)
+        {
+            return;
+        }
+
+        _nowPlayingPanelCollapsed = false;
+        SettingsService.SetOn(SettingsService.InterfaceNowPlayingPanelCollapsed, false);
+        RefreshNowPlayingPanel();
+    }
+
+    private void PanelImmersiveButton_Click(object sender, RoutedEventArgs e)
+    {
+        // Immersive music: synced lyrics are the main content (the audio
+        // surface shrinks its cover and shows the lyrics instead).
+        _lyricsShown = true;
+        UpdateLyricsToggleVisual();
+        ShowFullPlayer();
+    }
+
+    private void PanelShuffleButton_Click(object sender, RoutedEventArgs e) =>
+        Shuffle_Click(sender, e);
+
+    private void PanelRepeatButton_Click(object sender, RoutedEventArgs e)
+    {
+        _repeatMode = (_repeatMode + 1) % 3;
+        UpdateNavigationButtons();
+        UpdatePanelTransportStates();
+    }
+
+    private void PanelHandle_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _panelDragging = true;
+        _panelDragStartX = e.GetCurrentPoint(ContentGrid).Position.X;
+        _panelDragDelta = 0;
+        if (sender is UIElement element)
+        {
+            element.CapturePointer(e.Pointer);
+        }
+
+        e.Handled = true;
+    }
+
+    private void PanelHandle_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_panelDragging)
+        {
+            return;
+        }
+
+        _panelDragDelta = e.GetCurrentPoint(ContentGrid).Position.X - _panelDragStartX;
+        var limit = Math.Max(0, NowPlayingPanel.ActualWidth);
+        var clamped = Math.Clamp(_panelDragDelta, -limit, limit);
+        NowPlayingPanel.RenderTransform = new CompositeTransform { TranslateX = clamped };
+    }
+
+    private void PanelHandle_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_panelDragging)
+        {
+            return;
+        }
+
+        _panelDragging = false;
+        NowPlayingPanel.RenderTransform = new CompositeTransform();
+        if (_panelDragDelta < -70)
+        {
+            ApplyPanelSide(true);
+        }
+        else if (_panelDragDelta > 70)
+        {
+            ApplyPanelSide(false);
+        }
+
+        _panelDragDelta = 0;
+        e.Handled = true;
+    }
+
+    private void PanelSeekSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (!_isUpdatingTimeline && !_isSeeking)
+        {
+            SeekToPanelTimelineValue();
+        }
+    }
+
+    private void PanelSeekSlider_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
+        _isSeeking = true;
+
+    private void PanelSeekSlider_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        _isSeeking = false;
+        SeekToPanelTimelineValue();
+    }
+
+    private void PanelSeekSlider_PointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (_isSeeking)
+        {
+            _isSeeking = false;
+            SeekToPanelTimelineValue();
+        }
+    }
+
+    private void SeekToPanelTimelineValue()
+    {
+        if (HasPlaybackSource && CurrentDurationMs > 0)
+        {
+            SetPositionMs((long)TimeSpan.FromSeconds(PanelSeekSlider.Value).TotalMilliseconds);
+        }
+    }
+
+    private void MusicTimelineSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (!_isUpdatingTimeline && !_isSeeking)
+        {
+            SeekToMusicTimelineValue();
+        }
+    }
+
+    private void MusicTimelineSlider_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
+        _isSeeking = true;
+
+    private void MusicTimelineSlider_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        _isSeeking = false;
+        SeekToMusicTimelineValue();
+    }
+
+    private void MusicTimelineSlider_PointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (_isSeeking)
+        {
+            _isSeeking = false;
+            SeekToMusicTimelineValue();
+        }
+    }
+
+    private void SeekToMusicTimelineValue()
+    {
+        if (HasPlaybackSource && CurrentDurationMs > 0 && MusicTimelineSlider is not null)
+        {
+            SetPositionMs((long)TimeSpan.FromSeconds(MusicTimelineSlider.Value).TotalMilliseconds);
+        }
+    }
+
+    private void PanelLyricsButton_Click(object sender, RoutedEventArgs e)
+    {
+        _lyricsShown = !_lyricsShown;
+        UpdateLyricsToggleVisual();
+        RefreshNowPlayingPanel();
+    }
+
+    private void UpdateLyricsToggleVisual()
+    {
+        if (PanelLyricsButton is null)
+        {
+            return;
+        }
+
+        if (_lyricsShown)
+        {
+            if (Application.Current.Resources.TryGetValue("BrandAccentBrush", out var resource) && resource is Brush accent)
+            {
+                PanelLyricsButton.Background = accent;
+            }
+
+            PanelLyricsButton.Foreground = new SolidColorBrush(Microsoft.UI.Colors.White);
+        }
+        else
+        {
+            PanelLyricsButton.ClearValue(Control.BackgroundProperty);
+            PanelLyricsButton.ClearValue(Control.ForegroundProperty);
+        }
+
+        AutomationProperties.SetName(PanelLyricsButton, _lyricsShown ? "Lyrics on" : "Lyrics");
+    }
+
+    private void UpdateLyricsViewsVisibility()
+    {
+        PanelArtworkHost.Visibility = _lyricsShown ? Visibility.Collapsed : Visibility.Visible;
+        PanelLyricsScroll.Visibility = _lyricsShown ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void PanelOutputButton_Click(object sender, RoutedEventArgs e) =>
+        await ShowNowPlayingOutputDialogAsync();
+
+    private async Task ShowNowPlayingOutputDialogAsync()
+    {
+        var devices = await EnumerateAudioOutputDevicesAsync();
+        var names = new List<string> { "System default" };
+        names.AddRange(devices.Select(device => string.IsNullOrWhiteSpace(device.Name) ? device.Id : device.Name));
+
+        var combo = new ComboBox
+        {
+            ItemsSource = names,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            SelectedIndex = 0
+        };
+        var current = SettingsService.Get(SettingsService.AudioOutputDevice);
+        for (var index = 0; index < devices.Count; index++)
+        {
+            if (string.Equals(devices[index].Id, current, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedIndex = index + 1;
+                break;
+            }
+        }
+
+        var hint = new TextBlock
+        {
+            Text = devices.Count == 0
+                ? "PLAY could not see any audio output devices. The system default will be used."
+                : "Applied immediately to the engine that is playing.",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.7,
+            Margin = new Thickness(0, 8, 0, 0)
+        };
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(combo);
+        content.Children.Add(hint);
+
+        var dialog = new ContentDialog
+        {
+            Title = "Audio output device",
+            Content = content,
+            PrimaryButtonText = "Apply",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        var selected = combo.SelectedIndex;
+        if (selected > 0 && selected <= devices.Count)
+        {
+            var device = devices[selected - 1];
+            SettingsService.Set(SettingsService.AudioOutputDevice, device.Id);
+            SettingsService.Set(SettingsService.AudioOutputDeviceName, string.IsNullOrWhiteSpace(device.Name) ? device.Id : device.Name);
+            ApplyAudioOutputDevice(device.Id);
+        }
+        else
+        {
+            SettingsService.Set(SettingsService.AudioOutputDevice, string.Empty);
+            SettingsService.Set(SettingsService.AudioOutputDeviceName, string.Empty);
+            ApplyAudioOutputDevice(string.Empty);
+        }
+    }
+
+    private bool ImmersiveLyricsModeActive() =>
+        (_isImmersivePlayer || _isFullScreen)
+        && _isAudioPlayback
+        && _lyricsShown
+        && _currentLyrics is { Count: > 0 };
+
+    private void UpdateImmersiveLyricsSurface()
+    {
+        if (ImmersiveMusicGrid is null)
+        {
+            return;
+        }
+
+        var lyricsMode = ImmersiveLyricsModeActive();
+        ImmersiveMusicGrid.Visibility = lyricsMode ? Visibility.Visible : Visibility.Collapsed;
+        if (ImmersiveLyricsPill is not null)
+        {
+            ImmersiveLyricsPill.Visibility = lyricsMode ? Visibility.Visible : Visibility.Collapsed;
+        }
+        AudioCenteredStack.Visibility = lyricsMode ? Visibility.Collapsed : Visibility.Visible;
+        // One centred context line only: in lyrics mode the header's album
+        // title (left-aligned in its column) would duplicate and misalign
+        // with the centred "Playing from ..." line.
+        AudioHeaderTitle.Visibility = lyricsMode
+            ? Visibility.Collapsed
+            : (_isAudioPlayback ? Visibility.Visible : Visibility.Collapsed);
+        if (lyricsMode)
+        {
+            // The immersive surface carries its own seek and controls, so
+            // the floating transport stands down while it is showing.
+            TransportBar.Visibility = Visibility.Collapsed;
+            // The immersive waveform track only has a measurable width once
+            // the grid is shown; rebuild bars after layout.
+            DispatcherQueue.TryEnqueue(() => BuildWaveform());
+            ImmersiveContextText.Text = $"Playing from {(_nowPlayingContext.Length > 0 ? _nowPlayingContext : "Library")}";
+            ImmersiveTrackTitle.Text = AudioTrackTitle.Text;
+            ImmersiveTrackArtist.Text = AudioTrackArtist.Text;
+            ImmersiveCoverImage.Source = AudioCoverImage.Source;
+            ImmersiveCoverImage.Visibility = AudioCoverImage.Visibility;
+            if (ImmersiveBackdropImage is not null)
+            {
+                ImmersiveBackdropImage.Source = AudioCoverImage.Source;
+                ImmersiveBackdropImage.Visibility = AudioCoverImage.Source is null
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+            }
+        }
+    }
+
+    private void ImmersiveLyricsButton_Click(object sender, RoutedEventArgs e)
+    {
+        _lyricsShown = false;
+        UpdateLyricsToggleVisual();
+        RefreshNowPlayingPanel();
+    }
+
+    private void ImmersiveSeekSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (!_isUpdatingTimeline && !_isSeeking)
+        {
+            SeekToImmersiveTimelineValue();
+        }
+    }
+
+    private void ImmersiveSeekSlider_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
+        _isSeeking = true;
+
+    private void ImmersiveSeekSlider_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        _isSeeking = false;
+        SeekToImmersiveTimelineValue();
+    }
+
+    private void ImmersiveSeekSlider_PointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (_isSeeking)
+        {
+            _isSeeking = false;
+            SeekToImmersiveTimelineValue();
+        }
+    }
+
+    private void SeekToImmersiveTimelineValue()
+    {
+        if (HasPlaybackSource && CurrentDurationMs > 0)
+        {
+            SetPositionMs((long)TimeSpan.FromSeconds(ImmersiveSeekSlider.Value).TotalMilliseconds);
+        }
+    }
+
+    private async Task RefreshLyricsForCurrentTrackAsync(MediaItem? item, StorageFile file)
+    {
+        if (!_isAudioPlayback)
+        {
+            return;
+        }
+
+        var title = !string.IsNullOrWhiteSpace(item?.Title)
+            ? item.Title
+            : System.IO.Path.GetFileNameWithoutExtension(file.Name);
+        var artist = item?.Artist ?? string.Empty;
+        var album = item?.Album ?? string.Empty;
+        var key = $"{artist}|{title}".ToLowerInvariant();
+        if (string.Equals(key, _lyricsKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lyricsKey = key;
+        _currentLyrics = null;
+        _currentLyricsSynced = false;
+        _lyricsNotFound = false;
+        _currentLyricsLineIndex = -1;
+        PopulateLyricsViews();
+
+        try
+        {
+            var duration = CurrentDurationMs > 0 ? CurrentDurationMs / 1000d : 0;
+            var result = await LyricsService.GetAsync(title, artist, album, duration);
+            if (!string.Equals(_lyricsKey, key, StringComparison.Ordinal)
+                || !string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _currentLyrics = result?.Lines;
+            _currentLyricsSynced = result?.Synced ?? false;
+            _lyricsNotFound = result is null;
+            PopulateLyricsViews();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Lyrics could not be loaded: {exception.Message}");
+            if (string.Equals(_lyricsKey, key, StringComparison.Ordinal))
+            {
+                _lyricsNotFound = true;
+                PopulateLyricsViews();
+            }
+        }
+    }
+
+    private void PopulateLyricsViews()
+    {
+        _panelLyricsBlocks.Clear();
+        _immersiveLyricsBlocks.Clear();
+        PanelLyricsLines?.Children.Clear();
+        ImmersiveLyricsLines?.Children.Clear();
+        _currentLyricsLineIndex = -1;
+
+        if (_currentLyrics is null || _currentLyrics.Count == 0)
+        {
+            var message = _lyricsNotFound ? "No lyrics found for this track." : "Searching for lyrics…";
+            PanelLyricsLines?.Children.Add(CreateLyricsBlock(message, 14));
+            ImmersiveLyricsLines?.Children.Add(CreateLyricsBlock(message, 18));
+        }
+        else
+        {
+            foreach (var line in _currentLyrics)
+            {
+                var panelBlock = CreateLyricsBlock(line.Text, 15);
+                PanelLyricsLines?.Children.Add(panelBlock);
+                _panelLyricsBlocks.Add(panelBlock);
+                var immersiveBlock = CreateLyricsBlock(line.Text, 28, center: false);
+                ImmersiveLyricsLines?.Children.Add(immersiveBlock);
+                _immersiveLyricsBlocks.Add(immersiveBlock);
+            }
+        }
+
+        UpdateLyricsViewsVisibility();
+        UpdateImmersiveLyricsSurface();
+        UpdateLyricsHighlight(TimeSpan.FromMilliseconds(CurrentPositionMs));
+    }
+
+    private TextBlock CreateLyricsBlock(string text, double fontSize, bool center = true)
+    {
+        Brush foreground = Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var resource) && resource is Brush brush
+            ? brush
+            : new SolidColorBrush(Microsoft.UI.Colors.Gray);
+        return new TextBlock
+        {
+            Tag = fontSize,
+            Text = string.IsNullOrWhiteSpace(text) ? " " : text,
+            FontSize = fontSize,
+            FontWeight = Microsoft.UI.Text.FontWeights.Normal,
+            Foreground = foreground,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = center ? TextAlignment.Center : TextAlignment.Left,
+            HorizontalAlignment = center ? HorizontalAlignment.Center : HorizontalAlignment.Stretch
+        };
+    }
+
+    private void UpdateLyricsHighlight(TimeSpan position)
+    {
+        if (_currentLyrics is null || _currentLyrics.Count == 0 || !_currentLyricsSynced)
+        {
+            return;
+        }
+
+        var index = _currentLyricsLineIndex;
+        while (index + 1 < _currentLyrics.Count && _currentLyrics[index + 1].Time <= position)
+        {
+            index++;
+        }
+
+        while (index >= 0 && _currentLyrics[index].Time > position)
+        {
+            index--;
+        }
+
+        if (index == _currentLyricsLineIndex)
+        {
+            return;
+        }
+
+        _currentLyricsLineIndex = index;
+        RestyleLyricsBlocks(_panelLyricsBlocks, index);
+        RestyleLyricsBlocks(_immersiveLyricsBlocks, index);
+        if (index >= 0)
+        {
+            ScrollLyricsBlockIntoView(PanelLyricsScroll, _panelLyricsBlocks, index);
+            ScrollLyricsBlockIntoView(ImmersiveLyricsScroll, _immersiveLyricsBlocks, index);
+        }
+    }
+
+    private static void RestyleLyricsBlocks(List<TextBlock> blocks, int currentIndex)
+    {
+        Brush? secondary = Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var secondaryResource) && secondaryResource is Brush secondaryBrush
+            ? secondaryBrush
+            : null;
+        Brush? accent = Application.Current.Resources.TryGetValue("TextFillColorPrimaryBrush", out var accentResource) && accentResource is Brush accentBrush
+            ? accentBrush
+            : null;
+        for (var index = 0; index < blocks.Count; index++)
+        {
+            var active = index == currentIndex;
+            var distance = Math.Abs(index - currentIndex);
+            blocks[index].FontWeight = active
+                ? Microsoft.UI.Text.FontWeights.SemiBold
+                : Microsoft.UI.Text.FontWeights.Normal;
+            // Apple-Music style distance fade: current line full and larger,
+            // neighbours dimmer, far lines barely there.
+            blocks[index].Opacity = distance switch
+            {
+                0 => 1,
+                1 => 0.6,
+                2 => 0.4,
+                _ => 0.25
+            };
+            if (blocks[index].Tag is double baseSize)
+            {
+                blocks[index].FontSize = baseSize * (distance == 0 ? 1.3 : distance == 1 ? 1.05 : 1.0);
+            }
+            if (active && accent is not null)
+            {
+                blocks[index].Foreground = accent;
+            }
+            else if (secondary is not null)
+            {
+                blocks[index].Foreground = secondary;
+            }
+        }
+    }
+
+    private static void ScrollLyricsBlockIntoView(ScrollViewer? scroll, List<TextBlock> blocks, int index)
+    {
+        if (scroll is null || scroll.Visibility != Visibility.Visible || index < 0 || index >= blocks.Count)
+        {
+            return;
+        }
+
+        try
+        {
+            var block = blocks[index];
+            var offset = block.TransformToVisual(scroll.Content as UIElement)
+                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+            var target = Math.Max(0, offset - (scroll.ViewportHeight / 2) + (block.ActualHeight / 2));
+            scroll.ChangeView(null, target, null, true);
+        }
+        catch (Exception)
+        {
+            // Layout is not ready yet; the next line change retries.
+        }
     }
 
     private void SetLibraryPreviewFallback(StorageFile? file)
@@ -6530,6 +7703,8 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
     /// surface, falling back to the generated artwork when there is none.</summary>
     private async Task LoadAudioCoverAsync(StorageFile file, MediaItem? item)
     {
+        _ = RefreshLyricsForCurrentTrackAsync(item, file);
+        _ = AnalyzeWaveformForCurrentTrackAsync(file);
         BitmapImage? bitmap = item?.Thumbnail as BitmapImage;
         bitmap ??= await LoadOnlineCoverForFileAsync(file);
         bitmap ??= await CreateLibraryThumbnailAsync(file, isAudio: true);
@@ -6540,6 +7715,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
         AudioCoverImage.Source = bitmap;
         AudioCoverImage.Visibility = bitmap is null ? Visibility.Collapsed : Visibility.Visible;
+        RefreshNowPlayingPanel();
     }
 
     /// <summary>Prepares a last.fm scrobble candidate for the file that just
@@ -6799,18 +7975,39 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         _isUpdatingTimeline = true;
         TimelineSlider.Maximum = Math.Max(1, duration.TotalSeconds);
         CompactTimelineSlider.Maximum = Math.Max(1, duration.TotalSeconds);
+        PanelSeekSlider.Maximum = Math.Max(1, duration.TotalSeconds);
+        if (MusicTimelineSlider is not null)
+        {
+            MusicTimelineSlider.Maximum = Math.Max(1, duration.TotalSeconds);
+        }
+        if (ImmersiveSeekSlider is not null)
+        {
+            ImmersiveSeekSlider.Maximum = Math.Max(1, duration.TotalSeconds);
+        }
         if (!_isSeeking)
         {
             TimelineSlider.Value = Math.Clamp(position.TotalSeconds, TimelineSlider.Minimum, TimelineSlider.Maximum);
             CompactTimelineSlider.Value = Math.Clamp(position.TotalSeconds, CompactTimelineSlider.Minimum, CompactTimelineSlider.Maximum);
+            PanelSeekSlider.Value = Math.Clamp(position.TotalSeconds, PanelSeekSlider.Minimum, PanelSeekSlider.Maximum);
+            if (MusicTimelineSlider is not null)
+            {
+                MusicTimelineSlider.Value = Math.Clamp(position.TotalSeconds, MusicTimelineSlider.Minimum, MusicTimelineSlider.Maximum);
+            }
+            if (ImmersiveSeekSlider is not null)
+            {
+                ImmersiveSeekSlider.Value = Math.Clamp(position.TotalSeconds, ImmersiveSeekSlider.Minimum, ImmersiveSeekSlider.Maximum);
+            }
         }
 
         _isUpdatingTimeline = false;
         UpdateWaveform(GetPlaybackRatio());
+        UpdateWaveformMotion(position);
+        UpdateLyricsHighlight(position);
 
         UpdatePlayButton();
 
         if (!_isPictureInPicture
+            && !ImmersiveLyricsModeActive()
             && LibraryView.Visibility != Visibility.Visible
             && PlaybackView.Visibility == Visibility.Visible)
         {
@@ -6844,6 +8041,33 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         CompactPosition.Text = position;
         CompactDuration.Text = duration;
         CompactRemaining.Text = remaining;
+        PanelPositionText.Text = position;
+        PanelDurationText.Text = duration;
+        if (VideoPositionText is not null)
+        {
+            VideoPositionText.Text = position;
+        }
+
+        if (VideoDurationText is not null)
+        {
+            VideoDurationText.Text = duration;
+        }
+
+        if (VideoRemainingText is not null)
+        {
+            VideoRemainingText.Text = remaining;
+        }
+
+        if (ImmersivePositionText is not null)
+        {
+            ImmersivePositionText.Text = position;
+        }
+
+        if (ImmersiveDurationText is not null)
+        {
+            // Reference shows elapsed / remaining at the seek ends.
+            ImmersiveDurationText.Text = remaining;
+        }
     }
 
     private void TimelineSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -6931,10 +8155,40 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         MiniPlayButton.Content = glyph;
         CompactPlayButton.Content = glyph;
         LibraryPlayPauseButton.Content = glyph;
+        PanelPlayButton.Content = glyph;
+        if (ImmersivePlayButton is not null)
+        {
+            ImmersivePlayButton.Content = glyph;
+        }
+
+        if (CompactMusicPlayButton is not null)
+        {
+            CompactMusicPlayButton.Content = glyph;
+        }
+
+        if (MusicPlayButton is not null)
+        {
+            MusicPlayButton.Content = glyph;
+        }
         AutomationProperties.SetName(PlayButton, name);
         AutomationProperties.SetName(MiniPlayButton, name);
         AutomationProperties.SetName(CompactPlayButton, name);
         AutomationProperties.SetName(LibraryPlayPauseButton, name);
+        AutomationProperties.SetName(PanelPlayButton, name);
+        if (ImmersivePlayButton is not null)
+        {
+            AutomationProperties.SetName(ImmersivePlayButton, name);
+        }
+
+        if (CompactMusicPlayButton is not null)
+        {
+            AutomationProperties.SetName(CompactMusicPlayButton, name);
+        }
+
+        if (MusicPlayButton is not null)
+        {
+            AutomationProperties.SetName(MusicPlayButton, name);
+        }
         _mediaSession?.SetPlaybackStatus(HasPlaybackSource, isPlaying);
         UpdateCompactChromeVisibility();
     }
@@ -8775,6 +10029,12 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         AudioTrackTitle.Text = audioItem?.Title ?? file.Name;
         AudioTrackArtist.Text = string.IsNullOrWhiteSpace(audioItem?.Artist) ? "Unknown artist" : audioItem.Artist;
         AudioTrackAlbum.Text = string.IsNullOrWhiteSpace(audioItem?.Album) ? "Unknown album" : audioItem.Album;
+        // "Playing from" is the collection the track was started from:
+        // the drilled-in group/folder if any, else the album tag.
+        _nowPlayingContext =
+            !string.IsNullOrWhiteSpace(_selectedMetadataGroup) ? _selectedMetadataGroup :
+            !string.IsNullOrWhiteSpace(_selectedFolderPath) ? System.IO.Path.GetFileName(_selectedFolderPath.TrimEnd('\\', '/')) :
+            !string.IsNullOrWhiteSpace(audioItem?.Album) ? audioItem.Album : "Library";
         MiniTrackTitle.Text = audioItem?.Title ?? file.Name;
         MiniTrackSubtitle.Text = string.IsNullOrWhiteSpace(audioItem?.Artist) ? "" : audioItem.Artist;
         UpdateLibraryNowPlayingBar();
@@ -9736,9 +10996,40 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
     {
         PreviousButton.IsEnabled = _currentMediaIndex > 0 || (_currentMediaIndex == 0 && _repeatMode == 1);
         CompactPreviousButton.IsEnabled = PreviousButton.IsEnabled;
+        PanelPreviousButton.IsEnabled = PreviousButton.IsEnabled;
         NextButton.IsEnabled = _currentMediaIndex >= 0
             && (_currentMediaIndex < _mediaItems.Count - 1 || _repeatMode == 1 || _shuffleEnabled);
         CompactNextButton.IsEnabled = NextButton.IsEnabled;
+        PanelNextButton.IsEnabled = NextButton.IsEnabled;
+        if (ImmersivePrevButton is not null)
+        {
+            ImmersivePrevButton.IsEnabled = PreviousButton.IsEnabled;
+        }
+
+        if (ImmersiveNextButton is not null)
+        {
+            ImmersiveNextButton.IsEnabled = NextButton.IsEnabled;
+        }
+
+        if (CompactMusicPrevButton is not null)
+        {
+            CompactMusicPrevButton.IsEnabled = PreviousButton.IsEnabled;
+        }
+
+        if (CompactMusicNextButton is not null)
+        {
+            CompactMusicNextButton.IsEnabled = NextButton.IsEnabled;
+        }
+
+        if (MusicPreviousButton is not null)
+        {
+            MusicPreviousButton.IsEnabled = PreviousButton.IsEnabled;
+        }
+
+        if (MusicNextButton is not null)
+        {
+            MusicNextButton.IsEnabled = NextButton.IsEnabled;
+        }
     }
 
     private void UpdateTransportAvailability()
@@ -9747,13 +11038,52 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         var hasSource = HasPlaybackSource;
         PlayButton.IsEnabled = hasSource;
         StopButton.IsEnabled = hasSource;
+        TransportAddButton.IsEnabled = hasSource;
+        if (MusicStopButton is not null)
+        {
+            MusicStopButton.IsEnabled = hasSource;
+        }
+
+        if (MusicPlayButton is not null)
+        {
+            MusicPlayButton.IsEnabled = hasSource;
+        }
+
+        if (MusicTimelineSlider is not null)
+        {
+            MusicTimelineSlider.IsEnabled = hasSource;
+        }
         LibraryPlayPauseButton.IsEnabled = hasSource;
         CompactPlayButton.IsEnabled = hasSource;
+        PanelPlayButton.IsEnabled = hasSource;
+        if (ImmersivePlayButton is not null)
+        {
+            ImmersivePlayButton.IsEnabled = hasSource;
+        }
+
+        if (CompactMusicPlayButton is not null)
+        {
+            CompactMusicPlayButton.IsEnabled = hasSource;
+        }
         TimelineSlider.IsEnabled = hasSource;
         CompactTimelineSlider.IsEnabled = hasSource;
+        PanelSeekSlider.IsEnabled = hasSource;
+        if (ImmersiveSeekSlider is not null)
+        {
+            ImmersiveSeekSlider.IsEnabled = hasSource;
+        }
         FullScreenButton.IsEnabled = hasSource;
         CompactFullScreenButton.IsEnabled = hasSource;
         MiniPlayerButton.IsEnabled = hasSource;
+        if (MusicFullScreenButton is not null)
+        {
+            MusicFullScreenButton.IsEnabled = hasSource;
+        }
+
+        if (MusicMiniPlayerButton is not null)
+        {
+            MusicMiniPlayerButton.IsEnabled = hasSource;
+        }
 
         // Keep the floating transport clear of the library grid when it is present.
         LibraryView.Padding = hasSource
@@ -10024,6 +11354,24 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         {
             _isSyncingVolume = true;
             CompactVolumeSlider.Value = e.NewValue;
+            _isSyncingVolume = false;
+        }
+        if (PanelVolumeSlider is not null && !ReferenceEquals(sender, PanelVolumeSlider))
+        {
+            _isSyncingVolume = true;
+            PanelVolumeSlider.Value = e.NewValue;
+            _isSyncingVolume = false;
+        }
+        if (ImmersiveVolumeSlider is not null && !ReferenceEquals(sender, ImmersiveVolumeSlider))
+        {
+            _isSyncingVolume = true;
+            ImmersiveVolumeSlider.Value = e.NewValue;
+            _isSyncingVolume = false;
+        }
+        if (MusicVolumeSlider is not null && !ReferenceEquals(sender, MusicVolumeSlider))
+        {
+            _isSyncingVolume = true;
+            MusicVolumeSlider.Value = e.NewValue;
             _isSyncingVolume = false;
         }
 

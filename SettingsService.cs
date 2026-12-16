@@ -41,6 +41,8 @@ public static class SettingsService
     public const string InterfacePopupDuration = "Interface.PopupDuration";
     public const string InterfacePlaylistTree = "Interface.ShowPlaylistTree";
     public const string InterfacePlayerBarLayout = "Interface.PlayerBarLayout";
+    public const string InterfaceNowPlayingPanelSide = "Interface.NowPlayingPanelSide";
+    public const string InterfaceNowPlayingPanelCollapsed = "Interface.NowPlayingPanelCollapsed";
 
     public const string PrivacySaveRecents = "Privacy.SaveRecentlyPlayed";
     public const string PrivacyRememberPosition = "Privacy.RememberPlaybackPosition";
