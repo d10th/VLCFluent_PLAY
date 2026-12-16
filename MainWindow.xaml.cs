@@ -61,7 +61,7 @@ public sealed partial class MainWindow : Window
     private string _lastNetworkStateKey = string.Empty;
     private Windows.UI.Color _lastNetworkColor;
     private string _lastNetworkName = "Wi-Fi";
-    private string _lastNetworkStateText = "Online";
+    private string _lastNetworkStateText = "Connected";
 
     public MainWindow()
     {
@@ -971,7 +971,7 @@ public sealed partial class MainWindow : Window
                 case NetworkConnectivityLevel.InternetAccess:
                     glyph = isWlan ? "\uE4EA" : "\uEB5A";
                     color = secondary;
-                    stateText = "Online";
+                    stateText = "Connected";
                     break;
                 case NetworkConnectivityLevel.LocalAccess:
                     glyph = isWlan ? "\uE4EE" : "\uEB5A";

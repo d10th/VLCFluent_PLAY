@@ -7265,15 +7265,15 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 buttonSlot = LibraryButtonSlot;
             }
 
-            if (ReferenceEquals(TopOpenButton.Parent, buttonSlot)
+            if (ReferenceEquals(TopActionsPanel.Parent, buttonSlot)
                 && ReferenceEquals(StatusClusterPanel.Parent, statusSlot))
             {
                 return;
             }
 
-            DetachElement(TopOpenButton);
+            DetachElement(TopActionsPanel);
             DetachElement(StatusClusterPanel);
-            buttonSlot.Child = TopOpenButton;
+            buttonSlot.Child = TopActionsPanel;
             statusSlot.Child = StatusClusterPanel;
             UpdateStatusClusterResponsive();
         }
@@ -7311,7 +7311,6 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
     {
         StatusNetworkIcon.Glyph = glyph;
         StatusNetworkIcon.Foreground = new SolidColorBrush(color);
-        StatusNetworkName.Text = networkName;
         StatusNetworkState.Text = stateText;
         ToolTipService.SetToolTip(StatusNetworkBlock, $"{networkName}: {stateText}");
     }
@@ -8277,6 +8276,11 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 .Concat(_libraryItems.Where(item => GetItemCategory(item) == category
                     && !recentKeys.Contains(item.File?.Path ?? item.Title)))
                 .ToList();
+            if (_librarySort != "Default")
+            {
+                allCategoryItems = ApplyLibrarySort(allCategoryItems).ToList();
+            }
+
             List<MediaItem> visible;
             if (expanded)
             {
@@ -8302,29 +8306,35 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 category, visible, isRecents: true, recentsExpanded: expanded);
             if (allCategoryItems.Count > rowCount)
             {
+                // Spotify-style "Show all": accent text button in the
+                // heading row — no extra row of height and no overlap
+                // with tiles (the previous bottom-right pill overlay
+                // covered the peek tile's meta line).
+                var heading = (TextBlock)section.Children[0];
+                section.Children.RemoveAt(0);
+                var headingRow = new Grid { ColumnSpacing = 16 };
+                headingRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                headingRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                headingRow.Children.Add(heading);
                 var showMoreButton = new Button
                 {
                     Content = expanded ? "Show less" : "Show more",
                     Tag = category,
                     HorizontalAlignment = HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Bottom,
-                    Margin = new Thickness(0, 0, 4, 6),
+                    VerticalAlignment = VerticalAlignment.Center,
                     Padding = new Thickness(10, 4, 10, 4),
-                    Background = new SolidColorBrush(Windows.UI.Color.FromArgb(128, 0, 0, 0)),
+                    Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
                     BorderThickness = new Thickness(0),
-                    CornerRadius = new CornerRadius(14)
+                    Foreground = GetBrandAccentBrush(),
+                    FontSize = 13,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
                 };
+                Grid.SetColumn(showMoreButton, 1);
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
                     showMoreButton, $"Show more {category} recents");
                 showMoreButton.Click += RecentsCategoryShowMore_Click;
-                // Overlay on the grid's bottom-right padding instead of
-                // adding a full button row between sections.
-                var gridView = (GridView)section.Children[1];
-                section.Children.RemoveAt(1);
-                var host = new Grid();
-                host.Children.Add(gridView);
-                host.Children.Add(showMoreButton);
-                section.Children.Insert(1, host);
+                headingRow.Children.Add(showMoreButton);
+                section.Children.Insert(0, headingRow);
             }
 
             RecentsCategorySections.Children.Add(section);
