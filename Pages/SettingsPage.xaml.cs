@@ -467,34 +467,13 @@ public sealed partial class SettingsPage : Page
             }, Advanced: true)
         }),
 
-        new SettingsCategory("recording", "Recording", "Recording, Casting & Streaming Out", new[]
+        new SettingsCategory("recording", "Recording", "Recording", new[]
         {
             Sec("Recording",
                 U(X("Save recordings to", "~/Videos")),
                 B("Save folder", "Browse", "browse"),
                 T("Record without re-encoding when possible", true)),
-            Sec("Casting",
-                T("Discover cast devices", true),
-                C("Cast quality", "Automatic", "Automatic", "High", "Low")),
-            Sec("Streaming",
-                T("Play locally while streaming", true),
-                T("Include audio", true),
-                T("Include video", true),
-                T("include subtitles", true),
-                C("Encoding preset", "Medium", "Medium", "Fast", "Slow"),
-                C("Tuning", "None", "None", "Film", "Animation")),
             new SettingSection("Advanced Options", new[] { I("No additional recording options are available.") }, Advanced: true)
-        }),
-
-        new SettingsCategory("extensions", "Extensions", "Add-ons & Scripts", new[]
-        {
-            Sec("Add-ons",
-                X("Find extensions"),
-                B("Find more extensions", "Find more", "browse"),
-                B("Add", "Add", "browse"),
-                B("Remove", "Remove", "browse"),
-                T("Load add-ons on startup", true)),
-            new SettingSection("Advanced Options", new[] { I("No installed add-ons are available.") }, Advanced: true)
         }),
 
         // Rendered specially in RenderCategory (rich content, not rows):
@@ -516,7 +495,6 @@ public sealed partial class SettingsPage : Page
         ["network"] = "\uE288",
         ["performance"] = "\uE628",
         ["recording"] = "\uE3EE",
-        ["extensions"] = "\uE3D4",
         ["about"] = "\uE2CE"
     };
 
@@ -665,17 +643,7 @@ public sealed partial class SettingsPage : Page
         "Clock reference averaging",
         "Save recordings to",
         "Save folder",
-        "Record without re-encoding when possible",
-        "Discover cast devices",
-        "Cast quality",
-        "Play locally while streaming",
-        "Include audio",
-        "Include video",
-        "include subtitles",
-        "Encoding preset",
-        "Tuning",
-        "Find extensions",
-        "Load add-ons on startup"
+        "Record without re-encoding when possible"
     };
 
     private string _currentCategoryId = "general";
@@ -1542,7 +1510,7 @@ public sealed partial class SettingsPage : Page
         };
         SelectComboBoxValue(combo, stored, row.Value ?? string.Empty);
 
-        combo.SelectionChanged += (_, _) =>
+        combo.SelectionChanged += async (_, _) =>
         {
             var value = GetComboBoxValue(combo);
             if (string.IsNullOrWhiteSpace(value))
@@ -1559,9 +1527,12 @@ public sealed partial class SettingsPage : Page
             }
             else if (row.Action == "playback-engine")
             {
-                _ = App.MainWindow is MainWindow window
-                    ? window.ApplyHomePlaybackEngineAsync(value)
-                    : Task.CompletedTask;
+                if (App.MainWindow is MainWindow window)
+                {
+                    await window.ApplyHomePlaybackEngineAsync(value);
+                }
+
+                await PromptRestartForEngineChangeAsync();
             }
             else if (row.Action == "theme")
             {
@@ -1688,6 +1659,53 @@ public sealed partial class SettingsPage : Page
         return card;
     }
 
+    /// <summary>Engine switches only fully take effect on restart (the
+    /// libVLC instance is created once at startup); prompt instead of
+    /// silently applying a half-switched state.</summary>
+    private static async Task PromptRestartForEngineChangeAsync()
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "Restart PLAY?",
+            Content = "The playback engine change takes full effect after restarting PLAY. Restart now?",
+            PrimaryButtonText = "Restart now",
+            CloseButtonText = "Later",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = App.MainWindow?.Content is FrameworkElement root ? root.XamlRoot : null
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        // If RequestRestartAsync returns at all, the OS did not restart us
+        // (success never returns to this code), so relaunch explicitly.
+        try
+        {
+            var failure = await Windows.ApplicationModel.Core.CoreApplication.RequestRestartAsync(string.Empty);
+            AppLogger.Log("Warning", $"Engine-change restart request did not restart the app: {failure}");
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Engine-change restart request failed: {exception.Message}");
+        }
+
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(exe))
+            {
+                System.Diagnostics.Process.Start(exe);
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Engine-change relaunch failed: {exception.Message}");
+        }
+
+        Application.Current.Exit();
+    }
+
     private async void SettingAction_Click(object sender, RoutedEventArgs e)
     {
         if (sender is HyperlinkButton { Tag: string linkAction })
@@ -1701,10 +1719,13 @@ public sealed partial class SettingsPage : Page
             if (linkAction == "engine-libvlc")
             {
                 SettingsService.Set(SettingsService.PlaybackEngine, "libVLC");
-                _ = App.MainWindow is MainWindow engineWindow
-                    ? engineWindow.ApplyHomePlaybackEngineAsync("libVLC")
-                    : Task.CompletedTask;
+                if (App.MainWindow is MainWindow engineWindow)
+                {
+                    await engineWindow.ApplyHomePlaybackEngineAsync("libVLC");
+                }
+
                 RenderCategory(_currentCategoryId);
+                await PromptRestartForEngineChangeAsync();
                 return;
             }
         }
@@ -1830,59 +1851,10 @@ public sealed partial class SettingsPage : Page
                     await ShowInfoDialogAsync("Snapshots", $"Snapshots will be saved to {snapshotFolder.Path}.");
                 }
                 break;
-            case "Find more extensions":
-                await Windows.System.Launcher.LaunchUriAsync(new Uri("https://addons.videolan.org/"));
-                break;
-            case "Add":
-                var extensionFile = await PickFileAsync("Add an extension", ".dll", ".vlp", ".lua", ".zip");
-                if (extensionFile is not null)
-                {
-                    var paths = SettingsService.GetList("Extensions.Paths").ToList();
-                    if (!paths.Contains(extensionFile.Path, StringComparer.OrdinalIgnoreCase))
-                    {
-                        paths.Add(extensionFile.Path);
-                        SettingsService.Set("Extensions.Paths", string.Join(';', paths));
-                    }
-                    await ShowInfoDialogAsync("Extension added", $"{extensionFile.Name} was added. {paths.Count} extension(s) are registered.");
-                }
-                break;
-            case "Remove":
-                await RemoveExtensionAsync();
-                break;
             default:
                 await ShowInfoDialogAsync(action.Label, "This browse action is not available in this build of PLAY.");
                 break;
         }
-    }
-
-    private static async Task RemoveExtensionAsync()
-    {
-        var paths = SettingsService.GetList("Extensions.Paths").ToList();
-        if (paths.Count == 0)
-        {
-            await ShowInfoDialogAsync("Remove extension", "No extensions have been added.");
-            return;
-        }
-
-        var list = new ListView { ItemsSource = paths, SelectionMode = ListViewSelectionMode.Single };
-        list.SelectedIndex = 0;
-        var dialog = new ContentDialog
-        {
-            Title = "Remove extension",
-            Content = list,
-            PrimaryButtonText = "Remove",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = App.MainWindow?.Content is FrameworkElement root ? root.XamlRoot : null
-        };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || list.SelectedItem is not string selected)
-        {
-            return;
-        }
-
-        paths.Remove(selected);
-        SettingsService.Set("Extensions.Paths", string.Join(';', paths));
-        await ShowInfoDialogAsync("Extension removed", $"{selected} was removed.");
     }
 
     private async Task CustomizePlayerBarAsync()
