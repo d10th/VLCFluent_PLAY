@@ -2292,11 +2292,35 @@ public sealed partial class SettingsPage : Page
             var captured = index;
             sliders[index].ValueChanged += (_, args) =>
             {
-                readouts[captured].Text = args.NewValue.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-                if (!applyingPreset && presetBox.SelectedItem is string selected
-                    && !selected.Equals("Custom", StringComparison.OrdinalIgnoreCase))
+                try
                 {
-                    presetBox.SelectedItem = "Custom";
+                    readouts[captured].Text = args.NewValue.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                    if (!applyingPreset && presetBox.SelectedItem is string selected
+                        && !selected.Equals("Custom", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Changing the ComboBox selection synchronously inside a
+                        // slider drag re-enters the visual tree mid-interaction
+                        // (this crashed via PlayGlass on Loaded). Defer it.
+                        presetBox.DispatcherQueue.TryEnqueue(() =>
+                        {
+                            try
+                            {
+                                if (presetBox.SelectedItem is string current
+                                    && !current.Equals("Custom", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    presetBox.SelectedItem = "Custom";
+                                }
+                            }
+                            catch (Exception exception)
+                            {
+                                AppLogger.Log("Warning", $"Equalizer preset switch failed: {exception.Message}");
+                            }
+                        });
+                    }
+                }
+                catch (Exception exception)
+                {
+                    AppLogger.Log("Warning", $"Equalizer slider update failed: {exception.Message}");
                 }
             };
             readouts[index].Text = sliders[index].Value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);

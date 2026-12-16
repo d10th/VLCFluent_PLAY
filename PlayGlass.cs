@@ -398,6 +398,12 @@ public static class PlayGlass
 
     private static void Apply(FrameworkElement element)
     {
+        // Material is decoration: it must never crash the app. Elements can
+        // be mid-realization when Loaded fires (for example while a slider
+        // is being dragged or a ComboBox selection is changing), and adding
+        // a backdrop child to such a panel can throw. Log and move on.
+        try
+        {
         if ((bool)element.GetValue(AppliedProperty) || GetBackdrop(element) == PlayBackdropKind.None)
         {
             return;
@@ -434,17 +440,31 @@ public static class PlayGlass
                 var content = border.Child;
                 border.Child = null;
 
-                var host = new Grid();
-                var borderBackdrop = CreateBackdrop(border.CornerRadius);
-                var padding = border.Padding;
-                borderBackdrop.Margin = new Thickness(-padding.Left, -padding.Top, -padding.Right, -padding.Bottom);
-                host.Children.Add(borderBackdrop);
-                if (content is not null)
+                try
                 {
-                    host.Children.Add(content);
+                    var host = new Grid();
+                    var borderBackdrop = CreateBackdrop(border.CornerRadius);
+                    var padding = border.Padding;
+                    borderBackdrop.Margin = new Thickness(-padding.Left, -padding.Top, -padding.Right, -padding.Bottom);
+                    host.Children.Add(borderBackdrop);
+                    if (content is not null)
+                    {
+                        host.Children.Add(content);
+                    }
+
+                    border.Child = host;
+                }
+                catch (Exception)
+                {
+                    // Never leave the border empty: put the original child back.
+                    if (border.Child is null && content is not null)
+                    {
+                        border.Child = content;
+                    }
+
+                    throw;
                 }
 
-                border.Child = host;
                 border.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
                 break;
 
@@ -527,6 +547,21 @@ public static class PlayGlass
         }
 
         element.SetValue(AppliedProperty, true);
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log(
+                "Warning",
+                $"Glass backdrop could not be applied to {element.GetType().Name}: {exception.Message}");
+            try
+            {
+                element.SetValue(AppliedProperty, true);
+            }
+            catch (Exception)
+            {
+                // Element is gone; nothing left to mark.
+            }
+        }
     }
 
     private static void AddPanelBackdrop(Panel panel, Grid? grid)

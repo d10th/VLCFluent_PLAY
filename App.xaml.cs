@@ -68,6 +68,20 @@ public partial class App : Application
         {
             System.Diagnostics.Debug.WriteLine($"Unhandled WinUI exception: {args.Exception}");
             AppLogger.Log("Error", $"Unhandled WinUI exception: {args.Exception}");
+            try
+            {
+                var path = System.IO.Path.Combine(
+                    Windows.Storage.ApplicationData.Current.LocalFolder.Path, "play-crash.txt");
+                System.IO.File.AppendAllText(
+                    path,
+                    $"{DateTimeOffset.Now:O} Unhandled WinUI exception:{Environment.NewLine}{args.Exception}{Environment.NewLine}{Environment.NewLine}");
+            }
+            catch (Exception)
+            {
+                // Crash logging must never break the UI either.
+            }
+
+            args.Handled = true;
         };
     }
 
