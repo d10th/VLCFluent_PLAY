@@ -1042,17 +1042,12 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="ImmersivePositionText" Text="00:00" FontSize="11" VerticalAlignment="Center"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <Grid x:Name="ImmersiveWaveformTrack" Grid.Column="1" Height="28" VerticalAlignment="Center">
+                            <Grid x:Name="ImmersiveWaveformTrack" Grid.Column="1" Height="28" VerticalAlignment="Center"
+                                  PointerPressed="WaveformTrack_PointerPressed" PointerMoved="WaveformTrack_PointerMoved"
+                                  PointerReleased="WaveformTrack_PointerReleased" PointerCaptureLost="WaveformTrack_PointerCaptureLost">
                                 <Border Height="22" CornerRadius="4" IsHitTestVisible="False" />
                                 <StackPanel x:Name="ImmersiveWaveformBars" Orientation="Horizontal" Spacing="2"
                                             HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
-                                <Slider x:Name="ImmersiveSeekSlider" Minimum="0" Maximum="1" IsEnabled="False"
-                                        Background="Transparent" Foreground="Transparent" Opacity="0"
-                                        HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                                        ValueChanged="ImmersiveSeekSlider_ValueChanged"
-                                        PointerPressed="ImmersiveSeekSlider_PointerPressed" PointerReleased="ImmersiveSeekSlider_PointerReleased"
-                                        PointerCaptureLost="ImmersiveSeekSlider_PointerCaptureLost"
-                                        AutomationProperties.Name="Playback position" />
                                 <Border x:Name="ImmersivePlayhead" Width="4" Height="26" CornerRadius="2"
                                         Background="{ThemeResource BrandAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
                                         IsHitTestVisible="False" />
@@ -1197,19 +1192,11 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Grid x:Name="CompactWaveformTrack" Height="28" VerticalAlignment="Center">
+                        <Grid x:Name="CompactWaveformTrack" Height="28" VerticalAlignment="Center"
+                              PointerPressed="WaveformTrack_PointerPressed" PointerMoved="WaveformTrack_PointerMoved"
+                              PointerReleased="WaveformTrack_PointerReleased" PointerCaptureLost="WaveformTrack_PointerCaptureLost">
                             <StackPanel x:Name="CompactWaveformBars" Orientation="Horizontal" Spacing="2"
                                         HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
-                            <Slider x:Name="CompactTimelineSlider"
-                                    Background="Transparent" Foreground="Transparent" Opacity="0"
-                                    Minimum="0" Maximum="1" Value="0"
-                                    HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                                    ValueChanged="CompactTimelineSlider_ValueChanged"
-                                    PointerPressed="CompactTimelineSlider_PointerPressed"
-                                    PointerReleased="CompactTimelineSlider_PointerReleased"
-                                    PointerCaptureLost="CompactTimelineSlider_PointerCaptureLost"
-                                    AutomationProperties.AutomationId="CompactTimelineSlider"
-                                    AutomationProperties.Name="Playback position" />
                             <Border x:Name="CompactPlayhead" Width="4" Height="26" CornerRadius="2"
                                     Background="{ThemeResource BrandAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
                                     IsHitTestVisible="False" />
@@ -1475,7 +1462,9 @@
                 </Grid.RowDefinitions>
 
                 <Grid x:Name="WaveformTrack" Height="28" VerticalAlignment="Center"
-                      HorizontalAlignment="Stretch">
+                      HorizontalAlignment="Stretch"
+                      PointerPressed="WaveformTrack_PointerPressed" PointerMoved="WaveformTrack_PointerMoved"
+                      PointerReleased="WaveformTrack_PointerReleased" PointerCaptureLost="WaveformTrack_PointerCaptureLost">
                     <Border x:Name="WaveformBackdrop"
                         Height="22"
                         CornerRadius="4"
@@ -1483,13 +1472,6 @@
                         IsHitTestVisible="False" />
                     <StackPanel x:Name="WaveformBars" Orientation="Horizontal" Spacing="2"
                                 HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
-                    <Slider x:Name="MusicTimelineSlider" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                            Background="Transparent" Foreground="Transparent" Opacity="0"
-                            Minimum="0" Maximum="1" IsEnabled="False"
-                            ValueChanged="MusicTimelineSlider_ValueChanged"
-                            PointerPressed="MusicTimelineSlider_PointerPressed" PointerReleased="MusicTimelineSlider_PointerReleased"
-                            PointerCaptureLost="MusicTimelineSlider_PointerCaptureLost"
-                            AutomationProperties.Name="Playback position" />
                     <Border x:Name="MusicPlayhead" Width="4" Height="26" CornerRadius="2"
                             Background="{ThemeResource BrandAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
                             IsHitTestVisible="False" />
@@ -1615,33 +1597,31 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="Now Playing" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <Border x:Name="PanelHandle" Grid.Column="1" Width="64" Height="18" CornerRadius="9"
-                            VerticalAlignment="Center"
-                            PointerPressed="PanelHandle_PointerPressed" PointerMoved="PanelHandle_PointerMoved"
-                            PointerReleased="PanelHandle_PointerReleased" PointerCanceled="PanelHandle_PointerReleased"
-                            AutomationProperties.Name="Move Now Playing panel">
-                        <Border Width="64" Height="5" CornerRadius="2.5" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                Background="{ThemeResource TextFillColorSecondaryBrush}" IsHitTestVisible="False" />
-                    </Border>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
+                <Border x:Name="PanelHandle" Width="96" Height="22" Background="Transparent" HorizontalAlignment="Center"
+                        PointerPressed="PanelHandle_PointerPressed" PointerMoved="PanelHandle_PointerMoved"
+                        PointerReleased="PanelHandle_PointerReleased" PointerCanceled="PanelHandle_PointerReleased"
+                        AutomationProperties.Name="Move Now Playing panel">
+                    <Border Width="64" Height="5" CornerRadius="2.5" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Background="{ThemeResource TextFillColorSecondaryBrush}" IsHitTestVisible="False" />
+                </Border>
+
+                <Grid Grid.Row="1" ColumnSpacing="8">
+                    <TextBlock Text="Now Playing" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button x:Name="PanelImmersiveButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE1D0;"
                                 Click="PanelImmersiveButton_Click" AutomationProperties.Name="Immersive player" />
-                        <Button x:Name="PanelCollapseButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE70E;"
-                                Click="PanelCollapseButton_Click" AutomationProperties.Name="Collapse Now Playing panel" />
+                        <Button x:Name="PanelCollapseButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Click="PanelCollapseButton_Click" AutomationProperties.Name="Collapse Now Playing panel"
+                                ToolTipService.ToolTip="Collapse">
+                            <FontIcon Glyph="&#xE70D;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                        </Button>
                     </StackPanel>
                 </Grid>
 
-                <TextBlock x:Name="PanelContextText" Grid.Row="1" Text="Playing from Library" FontSize="12"
+                <TextBlock x:Name="PanelContextText" Grid.Row="2" Text="Playing from Library" FontSize="12" HorizontalAlignment="Left"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
 
-                <Grid Grid.Row="2">
+                <Grid Grid.Row="3">
                     <Border x:Name="PanelArtworkHost" Height="232" CornerRadius="12"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}">
@@ -1652,17 +1632,17 @@
                     </Border>
                     <ScrollViewer x:Name="PanelLyricsScroll" Height="232" Visibility="Collapsed"
                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="PanelLyricsLines" Spacing="14" Padding="4,24,4,24" />
+                        <StackPanel x:Name="PanelLyricsLines" Spacing="18" Padding="4,24,4,24" />
                     </ScrollViewer>
                 </Grid>
 
-                <StackPanel Grid.Row="3" Spacing="2">
+                <StackPanel Grid.Row="4" Spacing="2">
                     <TextBlock x:Name="PanelTrackTitle" Text="Track title" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis" />
                     <TextBlock x:Name="PanelTrackArtist" Text="Unknown artist" FontSize="13"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
-                <Grid Grid.Row="4" ColumnSpacing="8" VerticalAlignment="Center">
+                <Grid Grid.Row="5" ColumnSpacing="8" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -1670,17 +1650,12 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="PanelPositionText" Text="00:00" FontSize="12" VerticalAlignment="Center"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Grid x:Name="PanelWaveformTrack" Grid.Column="1" Height="28" VerticalAlignment="Center">
+                    <Grid x:Name="PanelWaveformTrack" Grid.Column="1" Height="28" VerticalAlignment="Center"
+                          PointerPressed="WaveformTrack_PointerPressed" PointerMoved="WaveformTrack_PointerMoved"
+                          PointerReleased="WaveformTrack_PointerReleased" PointerCaptureLost="WaveformTrack_PointerCaptureLost">
                         <Border Height="22" CornerRadius="4" IsHitTestVisible="False" />
                         <StackPanel x:Name="PanelWaveformBars" Orientation="Horizontal" Spacing="2"
                                     HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
-                        <Slider x:Name="PanelSeekSlider" Minimum="0" Maximum="1" IsEnabled="False"
-                                Background="Transparent" Foreground="Transparent" Opacity="0"
-                                HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                                ValueChanged="PanelSeekSlider_ValueChanged"
-                                PointerPressed="PanelSeekSlider_PointerPressed" PointerReleased="PanelSeekSlider_PointerReleased"
-                                PointerCaptureLost="PanelSeekSlider_PointerCaptureLost"
-                                AutomationProperties.Name="Playback position" />
                         <Border x:Name="PanelPlayhead" Width="4" Height="26" CornerRadius="2"
                                 Background="{ThemeResource BrandAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
                                 IsHitTestVisible="False" />
@@ -1689,7 +1664,7 @@
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </Grid>
 
-                <StackPanel Grid.Row="5" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
+                <StackPanel Grid.Row="6" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
                     <Button x:Name="PanelShuffleButton" Style="{StaticResource PlayerIconButtonStyle}"
                             Click="PanelShuffleButton_Click" AutomationProperties.Name="Shuffle off"
                             ToolTipService.ToolTip="Shuffle">
@@ -1713,36 +1688,38 @@
                     </Grid>
                 </StackPanel>
 
-                <Grid Grid.Row="6" ColumnSpacing="8" VerticalAlignment="Center">
+                <Grid Grid.Row="7" ColumnSpacing="8" VerticalAlignment="Center" HorizontalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Button x:Name="PanelMuteButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE44A;"
                             Click="MuteButton_Click" AutomationProperties.Name="Mute" />
-                    <Slider x:Name="PanelVolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" Value="65"
+                    <Slider x:Name="PanelVolumeSlider" Grid.Column="1" Width="110" Minimum="0" Maximum="100" Value="65"
                             VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged"
                             AutomationProperties.Name="Volume level" />
-                </Grid>
-
-                <StackPanel Grid.Row="7" Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="PanelLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
+                    <Button x:Name="PanelLyricsButton" Grid.Column="2" Style="{StaticResource PlayerIconButtonStyle}"
                             Click="PanelLyricsButton_Click" AutomationProperties.Name="Lyrics"
                             ToolTipService.ToolTip="Lyrics">
                         <FontIcon Glyph="&#xE33C;" FontFamily="ms-appx:///Assets/Phosphor.ttf#Phosphor" FontSize="16" />
                     </Button>
-                    <Button x:Name="PanelOutputButton" Style="{StaticResource PlayerIconButtonStyle}"
+                    <Button x:Name="PanelOutputButton" Grid.Column="3" Style="{StaticResource PlayerIconButtonStyle}"
                             Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device"
                             ToolTipService.ToolTip="Audio output device">
                         <FontIcon Glyph="&#xE44A;" FontFamily="Segoe Fluent Icons" FontSize="16" />
                     </Button>
-                </StackPanel>
+                </Grid>
             </Grid>
             </ScrollViewer>
-            <Border x:Name="PanelResizeHandle" Width="8" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+            <Border x:Name="PanelResizeHandle" Width="12" HorizontalAlignment="Left" VerticalAlignment="Stretch"
                     Background="Transparent" PointerPressed="PanelResize_PointerPressed" PointerMoved="PanelResize_PointerMoved"
                     PointerReleased="PanelResize_PointerReleased" PointerCanceled="PanelResize_PointerReleased"
-                    AutomationProperties.Name="Resize Now Playing panel" />
+                    AutomationProperties.Name="Resize Now Playing panel">
+                <Border Width="3" Height="36" CornerRadius="1.5" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="{ThemeResource TextFillColorSecondaryBrush}" Opacity="0.55" IsHitTestVisible="False" />
+            </Border>
             </Grid>
         </Border>
 
