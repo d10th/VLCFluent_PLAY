@@ -178,6 +178,7 @@ public sealed partial class HomePage : Page
     private readonly List<Rectangle> _immersiveWaveformBars = new();
     private readonly List<double> _immersiveWaveformBaseHeights = new();
     private Brush? _artworkAccentBrush;
+    private Brush? _immersiveGradientBrush;
     private readonly List<Rectangle> _compactWaveformBars = new();
     private readonly List<double> _compactWaveformBaseHeights = new();
     private double _lastPanelWaveformWidth = -1;
@@ -1552,6 +1553,11 @@ public sealed partial class HomePage : Page
             MusicMuteButton.Content = glyph;
         }
 
+        if (CenteredMuteButton is not null)
+        {
+            CenteredMuteButton.Content = glyph;
+        }
+
         AutomationProperties.SetName(MuteButton, name);
         AutomationProperties.SetName(CompactMuteButton, name);
         AutomationProperties.SetName(PanelMuteButton, name);
@@ -1563,6 +1569,11 @@ public sealed partial class HomePage : Page
         if (MusicMuteButton is not null)
         {
             AutomationProperties.SetName(MusicMuteButton, name);
+        }
+
+        if (CenteredMuteButton is not null)
+        {
+            AutomationProperties.SetName(CenteredMuteButton, name);
         }
     }
 
@@ -2780,6 +2791,11 @@ public sealed partial class HomePage : Page
             MusicVolumeSlider.Maximum = maximum;
         }
 
+        if (CenteredVolumeSlider is not null)
+        {
+            CenteredVolumeSlider.Maximum = maximum;
+        }
+
         var startup = SettingsService.Get(SettingsService.AudioStartupVolume, "Remember last volume");
         var value = startup.Equals("Remember last volume", StringComparison.OrdinalIgnoreCase)
             ? SettingsService.GetNumber(SettingsService.AudioLastVolume, VolumeSlider.Value)
@@ -2798,6 +2814,11 @@ public sealed partial class HomePage : Page
         if (MusicVolumeSlider is not null)
         {
             MusicVolumeSlider.Value = value;
+        }
+
+        if (CenteredVolumeSlider is not null)
+        {
+            CenteredVolumeSlider.Value = value;
         }
 
         _isSyncingVolume = false;
@@ -5657,6 +5678,24 @@ public sealed partial class HomePage : Page
                 _ => "Repeat off"
             });
         }
+
+        if (CenteredShuffleButton is not null)
+        {
+            CenteredShuffleButton.Opacity = _shuffleEnabled ? 1 : 0.65;
+            AutomationProperties.SetName(CenteredShuffleButton, _shuffleEnabled ? "Shuffle on" : "Shuffle off");
+        }
+
+        if (CenteredRepeatButton is not null)
+        {
+            CenteredRepeatButton.Opacity = _repeatMode == 0 ? 0.65 : 1;
+            CenteredRepeatBadge.Visibility = _repeatMode == 2 ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(CenteredRepeatButton, _repeatMode switch
+            {
+                1 => "Repeat all",
+                2 => "Repeat one",
+                _ => "Repeat off"
+            });
+        }
     }
 
     private void PanelCollapseButton_Click(object sender, RoutedEventArgs e)
@@ -5979,7 +6018,9 @@ public sealed partial class HomePage : Page
                 if (string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
                 {
                     ImmersiveMusicGrid.Background = null;
+                    _immersiveGradientBrush = null;
                     ApplyArtworkAccent(null);
+                    UpdateImmersiveLyricsSurface();
                 }
 
                 return;
@@ -6039,7 +6080,7 @@ public sealed partial class HomePage : Page
             var bottomRight = AverageOf(3);
             var average = AverageOf(4);
             ApplyArtworkAccent(PickArtworkAccent(topLeft, topRight, bottomLeft, bottomRight, average));
-            ImmersiveMusicGrid.Background = new LinearGradientBrush
+            var gradient = new LinearGradientBrush
             {
                 StartPoint = new Windows.Foundation.Point(0, 0),
                 EndPoint = new Windows.Foundation.Point(1, 1),
@@ -6051,6 +6092,9 @@ public sealed partial class HomePage : Page
                     new GradientStop { Offset = 1, Color = ScaleColor(bottomRight, 0.45) }
                 }
             };
+            _immersiveGradientBrush = gradient;
+            ImmersiveMusicGrid.Background = gradient;
+            UpdateImmersiveLyricsSurface();
         }
         catch (Exception exception)
         {
@@ -6079,7 +6123,7 @@ public sealed partial class HomePage : Page
 
         _artworkAccentBrush = brush;
         _waveformPlayedBrush = brush;
-        foreach (var button in new[] { MusicPlayButton, PanelPlayButton, ImmersivePlayButton, CompactMusicPlayButton })
+        foreach (var button in new[] { MusicPlayButton, PanelPlayButton, ImmersivePlayButton, CompactMusicPlayButton, CenteredPlayButton })
         {
             if (button is null)
             {
@@ -6098,7 +6142,7 @@ public sealed partial class HomePage : Page
             }
         }
 
-        foreach (var badge in new[] { PanelRepeatOneBadge, MusicRepeatBadge, ImmersiveRepeatBadge })
+        foreach (var badge in new[] { PanelRepeatOneBadge, MusicRepeatBadge, ImmersiveRepeatBadge, CenteredRepeatBadge })
         {
             if (badge is not null)
             {
@@ -6106,7 +6150,7 @@ public sealed partial class HomePage : Page
             }
         }
 
-        foreach (var slider in new[] { MusicVolumeSlider, PanelVolumeSlider, ImmersiveVolumeSlider })
+        foreach (var slider in new[] { MusicVolumeSlider, PanelVolumeSlider, ImmersiveVolumeSlider, CenteredVolumeSlider })
         {
             if (slider is not null)
             {
@@ -6292,6 +6336,14 @@ public sealed partial class HomePage : Page
         AudioHeaderTitle.Visibility = lyricsMode
             ? Visibility.Collapsed
             : (_isAudioPlayback ? Visibility.Visible : Visibility.Collapsed);
+
+        // Non-lyrics immersive wears the same cover-derived gradient as
+        // the lyrics surface; lyrics mode keeps the card brush behind the
+        // grid's own gradient.
+        var cardBrush = Application.Current.Resources.TryGetValue("CardBackgroundFillColorDefaultBrush", out var cardResource) && cardResource is Brush cardBrushValue
+            ? cardBrushValue
+            : null;
+        AudioPlaybackSurface.Background = lyricsMode ? cardBrush : (_immersiveGradientBrush ?? cardBrush);
         if (lyricsMode)
         {
             // The immersive surface carries its own seek and controls, so
@@ -8693,6 +8745,11 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         {
             MusicPlayButton.Content = glyph;
         }
+
+        if (CenteredPlayButton is not null)
+        {
+            CenteredPlayButton.Content = glyph;
+        }
         AutomationProperties.SetName(PlayButton, name);
         AutomationProperties.SetName(MiniPlayButton, name);
         AutomationProperties.SetName(CompactPlayButton, name);
@@ -8711,6 +8768,11 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         if (MusicPlayButton is not null)
         {
             AutomationProperties.SetName(MusicPlayButton, name);
+        }
+
+        if (CenteredPlayButton is not null)
+        {
+            AutomationProperties.SetName(CenteredPlayButton, name);
         }
         _mediaSession?.SetPlaybackStatus(HasPlaybackSource, isPlaying);
         UpdateCompactChromeVisibility();
@@ -11555,6 +11617,16 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         {
             MusicNextButton.IsEnabled = NextButton.IsEnabled;
         }
+
+        if (CenteredPreviousButton is not null)
+        {
+            CenteredPreviousButton.IsEnabled = PreviousButton.IsEnabled;
+        }
+
+        if (CenteredNextButton is not null)
+        {
+            CenteredNextButton.IsEnabled = NextButton.IsEnabled;
+        }
     }
 
     private void UpdateTransportAvailability()
@@ -11597,6 +11669,16 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         if (MusicMiniPlayerButton is not null)
         {
             MusicMiniPlayerButton.IsEnabled = hasSource;
+        }
+
+        if (CenteredPlayButton is not null)
+        {
+            CenteredPlayButton.IsEnabled = hasSource;
+        }
+
+        if (CenteredStopButton is not null)
+        {
+            CenteredStopButton.IsEnabled = hasSource;
         }
 
         // Keep the floating transport clear of the library grid when it is present.
@@ -11886,6 +11968,12 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         {
             _isSyncingVolume = true;
             MusicVolumeSlider.Value = e.NewValue;
+            _isSyncingVolume = false;
+        }
+        if (CenteredVolumeSlider is not null && !ReferenceEquals(sender, CenteredVolumeSlider))
+        {
+            _isSyncingVolume = true;
+            CenteredVolumeSlider.Value = e.NewValue;
             _isSyncingVolume = false;
         }
 

@@ -440,6 +440,11 @@ public static class PlayGlass
                 var content = border.Child;
                 border.Child = null;
 
+                // A translucent tint set as the surface background (e.g. the
+                // Now Playing panel's) must survive: it becomes an overlay
+                // over the backdrop element instead of being cleared below.
+                var tintBrush = border.Background as SolidColorBrush;
+
                 try
                 {
                     var host = new Grid();
@@ -447,6 +452,15 @@ public static class PlayGlass
                     var padding = border.Padding;
                     borderBackdrop.Margin = new Thickness(-padding.Left, -padding.Top, -padding.Right, -padding.Bottom);
                     host.Children.Add(borderBackdrop);
+                    if (tintBrush is not null && tintBrush.Color.A > 0 && tintBrush.Color.A < 255)
+                    {
+                        host.Children.Add(new Border
+                        {
+                            Background = new SolidColorBrush(tintBrush.Color),
+                            CornerRadius = border.CornerRadius,
+                            Margin = borderBackdrop.Margin
+                        });
+                    }
                     if (content is not null)
                     {
                         host.Children.Add(content);
