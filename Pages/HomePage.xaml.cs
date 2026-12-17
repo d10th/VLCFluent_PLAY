@@ -6326,7 +6326,7 @@ public sealed partial class HomePage : Page
     /// lyrics never get squeezed out.</summary>
     private void ApplyImmersiveLayout()
     {
-        if (ImmersiveMusicGrid is null || ImmersiveLeftColumn is null || ImmersiveLyricsScroll is null)
+        if (ImmersiveMusicGrid is null || ImmersiveLeftColumn is null || ImmersiveLyricsScroll is null || ImmersiveContentGrid is null)
         {
             return;
         }
@@ -6341,52 +6341,136 @@ public sealed partial class HomePage : Page
         ImmersiveMusicGrid.RowDefinitions[1].Height = new GridLength(1, GridUnitType.Star);
         if (narrow)
         {
-            // Phone-style: lyrics fill the middle, transport block sits at
-            // the bottom (small cover, title, waveform seek, controls).
-            ImmersiveMusicGrid.RowDefinitions[2].Height = GridLength.Auto;
+            // Phone-style (user lyrics design): a horizontal header at the
+            // top — small cover thumb with title/artist to its right — then
+            // lyrics filling the middle, then the shared full-width bottom
+            // deck (row 3) with the full controls.
+            ImmersiveMusicGrid.RowDefinitions[2].Height = new GridLength(0);
+            ImmersiveContextText.Visibility = Visibility.Collapsed;
+            while (ImmersiveContentGrid.RowDefinitions.Count < 2)
+            {
+                ImmersiveContentGrid.RowDefinitions.Add(new RowDefinition());
+            }
+
+            ImmersiveContentGrid.RowDefinitions[0].Height = GridLength.Auto;
+            ImmersiveContentGrid.RowDefinitions[1].Height = new GridLength(1, GridUnitType.Star);
             Grid.SetRow(ImmersiveLyricsScroll, 1);
             Grid.SetColumn(ImmersiveLyricsScroll, 0);
             ImmersiveLyricsScroll.Margin = new Thickness(16, 8, 16, 12);
             ImmersiveLyricsScroll.Padding = new Thickness(0);
-            Grid.SetRow(ImmersiveLeftColumn, 2);
+            Grid.SetRow(ImmersiveLeftColumn, 0);
             Grid.SetColumn(ImmersiveLeftColumn, 0);
             ImmersiveLeftColumn.HorizontalAlignment = HorizontalAlignment.Stretch;
-            ImmersiveLeftColumn.VerticalAlignment = VerticalAlignment.Bottom;
-            ImmersiveLeftColumn.Margin = new Thickness(16, 0, 16, 12);
-            ImmersiveLeftColumn.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(140, 0, 0, 0));
+            ImmersiveLeftColumn.VerticalAlignment = VerticalAlignment.Top;
+            ImmersiveLeftColumn.Margin = new Thickness(16, 0, 16, 0);
+            ImmersiveLeftColumn.Background = null;
             ImmersiveLeftColumn.Width = double.NaN;
-            ImmersiveCoverBorder.Width = 72;
-            ImmersiveCoverBorder.Height = 72;
-            ImmersiveArtwork.Width = 72;
-            ImmersiveArtwork.Height = 72;
-            ImmersiveTrackTitle.FontSize = 18;
+            // Header interior: thumb + title side by side.
+            while (ImmersiveLeftColumn.ColumnDefinitions.Count < 2)
+            {
+                ImmersiveLeftColumn.ColumnDefinitions.Add(new ColumnDefinition());
+            }
+
+            ImmersiveLeftColumn.ColumnDefinitions[0].Width = GridLength.Auto;
+            ImmersiveLeftColumn.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Star);
+            ImmersiveLeftColumn.RowDefinitions[1].Height = new GridLength(0);
+            Grid.SetRow(ImmersiveCoverBorder, 0);
+            Grid.SetColumn(ImmersiveCoverBorder, 0);
+            ImmersiveCoverBorder.HorizontalAlignment = HorizontalAlignment.Left;
+            ImmersiveCoverBorder.Width = 48;
+            ImmersiveCoverBorder.Height = 48;
+            ImmersiveCoverBorder.CornerRadius = new CornerRadius(8);
+            ImmersiveArtwork.Width = 48;
+            ImmersiveArtwork.Height = 48;
+            if (ImmersiveTitleGrid is not null)
+            {
+                Grid.SetRow(ImmersiveTitleGrid, 0);
+                Grid.SetColumn(ImmersiveTitleGrid, 1);
+                ImmersiveTitleGrid.Width = double.NaN;
+                ImmersiveTitleGrid.Margin = new Thickness(12, 0, 0, 0);
+                ImmersiveTitleGrid.HorizontalAlignment = HorizontalAlignment.Stretch;
+            }
+
+            ImmersiveTrackTitle.FontSize = 17;
+            ImmersiveTrackTitle.TextAlignment = TextAlignment.Left;
             ImmersiveTrackArtist.FontSize = 13;
-            ImmersiveVolumeRow.Visibility = Visibility.Collapsed;
-            ImmersiveButtonsRow.Visibility = Visibility.Collapsed;
+            ImmersiveTrackArtist.TextAlignment = TextAlignment.Left;
+            if (ImmersiveTitleStack is not null)
+            {
+                ImmersiveTitleStack.HorizontalAlignment = HorizontalAlignment.Left;
+            }
+
+            if (ImmersiveOptionsButton is not null)
+            {
+                ImmersiveOptionsButton.Visibility = Visibility.Collapsed;
+            }
+            // Full controls in the bottom deck at every width.
+            ImmersiveVolumeRow.Visibility = Visibility.Visible;
+            ImmersiveButtonsRow.Visibility = Visibility.Visible;
         }
         else
         {
             ImmersiveMusicGrid.RowDefinitions[2].Height = new GridLength(0);
-            Grid.SetRow(ImmersiveLyricsScroll, 1);
+            Grid.SetRow(ImmersiveLyricsScroll, 0);
             Grid.SetColumn(ImmersiveLyricsScroll, 1);
             ImmersiveLyricsScroll.Margin = new Thickness(32, 0, 0, 0);
             ImmersiveLyricsScroll.Padding = new Thickness(0);
-            Grid.SetRow(ImmersiveLeftColumn, 1);
+            Grid.SetRow(ImmersiveLeftColumn, 0);
+            while (ImmersiveContentGrid.RowDefinitions.Count > 1)
+            {
+                ImmersiveContentGrid.RowDefinitions.RemoveAt(ImmersiveContentGrid.RowDefinitions.Count - 1);
+            }
+
+            ImmersiveContentGrid.RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
             Grid.SetColumn(ImmersiveLeftColumn, 0);
+            ImmersiveContextText.Visibility = Visibility.Visible;
             ImmersiveLeftColumn.HorizontalAlignment = HorizontalAlignment.Center;
-            // Stretch so the spacer row pins the deck to the bottom edge.
-            ImmersiveLeftColumn.VerticalAlignment = VerticalAlignment.Stretch;
+            ImmersiveLeftColumn.VerticalAlignment = VerticalAlignment.Center;
             ImmersiveLeftColumn.Margin = new Thickness(0);
             ImmersiveLeftColumn.Background = null;
             ImmersiveLeftColumn.Width = 380;
+            // Restore the stacked cover-over-title interior.
+            while (ImmersiveLeftColumn.ColumnDefinitions.Count > 0)
+            {
+                ImmersiveLeftColumn.ColumnDefinitions.RemoveAt(ImmersiveLeftColumn.ColumnDefinitions.Count - 1);
+            }
+
+            if (ImmersiveLeftColumn.RowDefinitions.Count > 1)
+            {
+                ImmersiveLeftColumn.RowDefinitions[1].Height = GridLength.Auto;
+            }
+
+            Grid.SetRow(ImmersiveCoverBorder, 0);
+            Grid.SetColumn(ImmersiveCoverBorder, 0);
+            ImmersiveCoverBorder.HorizontalAlignment = HorizontalAlignment.Center;
+            ImmersiveCoverBorder.CornerRadius = new CornerRadius(16);
             ImmersiveCoverBorder.Width = 340;
             ImmersiveCoverBorder.Height = 340;
             ImmersiveArtwork.Width = 340;
             ImmersiveArtwork.Height = 340;
+            if (ImmersiveTitleGrid is not null)
+            {
+                Grid.SetRow(ImmersiveTitleGrid, 1);
+                Grid.SetColumn(ImmersiveTitleGrid, 0);
+                ImmersiveTitleGrid.Width = 380;
+                ImmersiveTitleGrid.Margin = new Thickness(0);
+                ImmersiveTitleGrid.HorizontalAlignment = HorizontalAlignment.Stretch;
+            }
+
             ImmersiveTrackTitle.FontSize = 22;
+            ImmersiveTrackTitle.TextAlignment = TextAlignment.Center;
             ImmersiveTrackArtist.FontSize = 15;
-            // Full controls stay at the bottom in lyrics mode too (wide);
-            // only the narrow phone layout sheds volume/actions rows.
+            ImmersiveTrackArtist.TextAlignment = TextAlignment.Center;
+            if (ImmersiveTitleStack is not null)
+            {
+                ImmersiveTitleStack.HorizontalAlignment = HorizontalAlignment.Center;
+            }
+
+            if (ImmersiveOptionsButton is not null)
+            {
+                ImmersiveOptionsButton.Visibility = Visibility.Visible;
+            }
+            // The shared bottom deck carries the full controls in lyrics mode.
             ImmersiveVolumeRow.Visibility = Visibility.Visible;
             ImmersiveButtonsRow.Visibility = Visibility.Visible;
         }
@@ -6696,7 +6780,9 @@ public sealed partial class HomePage : Page
             // Apple Music anchors the current line near the top (~28% down)
             // instead of chasing it to the centre.
             ScrollLyricsBlockIntoView(PanelLyricsScroll, _panelLyricsBlocks, index, anchorFraction: 0.28);
-            ScrollLyricsBlockIntoView(ImmersiveLyricsScroll, _immersiveLyricsBlocks, index, anchorFraction: 0.28);
+            // Narrow keeps the current line near the top under the header
+            // (user lyrics design); wide anchors a little lower.
+            ScrollLyricsBlockIntoView(ImmersiveLyricsScroll, _immersiveLyricsBlocks, index, anchorFraction: _immersiveNarrowLayout ? 0.2 : 0.28);
         }
     }
 

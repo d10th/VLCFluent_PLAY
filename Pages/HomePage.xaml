@@ -1097,24 +1097,23 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="0" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <TextBlock x:Name="ImmersiveContextText" Text="Playing from Library" HorizontalAlignment="Center"
                            FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <Grid Grid.Row="1" Margin="0,24,0,16">
+                <Grid x:Name="ImmersiveContentGrid" Grid.Row="1" Margin="0,24,0,16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="420" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <!-- Bottom deck inside the column: cover/title at top, a
-                         spacer row, then waveform/transport/volume/actions
-                         pinned to the bottom edge. -->
-                    <Grid x:Name="ImmersiveLeftColumn" VerticalAlignment="Stretch" RowSpacing="10" HorizontalAlignment="Center" Width="380">
+                    <!-- Cover/title column only; the controls live in the
+                         full-width bottom deck below (same deck as the
+                         non-lyrics surface). -->
+                    <Grid x:Name="ImmersiveLeftColumn" VerticalAlignment="Center" RowSpacing="10" HorizontalAlignment="Center" Width="380">
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
@@ -1127,8 +1126,8 @@
                                 <Image x:Name="ImmersiveCoverImage" Stretch="UniformToFill" Visibility="Collapsed" IsHitTestVisible="False" />
                             </Grid>
                         </Border>
-                        <Grid Grid.Row="1" Width="380">
-                            <StackPanel Spacing="2" HorizontalAlignment="Center">
+                        <Grid x:Name="ImmersiveTitleGrid" Grid.Row="1" Width="380">
+                            <StackPanel x:Name="ImmersiveTitleStack" Spacing="2" HorizontalAlignment="Center">
                                 <TextBlock x:Name="ImmersiveTrackTitle" Text="Track title" FontSize="22" FontWeight="SemiBold"
                                            TextAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="ImmersiveTrackArtist" Text="Unknown artist" FontSize="15"
@@ -1140,71 +1139,78 @@
                                     Click="PlayerOptionsButton_Click" AutomationProperties.Name="Playback options"
                                     ToolTipService.ToolTip="Playback options" Content="&#xE270;" />
                         </Grid>
-                        <Grid Grid.Row="3" ColumnSpacing="8" VerticalAlignment="Center">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="ImmersivePositionText" Text="00:00" FontSize="11" VerticalAlignment="Center"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <Grid x:Name="ImmersiveWaveformTrack" Grid.Column="1" Height="28" VerticalAlignment="Center"
-                                  PointerPressed="WaveformTrack_PointerPressed" PointerMoved="WaveformTrack_PointerMoved"
-                                  PointerReleased="WaveformTrack_PointerReleased" PointerCaptureLost="WaveformTrack_PointerCaptureLost">
-                                <Border Height="22" CornerRadius="4" IsHitTestVisible="False" />
-                                <StackPanel x:Name="ImmersiveWaveformBars" Orientation="Horizontal" Spacing="2"
-                                            HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
-                                <Border x:Name="ImmersivePlayhead" Width="4" Height="26" CornerRadius="2"
-                                        Background="{ThemeResource BrandAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                        IsHitTestVisible="False" />
-                            </Grid>
-                            <TextBlock x:Name="ImmersiveDurationText" Grid.Column="2" Text="00:00" FontSize="11" VerticalAlignment="Center"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </Grid>
+                    <ScrollViewer x:Name="ImmersiveLyricsScroll" Grid.Column="1" Margin="32,0,0,0"
+                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="ImmersiveLyricsLines" Spacing="26" Padding="0,24,24,24" />
+                    </ScrollViewer>
+                </Grid>
+                <!-- Full-width bottom deck, identical in shape to the
+                     non-lyrics surface deck: waveform seek, centred full
+                     transport, volume left + actions right. -->
+                <StackPanel x:Name="ImmersiveDeck" Grid.Row="3" Margin="8,0,8,6" Spacing="10">
+                    <Grid ColumnSpacing="8" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ImmersivePositionText" Text="00:00" FontSize="11" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <Grid x:Name="ImmersiveWaveformTrack" Grid.Column="1" Height="28" VerticalAlignment="Center"
+                              PointerPressed="WaveformTrack_PointerPressed" PointerMoved="WaveformTrack_PointerMoved"
+                              PointerReleased="WaveformTrack_PointerReleased" PointerCaptureLost="WaveformTrack_PointerCaptureLost">
+                            <Border Height="22" CornerRadius="4" IsHitTestVisible="False" />
+                            <StackPanel x:Name="ImmersiveWaveformBars" Orientation="Horizontal" Spacing="2"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                            <Border x:Name="ImmersivePlayhead" Width="4" Height="26" CornerRadius="2"
+                                    Background="{ThemeResource BrandAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    IsHitTestVisible="False" />
                         </Grid>
-                        <StackPanel x:Name="ImmersiveTransportRow" Grid.Row="4" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <Button x:Name="ImmersiveShuffleButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                    Click="PanelShuffleButton_Click" AutomationProperties.Name="Shuffle off"
-                                    ToolTipService.ToolTip="Shuffle">
-                                <FontIcon Glyph="&#xE8B1;" FontFamily="Segoe Fluent Icons" FontSize="19" />
+                        <TextBlock x:Name="ImmersiveDurationText" Grid.Column="2" Text="00:00" FontSize="11" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </Grid>
+                    <StackPanel x:Name="ImmersiveTransportRow" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Button x:Name="ImmersiveShuffleButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Click="PanelShuffleButton_Click" AutomationProperties.Name="Shuffle off"
+                                ToolTipService.ToolTip="Shuffle">
+                            <FontIcon Glyph="&#xE8B1;" FontFamily="Segoe Fluent Icons" FontSize="19" />
+                        </Button>
+                        <Button x:Name="ImmersivePrevButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="20" Content="&#xE5A4;"
+                                IsEnabled="False" Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
+                        <Button x:Name="ImmersivePlayButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="30"
+                                Width="56" Height="56" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Content="&#xE3D0;"
+                                IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
+                        <Button x:Name="ImmersiveStopButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                IsEnabled="False" Content="&#xE46C;" Click="StopButton_Click"
+                                AutomationProperties.AutomationId="ImmersiveStopButton" AutomationProperties.Name="Stop"
+                                ToolTipService.ToolTip="Stop" />
+                        <Button x:Name="ImmersiveNextButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="20" Content="&#xE5A6;"
+                                IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next" />
+                        <Grid x:Name="ImmersiveRepeatHost">
+                            <Button x:Name="ImmersiveRepeatButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="PanelRepeatButton_Click" AutomationProperties.Name="Repeat off"
+                                    ToolTipService.ToolTip="Repeat">
+                                <FontIcon Glyph="&#xE8EE;" FontFamily="Segoe Fluent Icons" FontSize="19" />
                             </Button>
-                            <Button x:Name="ImmersivePrevButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="20" Content="&#xE5A4;"
-                                    IsEnabled="False" Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
-                            <Button x:Name="ImmersivePlayButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="30"
-                                    Width="56" Height="56" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Content="&#xE3D0;"
-                                    IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
-                            <Button x:Name="ImmersiveStopButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                    IsEnabled="False" Content="&#xE46C;" Click="StopButton_Click"
-                                    AutomationProperties.AutomationId="ImmersiveStopButton" AutomationProperties.Name="Stop"
-                                    ToolTipService.ToolTip="Stop" />
-                            <Button x:Name="ImmersiveNextButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="20" Content="&#xE5A6;"
-                                    IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next" />
-                            <Grid x:Name="ImmersiveRepeatHost">
-                                <Button x:Name="ImmersiveRepeatButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                        Click="PanelRepeatButton_Click" AutomationProperties.Name="Repeat off"
-                                        ToolTipService.ToolTip="Repeat">
-                                    <FontIcon Glyph="&#xE8EE;" FontFamily="Segoe Fluent Icons" FontSize="19" />
-                                </Button>
-                                <TextBlock x:Name="ImmersiveRepeatBadge" Text="1" FontSize="10" FontWeight="SemiBold"
-                                           HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,3,0"
-                                           Foreground="{ThemeResource BrandAccentBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
-                            </Grid>
-                        </StackPanel>
-                        <Grid x:Name="ImmersiveVolumeRow" Grid.Row="5" ColumnSpacing="8" VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ImmersiveRepeatBadge" Text="1" FontSize="10" FontWeight="SemiBold"
+                                       HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,3,0"
+                                       Foreground="{ThemeResource BrandAccentBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
+                        </Grid>
+                    </StackPanel>
+                    <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel x:Name="ImmersiveVolumeRow" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                             <Button x:Name="ImmersiveMuteButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE44A;"
                                     Click="MuteButton_Click" AutomationProperties.Name="Mute" />
-                            <Slider x:Name="ImmersiveVolumeSlider" Grid.Column="1" Width="140" HorizontalAlignment="Center" Minimum="0" Maximum="100" Value="65"
+                            <Slider x:Name="ImmersiveVolumeSlider" Width="140" Minimum="0" Maximum="100" Value="65"
                                     VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged"
                                     AutomationProperties.Name="Volume level" />
-                            <FontIcon Grid.Column="2" Glyph="&#xE44A;" FontFamily="Segoe Fluent Icons" FontSize="14"
-                                      VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                      IsHitTestVisible="False" />
-                        </Grid>
-                        <StackPanel x:Name="ImmersiveButtonsRow" Grid.Row="6" Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
+                        </StackPanel>
+                        <StackPanel x:Name="ImmersiveButtonsRow" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                             <Button x:Name="ImmersiveLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="LikeButton_Click" AutomationProperties.Name="Like"
                                     ToolTipService.ToolTip="Like">
@@ -1225,11 +1231,7 @@
                             </Button>
                         </StackPanel>
                     </Grid>
-                    <ScrollViewer x:Name="ImmersiveLyricsScroll" Grid.Column="1" Margin="32,0,0,0"
-                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel x:Name="ImmersiveLyricsLines" Spacing="26" Padding="0,24,24,24" />
-                    </ScrollViewer>
-                </Grid>
+                </StackPanel>
             </Grid>
             <!-- Compact music player: the Now Playing panel in miniature
                  (cover left, title/artist and prev/play/next beside it, app
