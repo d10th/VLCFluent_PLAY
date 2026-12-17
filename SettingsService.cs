@@ -486,7 +486,7 @@ public static class SettingsService
     /// options are fixed for the lifetime of a LibVLC instance, so changes are
     /// applied to the next source that uses libVLC.
     /// </summary>
-    public static string[] GetLibVlcOptions()
+    public static string[] GetLibVlcOptions(bool audioMode = true)
     {
         var options = new List<string>(GetExtraLibVlcOptions());
 
@@ -674,7 +674,13 @@ public static class SettingsService
             _ => "--adaptive-logic=highest"
         });
 
-        options.AddRange(GetAudioFilterOptions());
+        // Audio DSP filters (EQ/replay gain/spatializer/...) are an
+        // audio-player feature set; they are not baked into a player
+        // created for video playback.
+        if (audioMode)
+        {
+            options.AddRange(GetAudioFilterOptions());
+        }
 
         return options.ToArray();
     }

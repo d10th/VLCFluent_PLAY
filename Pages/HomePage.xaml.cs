@@ -181,12 +181,11 @@ public sealed partial class HomePage : Page
     private readonly List<double> _centeredWaveformBaseHeights = new();
     private Brush? _artworkAccentBrush;
     private Brush? _immersiveGradientBrush;
-    private readonly List<Rectangle> _compactWaveformBars = new();
-    private readonly List<double> _compactWaveformBaseHeights = new();
+
     private double _lastPanelWaveformWidth = -1;
     private double _lastImmersiveWaveformWidth = -1;
     private double _lastCenteredWaveformWidth = -1;
-    private double _lastCompactWaveformWidth = -1;
+
     private float[]? _waveformBuckets;
     private double _waveformBpm;
     private string _waveformAnalysisKey = string.Empty;
@@ -239,7 +238,6 @@ public sealed partial class HomePage : Page
         WaveformTrack.SizeChanged += WaveformTrack_SizeChanged;
         PanelWaveformTrack.SizeChanged += PanelWaveformTrack_SizeChanged;
         ImmersiveWaveformTrack.SizeChanged += ImmersiveWaveformTrack_SizeChanged;
-        CompactWaveformTrack.SizeChanged += CompactWaveformTrack_SizeChanged;
         ImmersiveMusicGrid.SizeChanged += ImmersiveMusicGrid_SizeChanged;
         EnsureOverlayTimer();
         EnsureOtherAudioTimer();
@@ -287,10 +285,7 @@ public sealed partial class HomePage : Page
             BuildBarsInto(CenteredWaveformTrack, CenteredWaveformBars, _centeredWaveformBars, _centeredWaveformBaseHeights, ref _lastCenteredWaveformWidth);
         }
 
-        if (CompactWaveformTrack is not null)
-        {
-            BuildBarsInto(CompactWaveformTrack, CompactWaveformBars, _compactWaveformBars, _compactWaveformBaseHeights, ref _lastCompactWaveformWidth);
-        }
+        // No compact waveform: video PiP seeks with CompactTimelineSlider.
     }
 
     private void BuildBarsInto(Grid track, StackPanel barsPanel, List<Rectangle> bars, List<double> baseHeights, ref double lastWidth)
@@ -364,7 +359,7 @@ public sealed partial class HomePage : Page
         ApplyWaveformPulse(_panelWaveformBars, _panelWaveformBaseHeights, pulse);
         ApplyWaveformPulse(_immersiveWaveformBars, _immersiveWaveformBaseHeights, pulse);
         ApplyWaveformPulse(_centeredWaveformBars, _centeredWaveformBaseHeights, pulse);
-        ApplyWaveformPulse(_compactWaveformBars, _compactWaveformBaseHeights, pulse);
+
     }
 
     private static void ApplyWaveformPulse(List<Rectangle> bars, List<double> baseHeights, double pulse)
@@ -389,7 +384,7 @@ public sealed partial class HomePage : Page
         PositionPlayhead(PanelPlayhead, PanelWaveformTrack, ratio);
         PositionPlayhead(ImmersivePlayhead, ImmersiveWaveformTrack, ratio);
         PositionPlayhead(CenteredPlayhead, CenteredWaveformTrack, ratio);
-        PositionPlayhead(CompactPlayhead, CompactWaveformTrack, ratio);
+
     }
 
     private static void PositionPlayhead(Border? playhead, Grid? track, double ratio)
@@ -683,13 +678,17 @@ public sealed partial class HomePage : Page
         UpdateWaveform(GetPlaybackRatio());
     }
 
-    private void CompactWaveformTrack_SizeChanged(object sender, SizeChangedEventArgs e)
+    private void CompactTimelineSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
-        if (Math.Abs(e.NewSize.Width - _lastCompactWaveformWidth) > 8)
+        if (_isUpdatingTimeline || _isSeeking)
         {
-            BuildWaveform();
+            return;
         }
-        UpdateWaveform(GetPlaybackRatio());
+
+        _isUpdatingTimeline = true;
+        TimelineSlider.Value = e.NewValue;
+        _isUpdatingTimeline = false;
+        SeekToTimelineValue();
     }
 
     private double GetPlaybackRatio()
@@ -708,7 +707,7 @@ public sealed partial class HomePage : Page
         ColorWaveformBars(_panelWaveformBars, ratio, idleBrush);
         ColorWaveformBars(_immersiveWaveformBars, ratio, idleBrush);
         ColorWaveformBars(_centeredWaveformBars, ratio, idleBrush);
-        ColorWaveformBars(_compactWaveformBars, ratio, idleBrush);
+
     }
 
     private void ColorWaveformBars(List<Rectangle> bars, double ratio, Brush idleBrush)
@@ -1647,9 +1646,14 @@ public sealed partial class HomePage : Page
         }
 
         var tabs = new TabView { IsAddTabButtonVisible = false, CanReorderTabs = false, MinHeight = 340, MaxHeight = 440 };
+        // Video queue: the captured playback queue (or the video library),
+        // never audio files.
+        var videoQueueItems = _playbackQueue.Count > 0
+            ? _playbackQueue.Where(item => item.File is not null && IsVideoItem(item)).ToList()
+            : _mediaItems.Where(item => item.File is not null && IsVideoItem(item)).ToList();
         var queue = new ListView
         {
-            ItemsSource = _mediaItems.Where(item => item.File is not null).ToList(),
+            ItemsSource = videoQueueItems,
             DisplayMemberPath = nameof(MediaItem.Title),
             IsItemClickEnabled = true
         };
@@ -1738,6 +1742,12 @@ public sealed partial class HomePage : Page
 
     private void SubtitlesButton_Click(object sender, RoutedEventArgs e)
     {
+        // Subtitles belong to the video player only.
+        if (_isAudioPlayback)
+        {
+            return;
+        }
+
         var flyout = new MenuFlyout
         {
             MenuFlyoutPresenterStyle = (Style)Application.Current.Resources["PlayMenuFlyoutPresenterStyle"]
@@ -2394,6 +2404,7 @@ public sealed partial class HomePage : Page
         {
             AppendTrackChoices(audioTracks, null, AudioTrack_Click);
         }
+        audio.Items.Add(CreateMenuItem("Audio output device…", PanelOutputButton_Click));
         audio.Items.Add(CreateMenuItem("Audio delay −0.5 s", -500000L, AudioDelay_Click));
         audio.Items.Add(CreateMenuItem("Audio delay +0.5 s", 500000L, AudioDelay_Click));
         audio.Items.Add(audioTracks);
@@ -2449,7 +2460,7 @@ public sealed partial class HomePage : Page
         flyout.Items.Add(subtitles);
         }
 
-        flyout.ShowAt(PlayerOptionsButton);
+        flyout.ShowAt((FrameworkElement)sender);
     }
 
     private static void AppendTrackChoices(MenuFlyoutSubItem menu, IEnumerable<TrackDescription>? tracks, RoutedEventHandler handler)
@@ -2679,6 +2690,14 @@ public sealed partial class HomePage : Page
 
     private void UpdateScreensaverState(bool playing)
     {
+        // "Disable screensaver while playing video" is video-only; audio
+        // playback must not keep the display awake. The false/reset path
+        // still runs so a video session never leaves the flag stuck.
+        if (playing && _isAudioPlayback)
+        {
+            return;
+        }
+
         if (!SettingsService.IsOn(SettingsService.VideoDisableScreensaver, true))
         {
             return;
@@ -3220,7 +3239,7 @@ public sealed partial class HomePage : Page
             Core.Initialize(AppContext.BaseDirectory);
             _libVLC = new LibVLC(enableDebugLogs: false,
                 (_swapChainOptions ?? Array.Empty<string>())
-                    .Concat(SettingsService.GetLibVlcOptions())
+                    .Concat(SettingsService.GetLibVlcOptions(_isAudioPlayback))
                     .ToArray());
             _mediaPlayer = new MediaPlayer(_libVLC);
             if (_previewPlayer is not null)
@@ -3228,8 +3247,14 @@ public sealed partial class HomePage : Page
                 _previewPlayer.MediaPlayer = _mediaPlayer;
             }
             AttachMediaPlayerEvents();
-            ApplyVideoPictureSettings();
-            ApplyEqualizer();
+            if (!_isAudioPlayback)
+            {
+                ApplyVideoPictureSettings();
+            }
+            else
+            {
+                ApplyEqualizer();
+            }
             ApplyAudioDelayToEngine();
             ApplyStoredAudioOutputDevice();
             ApplyPlaybackStateFromSettings();
@@ -3530,7 +3555,7 @@ public sealed partial class HomePage : Page
         var audioFile = item is not null
             ? IsAudioItem(item)
             : IsSupportedAudioType(_currentFile.FileType);
-        var audioOnly = audioFile || !SettingsService.IsOn(SettingsService.VideoEnable, true);
+        var audioOnly = audioFile;
 
         _isAudioPlayback = audioOnly;
         AudioPlaybackSurface.Visibility = audioOnly ? Visibility.Visible : Visibility.Collapsed;
@@ -3592,6 +3617,18 @@ public sealed partial class HomePage : Page
 
     public void ApplyEqualizer()
     {
+        // EQ is an audio-player feature; never apply it to video playback.
+        if (!_isAudioPlayback)
+        {
+            _mediaPlayer?.UnsetEqualizer();
+            if (IsWindowsEngineActive)
+            {
+                ApplyWindowsAudioEffects(_windowsMediaPlayer, force: true);
+            }
+
+            return;
+        }
+
         if (IsWindowsEngineActive)
         {
             ApplyWindowsAudioEffects(_windowsMediaPlayer, force: true);
@@ -3858,7 +3895,28 @@ public sealed partial class HomePage : Page
     /// </summary>
     private void ApplyWindowsAudioEffects(WinMediaPlayer? player, bool force = false)
     {
-        if (player is null || !WindowsAudioEffectsEnabled)
+        if (player is null)
+        {
+            return;
+        }
+
+        // Audio DSP is an audio-player feature; strip it for video playback.
+        if (!_isAudioPlayback)
+        {
+            try
+            {
+                player.RemoveAllEffects();
+                _windowsAudioEffectSettings = null;
+            }
+            catch (Exception)
+            {
+                // Best effort cleanup.
+            }
+
+            return;
+        }
+
+        if (!WindowsAudioEffectsEnabled)
         {
             return;
         }
@@ -4014,6 +4072,7 @@ public sealed partial class HomePage : Page
     public void PauseForWindowMinimize()
     {
         if (_pausedForMinimize
+            || _isAudioPlayback
             || !SettingsService.IsOn(SettingsService.VideoPauseWhenMinimized)
             || !IsPlaybackPlaying)
         {
@@ -4282,7 +4341,17 @@ public sealed partial class HomePage : Page
     }
 
     private void SingleClickTimer_Tick(DispatcherQueueTimer sender, object args)
-        => ApplyVideoClickAction(SettingsService.ControlsVideoSingleClick, "Play / Pause");
+    {
+        // Video click-customisation settings govern video only; audio
+        // surface taps always toggle play/pause.
+        if (_isAudioPlayback)
+        {
+            ApplyVideoClickAction("AudioSurfaceTap", "Play / Pause");
+            return;
+        }
+
+        ApplyVideoClickAction(SettingsService.ControlsVideoSingleClick, "Play / Pause");
+    }
 
     private void PlaybackView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
@@ -4292,6 +4361,13 @@ public sealed partial class HomePage : Page
         }
 
         _singleClickTimer?.Stop();
+        // The video double-click action (fullscreen) does not apply to audio.
+        if (_isAudioPlayback)
+        {
+            e.Handled = true;
+            return;
+        }
+
         ApplyVideoClickAction(SettingsService.ControlsVideoDoubleClick, "Toggle fullscreen");
         e.Handled = true;
     }
@@ -4381,6 +4457,13 @@ public sealed partial class HomePage : Page
 
     private async void TakeSnapshot_Click(object sender, RoutedEventArgs e)
     {
+        // Snapshots are a video-player feature (menu shown only there);
+        // the global shortcut must no-op during audio playback.
+        if (_isAudioPlayback)
+        {
+            return;
+        }
+
         if (!HasPlaybackSource)
         {
             await ShowActionDialogAsync("Snapshot unavailable", "Open a video first, then take a snapshot.");
@@ -4562,17 +4645,22 @@ public sealed partial class HomePage : Page
             return;
         }
 
+        // Queues are same-kind only: audio queues never contain videos and
+        // video queues never contain songs, whichever branch captures.
+        var captureIsAudio = IsSupportedAudioType(file.FileType);
+        bool SameKind(MediaItem item) => captureIsAudio ? IsAudioItem(item) : IsVideoItem(item);
+
         List<MediaItem> captured;
         if (_selectedMetadataGroupType is not null && _selectedMetadataGroup is not null)
         {
-            captured = _mediaItems.Where(item => item.File is not null
+            captured = _mediaItems.Where(item => item.File is not null && SameKind(item)
                 && GetMetadataValues(item, _selectedMetadataGroupType)
                     .Contains(_selectedMetadataGroup, StringComparer.OrdinalIgnoreCase)).ToList();
         }
         else if (!string.IsNullOrWhiteSpace(_selectedFolderPath))
         {
             var folder = _selectedFolderPath.TrimEnd('\\', '/');
-            captured = _mediaItems.Where(item => item.File is not null
+            captured = _mediaItems.Where(item => item.File is not null && SameKind(item)
                 && item.File.Path.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)).ToList();
         }
         else if (_selectedVideoShow is not null)
@@ -4581,14 +4669,12 @@ public sealed partial class HomePage : Page
         }
         else
         {
-            var isAudio = IsSupportedAudioType(file.FileType);
-            captured = _mediaItems.Where(item => item.File is not null
-                && (isAudio ? IsAudioItem(item) : IsVideoItem(item))).ToList();
+            captured = _mediaItems.Where(item => item.File is not null && SameKind(item)).ToList();
         }
 
         if (captured.Count == 0 || !captured.Any(item => item.File?.Path == file.Path))
         {
-            captured = _mediaItems.Where(item => item.File is not null).ToList();
+            captured = _mediaItems.Where(item => item.File is not null && SameKind(item)).ToList();
         }
 
         _playbackQueue.Clear();
@@ -6199,7 +6285,7 @@ public sealed partial class HomePage : Page
             button.Foreground = onAccent;
         }
 
-        foreach (var playhead in new[] { MusicPlayhead, PanelPlayhead, ImmersivePlayhead, CompactPlayhead, CenteredPlayhead })
+        foreach (var playhead in new[] { MusicPlayhead, PanelPlayhead, ImmersivePlayhead, CenteredPlayhead })
         {
             if (playhead is not null)
             {
@@ -8303,7 +8389,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             _swapChainOptions = e.SwapChainOptions.ToArray();
             _libVLC = new LibVLC(enableDebugLogs: false,
                 _swapChainOptions
-                    .Concat(SettingsService.GetLibVlcOptions())
+                    .Concat(SettingsService.GetLibVlcOptions(_isAudioPlayback))
                     .ToArray());
             _mediaPlayer = new MediaPlayer(_libVLC);
             if (sender is VideoView previewPlayer)
@@ -8311,8 +8397,14 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 previewPlayer.MediaPlayer = _mediaPlayer;
             }
             AttachMediaPlayerEvents();
-            ApplyVideoPictureSettings();
-            ApplyEqualizer();
+            if (!_isAudioPlayback)
+            {
+                ApplyVideoPictureSettings();
+            }
+            else
+            {
+                ApplyEqualizer();
+            }
             ApplyAudioDelayToEngine();
             ApplyStoredAudioOutputDevice();
             if (_libVlcRestart is { } restart)
@@ -8498,7 +8590,10 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
     private void PublishMediaSessionMetadata(string title, string? subtitle)
     {
-        _mediaSession?.Show(title, subtitle, MediaPlaybackType.Video);
+        _mediaSession?.Show(
+            title,
+            subtitle,
+            _isAudioPlayback ? MediaPlaybackType.Music : MediaPlaybackType.Video);
     }
 
     private async Task PublishMediaSessionArtworkAsync(StorageFile file, bool isAudio)
@@ -8853,6 +8948,15 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         if (!_isSeeking)
         {
             TimelineSlider.Value = Math.Clamp(position.TotalSeconds, TimelineSlider.Minimum, TimelineSlider.Maximum);
+        }
+
+        if (CompactTimelineSlider is not null)
+        {
+            CompactTimelineSlider.Maximum = TimelineSlider.Maximum;
+            if (!_isSeeking)
+            {
+                CompactTimelineSlider.Value = TimelineSlider.Value;
+            }
         }
 
         _isUpdatingTimeline = false;
@@ -10890,8 +10994,10 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         _pendingLibVlcSeekMs = null;
         EnsureFullPlaybackHost();
         var item = _mediaItems.FirstOrDefault(media => media.File?.Path == file.Path);
-        _isAudioPlayback = (item is not null ? IsAudioItem(item) : IsSupportedAudioType(file.FileType))
-            || !SettingsService.IsOn(SettingsService.VideoEnable, true);
+        // Mode is decided by the file alone. "Enable video" only affects
+        // the libVLC engine output (--no-video); it never flips a film
+        // into the audio player.
+        _isAudioPlayback = item is not null ? IsAudioItem(item) : IsSupportedAudioType(file.FileType);
         UpdateTransportVisualMode();
         AudioPlaybackSurface.Visibility = _isAudioPlayback ? Visibility.Visible : Visibility.Collapsed;
         SetPreviewPlayerVisibility(Visibility.Collapsed);
@@ -10994,20 +11100,29 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         _preferredWindowsCaptionName = null;
         ClearWindowsPlayback();
         EnsureFullPlaybackHost();
-        _isAudioPlayback = false;
+        // Audio streams (by URL extension) get the audio player, not the
+        // video surface/SMTC type.
+        _isAudioPlayback = IsSupportedAudioType(System.IO.Path.GetExtension(uri.AbsolutePath));
         UpdateTransportVisualMode();
-        AudioPlaybackSurface.Visibility = Visibility.Collapsed;
-        SetPreviewPlayerVisibility(Visibility.Visible);
+        AudioPlaybackSurface.Visibility = _isAudioPlayback ? Visibility.Visible : Visibility.Collapsed;
+        SetPreviewPlayerVisibility(_isAudioPlayback ? Visibility.Collapsed : Visibility.Visible);
         SetWindowsPlayerVisibility(Visibility.Collapsed);
-        PlaybackTitle.Visibility = Visibility.Visible;
-        AudioHeaderTitle.Visibility = Visibility.Collapsed;
-        NowPlayingInfo.Visibility = Visibility.Collapsed;
+        PlaybackTitle.Visibility = _isAudioPlayback ? Visibility.Collapsed : Visibility.Visible;
+        AudioHeaderTitle.Visibility = _isAudioPlayback ? Visibility.Visible : Visibility.Collapsed;
+        NowPlayingInfo.Visibility = _isAudioPlayback ? Visibility.Visible : Visibility.Collapsed;
         SelectedTitle.Text = title;
         SelectedLocation.Text = uri.AbsoluteUri;
         PlaybackTitle.Text = title;
         App.MainWindow?.SetPlaybackTitle(title);
         NowPlayingTitle.Text = title;
-        NowPlayingDetails.Text = string.Empty;
+        NowPlayingDetails.Text = _isAudioPlayback ? uri.Host : string.Empty;
+        if (_isAudioPlayback)
+        {
+            AudioTrackTitle.Text = title;
+            AudioTrackArtist.Text = uri.Host;
+            AudioTrackAlbum.Text = string.Empty;
+            AudioHeaderTitle.Text = "Now playing";
+        }
         MiniTrackTitle.Text = title;
         MiniTrackSubtitle.Text = uri.Host;
         UpdateLibraryNowPlayingBar();
@@ -11062,9 +11177,17 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         _mediaPlayer.Volume = (int)VolumeSlider.Value;
         _mediaPlayer.Mute = _isMuted;
         _mediaPlayer.SetRate((float)SettingsService.GetRate(SettingsService.PlaybackDefaultRate));
-        _mediaPlayer.SetSpuDelay(SettingsService.GetSubtitleDelayMicroseconds());
-        ApplyVideoPictureSettings();
-        ApplyEqualizer();
+        // Per-mode apply paths: picture/subtitle settings belong to the
+        // video player, EQ to the audio player — neither runs cross-mode.
+        if (!_isAudioPlayback)
+        {
+            _mediaPlayer.SetSpuDelay(SettingsService.GetSubtitleDelayMicroseconds());
+            ApplyVideoPictureSettings();
+        }
+        else
+        {
+            ApplyEqualizer();
+        }
         ApplyAudioDelayToEngine();
         var playResult = _mediaPlayer.Play(media);
         if (!playResult)
@@ -11080,7 +11203,10 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             _resumePosition = null;
         }
 
-        AttachStoredSubtitlesToLibVlc();
+        if (!_isAudioPlayback)
+        {
+            AttachStoredSubtitlesToLibVlc();
+        }
 
         UpdateTransportAvailability();
         UpdatePlaybackTimeline();
@@ -11525,6 +11651,11 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
     private async Task AttachAdjacentSubtitlesAsync(StorageFile mediaFile)
     {
+        if (IsSupportedAudioType(mediaFile.FileType))
+        {
+            return;
+        }
+
         if (!SettingsService.IsOn(SettingsService.SubtitlesLoadAutomatically, true))
         {
             return;
@@ -11882,7 +12013,8 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         CompactPreviousButton.IsEnabled = PreviousButton.IsEnabled;
         PanelPreviousButton.IsEnabled = PreviousButton.IsEnabled;
         NextButton.IsEnabled = _currentMediaIndex >= 0
-            && (_currentMediaIndex < _mediaItems.Count - 1 || _repeatMode == 1 || _shuffleEnabled);
+            && (_currentMediaIndex < _mediaItems.Count - 1
+                || (_isAudioPlayback && (_repeatMode == 1 || _shuffleEnabled)));
         CompactNextButton.IsEnabled = NextButton.IsEnabled;
         PanelNextButton.IsEnabled = NextButton.IsEnabled;
         if (ImmersivePrevButton is not null)
@@ -12422,13 +12554,23 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         return item.File is not null ? new List<MediaItem> { item } : new List<MediaItem>();
     }
 
-    private async Task QueueMediaItemsAsync(IReadOnlyList<MediaItem> items)
+    /// <summary>Appends items to the live playback queue (the list the
+    /// Queue dialogs and next/previous actually use), skipping duplicates.</summary>
+    private void AddToPlaybackQueue(IEnumerable<MediaItem> items)
     {
-        var files = items.Where(entry => entry.File is not null).Select(entry => entry.File!).ToList();
-        if (files.Count > 0)
+        foreach (var item in items.Where(entry => entry.File is not null))
         {
-            await AddFilesAsync(files, playFirst: false, replacePlaylist: false);
+            if (!_playbackQueue.Any(entry => string.Equals(entry.File?.Path, item.File!.Path, StringComparison.OrdinalIgnoreCase)))
+            {
+                _playbackQueue.Add(item);
+            }
         }
+    }
+
+    private Task QueueMediaItemsAsync(IReadOnlyList<MediaItem> items)
+    {
+        AddToPlaybackQueue(items);
+        return Task.CompletedTask;
     }
 
     private async Task PlayMediaListAsync(IReadOnlyList<MediaItem> items)
@@ -12536,7 +12678,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 }
 
                 rows.Add(("Path", item.File.Path));
-                rows.Add(("Watched", item.HasBeenPlayed ? "Yes" : "No"));
+                rows.Add((isAudio ? "Played" : "Watched", item.HasBeenPlayed ? "Yes" : "No"));
                 if (item.LastPlayed is not null)
                 {
                     rows.Add(("Last played", item.LastPlayed.Value.ToString("g")));
@@ -12544,7 +12686,8 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
                 var record = _libraryData.Media.FirstOrDefault(entry =>
                     string.Equals(entry.Path, item.File.Path, StringComparison.OrdinalIgnoreCase));
-                if (record is not null && record.PositionMs > 0)
+                // Resume position is a video concept; songs have no mid-track resume row.
+                if (!isAudio && record is not null && record.PositionMs > 0)
                 {
                     rows.Add(("Resume position", FormatTime(TimeSpan.FromMilliseconds(record.PositionMs))));
                 }
@@ -12629,15 +12772,20 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         foreach (var item in flyout.Items.OfType<MenuFlyoutItem>())
         {
             item.Tag = media;
-            if (item.Text is "Mark as Watched" or "Mark as Unwatched")
+            // Audio and video keep distinct vocabularies: songs are
+            // "played", videos are "watched".
+            var isAudioTile = IsAudioItem(media);
+            if (item.Text is "Mark as Watched" or "Mark as Unwatched" or "Mark as Played" or "Mark as Unplayed")
             {
-                item.Text = media.HasBeenPlayed ? "Mark as Unwatched" : "Mark as Watched";
+                item.Text = isAudioTile
+                    ? (media.HasBeenPlayed ? "Mark as Unplayed" : "Mark as Played")
+                    : (media.HasBeenPlayed ? "Mark as Unwatched" : "Mark as Watched");
             }
 
             item.Visibility = item.Text switch
             {
                 "Play" or "Add to Queue" or "Properties & Metadata" => Visibility.Visible,
-                "Mark as Watched" or "Mark as Unwatched" => folderLike ? Visibility.Collapsed : Visibility.Visible,
+                "Mark as Watched" or "Mark as Unwatched" or "Mark as Played" or "Mark as Unplayed" => folderLike ? Visibility.Collapsed : Visibility.Visible,
                 "Show in File Explorer" => !media.IsVideoGroup
                     && media.MetadataGroupType is null
                     && (media.IsFolder || media.File is not null)
@@ -12688,12 +12836,14 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 await PlayItemContentsAsync(media);
                 break;
             case "Mark as Watched":
+            case "Mark as Played":
                 if (media.File is not null)
                 {
                     await SetMediaWatchedAsync(media, watched: true);
                 }
                 break;
             case "Mark as Unwatched":
+            case "Mark as Unplayed":
                 if (media.File is not null)
                 {
                     await SetMediaWatchedAsync(media, watched: false);
@@ -12719,7 +12869,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             case "Add to Queue":
                 if (media.File is not null && !media.IsFolder && !media.IsVideoGroup && media.MetadataGroupType is null)
                 {
-                    await AddFilesAsync(new[] { media.File }, playFirst: false, replacePlaylist: false);
+                    AddToPlaybackQueue(new[] { media });
                 }
                 else
                 {

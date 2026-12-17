@@ -1082,6 +1082,9 @@
                                     ToolTipService.ToolTip="Audio output device">
                                 <FontIcon Glyph="&#xE1D1;" FontFamily="Segoe Fluent Icons" FontSize="16" />
                             </Button>
+                            <Button x:Name="CenteredOptionsButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE270;"
+                                    Click="PlayerOptionsButton_Click" AutomationProperties.Name="Audio options"
+                                    ToolTipService.ToolTip="Audio options" />
                         </StackPanel>
                     </Grid>
                     </StackPanel>
@@ -1313,15 +1316,11 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Grid x:Name="CompactWaveformTrack" Height="28" VerticalAlignment="Center"
-                              PointerPressed="WaveformTrack_PointerPressed" PointerMoved="WaveformTrack_PointerMoved"
-                              PointerReleased="WaveformTrack_PointerReleased" PointerCaptureLost="WaveformTrack_PointerCaptureLost">
-                            <StackPanel x:Name="CompactWaveformBars" Orientation="Horizontal" Spacing="2"
-                                        HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
-                            <Border x:Name="CompactPlayhead" Width="4" Height="26" CornerRadius="2"
-                                    Background="{ThemeResource BrandAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                    IsHitTestVisible="False" />
-                        </Grid>
+                        <!-- Video PiP seeks with a plain slider (the waveform
+                             is the audio player's seek, not video's). -->
+                        <Slider x:Name="CompactTimelineSlider" Minimum="0" Maximum="1000" Value="0"
+                                VerticalAlignment="Center" ValueChanged="CompactTimelineSlider_ValueChanged"
+                                AutomationProperties.Name="Seek" />
                         <Grid Grid.Row="1" ColumnSpacing="12" VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -1660,6 +1659,9 @@
                                 ToolTipService.ToolTip="Audio output device">
                             <FontIcon Glyph="&#xE1D1;" FontFamily="Segoe Fluent Icons" FontSize="16" />
                         </Button>
+                        <Button x:Name="MusicOptionsButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE270;"
+                                Click="PlayerOptionsButton_Click" AutomationProperties.Name="Audio options"
+                                ToolTipService.ToolTip="Audio options" />
                         <Button x:Name="MusicMuteButton" Style="{StaticResource PlayerIconButtonStyle}"
                                 Content="&#xE44A;" Click="MuteButton_Click" AutomationProperties.Name="Mute" />
                         <Slider x:Name="MusicVolumeSlider" Width="84" Minimum="0" Maximum="100" Value="65"
