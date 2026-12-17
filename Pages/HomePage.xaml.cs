@@ -106,6 +106,7 @@ public sealed partial class HomePage : Page
     private bool _refreshRunning;
     private MediaLibraryData _libraryData = new();
     private StorageFile? _smartResumeFile;
+    private StorageFile? _audioResumeFile;
     private StorageFile? _libraryPreviewFile;
     private string? _selectedMetadataGroup;
     private string? _selectedMetadataGroupType;
@@ -5567,7 +5568,12 @@ public sealed partial class HomePage : Page
 
     private void UpdateLibraryNowPlayingBar()
     {
-        var resume = !HasPlaybackSource && _smartResumeFile is not null ? GetSmartResumeRecord() : null;
+        UpdateAudioResumeCard();
+        // The video Smart Resume card never appears in the Music section
+        // (the audio card lives there instead).
+        var resume = !HasPlaybackSource && _smartResumeFile is not null && _activeSection != "Music"
+            ? GetSmartResumeRecord()
+            : null;
         var show = (HasPlaybackSource || resume is not null)
             && LibraryView.Visibility == Visibility.Visible
             && !_isFullScreen;
@@ -5700,7 +5706,7 @@ public sealed partial class HomePage : Page
             _overlayTimer?.Stop();
             PanelTrackTitle.Text = AudioTrackTitle.Text;
             PanelTrackArtist.Text = AudioTrackArtist.Text;
-            PanelContextText.Text = $"Playing from {(_nowPlayingContext.Length > 0 ? _nowPlayingContext : "Library")}";
+            PanelContextText.Text = $"From: {(_nowPlayingContext.Length > 0 ? _nowPlayingContext : "Library")}";
             PanelCoverImage.Source = AudioCoverImage.Source;
             PanelCoverImage.Visibility = AudioCoverImage.Visibility;
             UpdatePanelTransportStates();
@@ -5718,6 +5724,7 @@ public sealed partial class HomePage : Page
 
         UpdateImmersiveLyricsSurface();
         UpdateCompactMusicPanel();
+        UpdatePanelGradient();
     }
 
     /// <summary>In the Compact (PiP) window, music uses the Now Playing
@@ -5960,7 +5967,7 @@ public sealed partial class HomePage : Page
 
     private void ApplyPanelCoverScale(double panelWidth)
     {
-        var cover = Math.Clamp(panelWidth - 88, 120, 232);
+        var cover = Math.Clamp(panelWidth - 28, 150, 400);
         PanelArtworkHost.Height = cover;
         PanelLyricsScroll.Height = cover;
     }
@@ -6067,6 +6074,37 @@ public sealed partial class HomePage : Page
     {
         PanelArtworkHost.Visibility = _lyricsShown ? Visibility.Collapsed : Visibility.Visible;
         PanelLyricsScroll.Visibility = _lyricsShown ? Visibility.Visible : Visibility.Collapsed;
+        if (PanelLyricsHeader is not null)
+        {
+            PanelLyricsHeader.Visibility = _lyricsShown ? Visibility.Visible : Visibility.Collapsed;
+            if (_lyricsShown)
+            {
+                PanelLyricsTitle.Text = PanelTrackTitle.Text;
+                PanelLyricsArtist.Text = PanelTrackArtist.Text;
+                PanelLyricsThumbImage.Source = PanelCoverImage.Source;
+            }
+        }
+    }
+
+    /// <summary>Panel wash: the cover-derived gradient over the material
+    /// surface (user Now Playing design), falling back to plain material
+    /// when the current artwork produced no gradient.</summary>
+    private void UpdatePanelGradient()
+    {
+        if (PanelGradientHost is null)
+        {
+            return;
+        }
+
+        if (_immersiveGradientBrush is not null)
+        {
+            PanelGradientHost.Background = _immersiveGradientBrush;
+            PanelGradientHost.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            PanelGradientHost.Visibility = Visibility.Collapsed;
+        }
     }
 
     private async void PanelOutputButton_Click(object sender, RoutedEventArgs e) =>
@@ -6274,7 +6312,7 @@ public sealed partial class HomePage : Page
         _waveformPlayedBrush = brush;
         // Immersive/fullscreen play buttons stay flat white glyphs (user
         // design); only the transport/panel/compact plays take the accent fill.
-        foreach (var button in new[] { MusicPlayButton, PanelPlayButton, CompactMusicPlayButton })
+        foreach (var button in new[] { MusicPlayButton, CompactMusicPlayButton })
         {
             if (button is null)
             {
@@ -6620,6 +6658,7 @@ public sealed partial class HomePage : Page
             ? cardBrushValue
             : null;
         AudioPlaybackSurface.Background = lyricsMode ? cardBrush : (_immersiveGradientBrush ?? cardBrush);
+        UpdatePanelGradient();
         if (lyricsMode && _immersiveGradientBrush is not null)
         {
             // Reassert: a late cover-load clear must not strand the lyrics
@@ -6643,7 +6682,7 @@ public sealed partial class HomePage : Page
                 BuildWaveform();
                 ApplyImmersiveLayout();
             });
-            ImmersiveContextText.Text = $"Playing from {(_nowPlayingContext.Length > 0 ? _nowPlayingContext : "Library")}";
+            ImmersiveContextText.Text = $"From: {(_nowPlayingContext.Length > 0 ? _nowPlayingContext : "Library")}";
             ImmersiveTrackTitle.Text = AudioTrackTitle.Text;
             ImmersiveTrackArtist.Text = !string.IsNullOrWhiteSpace(AudioTrackAlbum.Text)
                 && !AudioTrackAlbum.Text.Equals("Unknown album", StringComparison.OrdinalIgnoreCase)
@@ -6689,7 +6728,7 @@ public sealed partial class HomePage : Page
     private void UpdateLikeVisuals()
     {
         var liked = _currentFile is not null && LoadLikedTracks().Contains(_currentFile.Path);
-        foreach (var button in new[] { CenteredLikeButton, ImmersiveLikeButton })
+        foreach (var button in new[] { CenteredLikeButton, ImmersiveLikeButton, PanelLikeButton })
         {
             if (button is null)
             {
@@ -7053,7 +7092,9 @@ public sealed partial class HomePage : Page
         LibraryResumeFallback.Visibility = bitmap is null ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private LibraryMediaRecord? GetSmartResumeRecord()
+    /// <summary>Latest Smart Resume record of one kind only: the video
+    /// card never surfaces songs, and the audio card never surfaces films.</summary>
+    private LibraryMediaRecord? GetSmartResumeRecord(bool audio = false)
     {
         if (!SettingsService.IsOn(SettingsService.PrivacyRememberPosition, true)
             || SettingsService.Get(SettingsService.PlaybackContinue, "Always")
@@ -7063,7 +7104,9 @@ public sealed partial class HomePage : Page
         }
 
         return _libraryData.Media
-            .Where(record => record.SmartResume && record.PositionMs > 0 && !SettingsService.MatchesNeverRemember(record.Path))
+            .Where(record => record.SmartResume && record.PositionMs > 0
+                && IsSupportedAudioType(record.FileType) == audio
+                && !SettingsService.MatchesNeverRemember(record.Path))
             .OrderByDescending(record => record.LastPlayed ?? DateTimeOffset.MinValue)
             .FirstOrDefault();
     }
@@ -7071,10 +7114,29 @@ public sealed partial class HomePage : Page
     private async Task PrepareSmartResumeAsync()
     {
         _smartResumeFile = null;
+        _audioResumeFile = null;
         _libraryPreviewFile = null;
         LibraryResumeImage.Source = null;
         LibraryResumeFallback.Visibility = Visibility.Visible;
         SetLibraryPreviewFallback(null);
+
+        // Audio Smart Resume is prepared independently of the video card.
+        var audioRecord = GetSmartResumeRecord(audio: true);
+        if (audioRecord is not null)
+        {
+            var audioFile = await ResolveLibraryFileAsync(audioRecord);
+            if (audioFile is null)
+            {
+                audioRecord.SmartResume = false;
+                await PersistLibraryAsync();
+            }
+            else
+            {
+                _audioResumeFile = audioFile;
+            }
+        }
+
+        UpdateAudioResumeCard();
 
         var record = GetSmartResumeRecord();
         if (record is null)
@@ -8151,6 +8213,127 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         }
 
         UpdateLibraryNowPlayingBar();
+    }
+
+    private string? _audioResumeThumbPath;
+
+    /// <summary>Audio Smart Resume card (Music landing only): mirrors the
+    /// video card but only ever surfaces the latest audio track. The video
+    /// card likewise only surfaces video files (see GetSmartResumeRecord).</summary>
+    private void UpdateAudioResumeCard()
+    {
+        if (AudioResumeCard is null)
+        {
+            return;
+        }
+
+        var isMusicLanding = _activeSection == "Music"
+            && _selectedFolderPath is null
+            && _selectedMetadataGroupType is null
+            && _selectedVideoShow is null;
+        var record = !HasPlaybackSource && _audioResumeFile is not null
+            ? GetSmartResumeRecord(audio: true)
+            : null;
+        var show = isMusicLanding && record is not null && _audioResumeFile is not null && !_isFullScreen;
+        AudioResumeCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show || record is null || _audioResumeFile is null)
+        {
+            return;
+        }
+
+        AudioResumeTitle.Text = string.IsNullOrWhiteSpace(record.Title) ? _audioResumeFile.Name : record.Title;
+        var metadata = string.Join(" · ", new[] { record.Artist, record.Album }
+            .Where(value => !string.IsNullOrWhiteSpace(value)));
+        AudioResumeSubtitle.Text = GetLibraryMediaSubtitle(_audioResumeFile, metadata);
+        var duration = TimeSpan.FromMilliseconds(Math.Max(0, record.DurationMs));
+        var position = TimeSpan.FromMilliseconds(Math.Max(0, record.PositionMs));
+        if (duration > TimeSpan.Zero)
+        {
+            var bounded = position > duration ? duration : position;
+            AudioResumeProgressBar.Value = Math.Clamp(bounded.TotalMilliseconds / duration.TotalMilliseconds * 100, 0, 100);
+            AudioResumeProgressBar.Visibility = Visibility.Visible;
+            AudioResumeProgressText.Text = $"{FormatTime(bounded)} / {FormatTime(duration)}";
+            AudioResumeProgressText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            AudioResumeProgressBar.Visibility = Visibility.Collapsed;
+            AudioResumeProgressText.Visibility = Visibility.Collapsed;
+        }
+
+        if (!string.Equals(_audioResumeThumbPath, _audioResumeFile.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            _audioResumeThumbPath = _audioResumeFile.Path;
+            AudioResumeImage.Source = null;
+            AudioResumeFallback.Visibility = Visibility.Visible;
+            _ = LoadAudioResumeThumbnailAsync(_audioResumeFile, record.PreviewPath);
+        }
+    }
+
+    private async Task LoadAudioResumeThumbnailAsync(StorageFile file, string? previewPath)
+    {
+        var bitmap = await LoadSavedLibraryPreviewAsync(previewPath);
+        bitmap ??= await LoadOnlineCoverForFileAsync(file);
+        bitmap ??= await CreateLibraryThumbnailAsync(file, isAudio: true);
+        if (!string.Equals(_audioResumeFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        AudioResumeImage.Source = bitmap;
+        AudioResumeFallback.Visibility = bitmap is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void AudioResumeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var record = GetSmartResumeRecord(audio: true);
+        var file = _audioResumeFile;
+        if (record is null || file is null)
+        {
+            return;
+        }
+
+        AudioResumeButton.IsEnabled = false;
+        var resumePosition = TimeSpan.FromMilliseconds(record.PositionMs);
+        record.SmartResume = false;
+        try
+        {
+            await PersistLibraryAsync();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Audio Smart Resume could not be cleared: {exception.Message}");
+        }
+
+        _audioResumeFile = null;
+        _audioResumeThumbPath = null;
+        AudioResumeCard.Visibility = Visibility.Collapsed;
+        PlayMediaFile(file, resumePosition);
+        AudioResumeButton.IsEnabled = true;
+    }
+
+    private async void AudioDismissResumeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var record = GetSmartResumeRecord(audio: true);
+        if (record is null)
+        {
+            return;
+        }
+
+        record.SmartResume = false;
+        _audioResumeFile = null;
+        _audioResumeThumbPath = null;
+        AudioResumeCard.Visibility = Visibility.Collapsed;
+        try
+        {
+            await PersistLibraryAsync();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Audio Smart Resume could not be dismissed: {exception.Message}");
+        }
+
+        UpdateAudioResumeCard();
     }
 
     private void EnsureFullPlaybackHost()
@@ -9910,6 +10093,10 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 : "Open a file, folder, or network stream to add media to this view.";
             EmptyStateIcon.Glyph = _activeSection == "Music" ? "\uE33C" : "\uEA22";
         }
+
+        // Cards re-evaluate on every navigation: the video Smart Resume
+        // card hides in Music, the audio card shows there.
+        UpdateLibraryNowPlayingBar();
     }
 
     private List<LibraryFolderItem> BuildFolderItems(string query)

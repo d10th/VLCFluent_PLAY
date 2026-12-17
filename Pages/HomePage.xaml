@@ -576,6 +576,61 @@
                 </Border>
             </StackPanel>
 
+            <!-- Audio Smart Resume (Music landing only): mirrors the video
+                 card above but only ever surfaces the latest audio track. -->
+            <Border x:Name="AudioResumeCard" Padding="16" Style="{StaticResource PlayContainerStyle}" Visibility="Collapsed">
+                <Grid ColumnSpacing="24">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="162" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="162" Height="162" CornerRadius="12"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                        <Grid>
+                            <Image x:Name="AudioResumeImage" Stretch="UniformToFill" />
+                            <TextBlock x:Name="AudioResumeFallback" Text="&#xE33C;" FontFamily="ms-appx:///Assets/Phosphor.ttf#Phosphor"
+                                       FontSize="36" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                    </Border>
+                    <Grid Grid.Column="1" RowSpacing="5" VerticalAlignment="Center">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Smart Resume" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource BrandAccentBrush}" />
+                        <TextBlock x:Name="AudioResumeTitle" Grid.Row="1" Text="Track title"
+                                   FontWeight="SemiBold" FontSize="22" MaxLines="1"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="AudioResumeSubtitle" Grid.Row="2" Text=""
+                                   Style="{StaticResource PlayerSecondaryTextStyle}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <StackPanel Grid.Row="3" Spacing="4">
+                            <ProgressBar x:Name="AudioResumeProgressBar" Height="4" Minimum="0" Maximum="100"
+                                         Value="0" Foreground="{ThemeResource BrandAccentBrush}"
+                                         AutomationProperties.Name="Playback progress" />
+                            <TextBlock x:Name="AudioResumeProgressText" Text=""
+                                       Style="{StaticResource PlayerSecondaryTextStyle}"
+                                       AutomationProperties.AutomationId="AudioResumeProgressText" />
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button x:Name="AudioResumeButton" Content="Resume" Padding="14,7"
+                                Style="{StaticResource BrandAccentButtonStyle}" Click="AudioResumeButton_Click"
+                                AutomationProperties.AutomationId="AudioResumeButton"
+                                AutomationProperties.Name="Resume track" />
+                        <Button x:Name="AudioDismissResumeButton" Content="Dismiss" Padding="12,7"
+                                Click="AudioDismissResumeButton_Click"
+                                AutomationProperties.Name="Dismiss audio resume" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
             <StackPanel x:Name="RecentsSection" Spacing="20" Visibility="Collapsed">
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
@@ -1707,6 +1762,10 @@
                 Width="320" MaxHeight="640" Margin="12" Padding="14" CornerRadius="16"
                 Style="{StaticResource PlayTransportStyle}" Background="#40000000" Visibility="Collapsed">
             <Grid>
+            <!-- Cover-gradient wash (user design) over the material surface;
+                 set from the current artwork, collapsed when none. -->
+            <Border x:Name="PanelGradientHost" CornerRadius="16" Margin="-14"
+                    Visibility="Collapsed" IsHitTestVisible="False" />
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <Grid RowSpacing="8">
                 <Grid.RowDefinitions>
@@ -1729,7 +1788,7 @@
                 </Border>
 
                 <Grid Grid.Row="1" ColumnSpacing="8">
-                    <TextBlock Text="Now Playing" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <TextBlock Text="Now Playing" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button x:Name="PanelImmersiveButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE1D0;"
                                 Click="PanelImmersiveButton_Click" AutomationProperties.Name="Immersive player" />
@@ -1741,10 +1800,33 @@
                     </StackPanel>
                 </Grid>
 
-                <TextBlock x:Name="PanelContextText" Grid.Row="2" Text="Playing from Library" FontSize="12" HorizontalAlignment="Left"
+                <TextBlock x:Name="PanelContextText" Grid.Row="2" Text="From: Library" FontSize="12" HorizontalAlignment="Center" TextAlignment="Center"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
 
                 <Grid Grid.Row="3">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <!-- Lyrics header (user lyrics design): thumb + title at
+                         the top-left while the panel shows lyrics. -->
+                    <Grid x:Name="PanelLyricsHeader" Grid.Row="0" ColumnSpacing="10" Margin="0,0,0,8" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="44" Height="44" CornerRadius="8"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                            <Image x:Name="PanelLyricsThumbImage" Stretch="UniformToFill" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                            <TextBlock x:Name="PanelLyricsTitle" Text="Track title" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="PanelLyricsArtist" Text="Unknown artist" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid Grid.Row="1">
                     <Border x:Name="PanelArtworkHost" Height="232" CornerRadius="12"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}">
@@ -1757,13 +1839,25 @@
                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel x:Name="PanelLyricsLines" Spacing="18" Padding="4,24,4,24" />
                     </ScrollViewer>
+                    </Grid>
                 </Grid>
 
-                <StackPanel Grid.Row="4" Spacing="2">
-                    <TextBlock x:Name="PanelTrackTitle" Text="Track title" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis" />
-                    <TextBlock x:Name="PanelTrackArtist" Text="Unknown artist" FontSize="13"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
+                <Grid Grid.Row="4" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <TextBlock x:Name="PanelTrackTitle" Text="Track title" FontWeight="SemiBold" FontSize="16" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="PanelTrackArtist" Text="Unknown artist" FontSize="13"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Button x:Name="PanelLikeButton" Grid.Column="1" Style="{StaticResource PlayerIconButtonStyle}"
+                            Click="LikeButton_Click" VerticalAlignment="Center"
+                            AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
+                        <TextBlock Text="&#x2665;" FontFamily="Segoe UI Symbol" FontSize="17" />
+                    </Button>
+                </Grid>
 
                 <Grid Grid.Row="5" ColumnSpacing="8" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions>
@@ -1795,7 +1889,8 @@
                     </Button>
                     <Button x:Name="PanelPreviousButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE5A4;"
                             IsEnabled="False" Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
-                    <Button x:Name="PanelPlayButton" Style="{StaticResource PlayerPillButtonStyle}" Content="&#xE3D0;"
+                    <Button x:Name="PanelPlayButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="26"
+                            Width="52" Height="52" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Content="&#xE3D0;"
                             IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
                     <Button x:Name="PanelNextButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE5A6;"
                             IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next" />
