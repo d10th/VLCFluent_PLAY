@@ -6079,17 +6079,28 @@ public sealed partial class HomePage : Page
             var bottomLeft = AverageOf(2);
             var bottomRight = AverageOf(3);
             var average = AverageOf(4);
-            ApplyArtworkAccent(PickArtworkAccent(topLeft, topRight, bottomLeft, bottomRight, average));
+            var accent = PickArtworkAccent(topLeft, topRight, bottomLeft, bottomRight, average);
+            ApplyArtworkAccent(accent);
+            // User design: a vertical wash from the artwork — the dominant
+            // colour owns the middle of the screen, deepening to the bottom.
+            Windows.UI.Color Mix(Windows.UI.Color a, Windows.UI.Color b) => Windows.UI.Color.FromArgb(
+                255,
+                (byte)((a.R + b.R) / 2),
+                (byte)((a.G + b.G) / 2),
+                (byte)((a.B + b.B) / 2));
+            var topMix = Mix(topLeft, topRight);
+            var bottomMix = Mix(bottomLeft, bottomRight);
+            var midMix = Mix(average, accent);
             var gradient = new LinearGradientBrush
             {
-                StartPoint = new Windows.Foundation.Point(0, 0),
-                EndPoint = new Windows.Foundation.Point(1, 1),
+                StartPoint = new Windows.Foundation.Point(0.5, 0),
+                EndPoint = new Windows.Foundation.Point(0.5, 1),
                 GradientStops =
                 {
-                    new GradientStop { Offset = 0, Color = ScaleColor(topLeft, 1.3) },
-                    new GradientStop { Offset = 0.35, Color = ScaleColor(topRight, 1.05) },
-                    new GradientStop { Offset = 0.65, Color = average },
-                    new GradientStop { Offset = 1, Color = ScaleColor(bottomRight, 0.45) }
+                    new GradientStop { Offset = 0, Color = ScaleColor(topMix, 1.25) },
+                    new GradientStop { Offset = 0.45, Color = ScaleColor(midMix, 1.15) },
+                    new GradientStop { Offset = 0.75, Color = ScaleColor(bottomMix, 0.7) },
+                    new GradientStop { Offset = 1, Color = ScaleColor(bottomMix, 0.4) }
                 }
             };
             _immersiveGradientBrush = gradient;
@@ -6123,7 +6134,9 @@ public sealed partial class HomePage : Page
 
         _artworkAccentBrush = brush;
         _waveformPlayedBrush = brush;
-        foreach (var button in new[] { MusicPlayButton, PanelPlayButton, ImmersivePlayButton, CompactMusicPlayButton, CenteredPlayButton })
+        // Immersive/fullscreen play buttons stay flat white glyphs (user
+        // design); only the transport/panel/compact plays take the accent fill.
+        foreach (var button in new[] { MusicPlayButton, PanelPlayButton, CompactMusicPlayButton })
         {
             if (button is null)
             {
@@ -6159,6 +6172,7 @@ public sealed partial class HomePage : Page
         }
 
         UpdateLyricsToggleVisual();
+        UpdateLikeVisuals();
     }
 
     private static Windows.UI.Color PickArtworkAccent(params Windows.UI.Color[] candidates)
@@ -6309,7 +6323,9 @@ public sealed partial class HomePage : Page
             ImmersiveArtwork.Height = 240;
             ImmersiveTrackTitle.FontSize = 22;
             ImmersiveTrackArtist.FontSize = 15;
-            ImmersiveVolumeRow.Visibility = Visibility.Visible;
+            // Lyrics mode slims the surface to seek + pause (user design);
+            // the volume row returns with the full controls.
+            ImmersiveVolumeRow.Visibility = ImmersiveLyricsModeActive() ? Visibility.Collapsed : Visibility.Visible;
             ImmersiveButtonsRow.Visibility = Visibility.Visible;
         }
     }
@@ -6320,12 +6336,52 @@ public sealed partial class HomePage : Page
         && _lyricsShown
         && _currentLyrics is { Count: > 0 };
 
+    /// <summary>User lyrics design: while lyrics are up, the immersive
+    /// surface reduces to the waveform seek, a large flat pause/play and
+    /// the bottom action row — shuffle/prev/next/repeat/options stand down.</summary>
+    private void ApplyImmersiveLyricsSlimming()
+    {
+        var slim = ImmersiveLyricsModeActive();
+        var visibility = slim ? Visibility.Collapsed : Visibility.Visible;
+        if (ImmersiveShuffleButton is not null)
+        {
+            ImmersiveShuffleButton.Visibility = visibility;
+        }
+
+        if (ImmersivePrevButton is not null)
+        {
+            ImmersivePrevButton.Visibility = visibility;
+        }
+
+        if (ImmersiveNextButton is not null)
+        {
+            ImmersiveNextButton.Visibility = visibility;
+        }
+
+        if (ImmersiveRepeatHost is not null)
+        {
+            ImmersiveRepeatHost.Visibility = visibility;
+        }
+
+        if (ImmersiveOptionsButton is not null)
+        {
+            ImmersiveOptionsButton.Visibility = visibility;
+        }
+
+        if (ImmersiveVolumeRow is not null && slim)
+        {
+            ImmersiveVolumeRow.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private void UpdateImmersiveLyricsSurface()
     {
         if (ImmersiveMusicGrid is null)
         {
             return;
         }
+
+        ApplyImmersiveLyricsSlimming();
 
         var lyricsMode = ImmersiveLyricsModeActive();
         ImmersiveMusicGrid.Visibility = lyricsMode ? Visibility.Visible : Visibility.Collapsed;
@@ -6372,6 +6428,54 @@ public sealed partial class HomePage : Page
         _lyricsShown = false;
         UpdateLyricsToggleVisual();
         RefreshNowPlayingPanel();
+    }
+
+    // Liked tracks (heart in the immersive bottom action row, per the user
+    // design): a persisted set of file paths, one per line.
+    private const string LikedTracksKey = "Music.LikedTracks";
+
+    private static HashSet<string> LoadLikedTracks() => new(
+        SettingsService.Get(LikedTracksKey).Split('\n', StringSplitOptions.RemoveEmptyEntries),
+        StringComparer.OrdinalIgnoreCase);
+
+    private void LikeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentFile is null)
+        {
+            return;
+        }
+
+        var liked = LoadLikedTracks();
+        if (!liked.Remove(_currentFile.Path))
+        {
+            liked.Add(_currentFile.Path);
+        }
+
+        SettingsService.Set(LikedTracksKey, string.Join("\n", liked));
+        UpdateLikeVisuals();
+    }
+
+    private void UpdateLikeVisuals()
+    {
+        var liked = _currentFile is not null && LoadLikedTracks().Contains(_currentFile.Path);
+        foreach (var button in new[] { CenteredLikeButton, ImmersiveLikeButton })
+        {
+            if (button is null)
+            {
+                continue;
+            }
+
+            button.Opacity = liked ? 1 : 0.45;
+            AutomationProperties.SetName(button, liked ? "Unlike" : "Like");
+            if (liked && _artworkAccentBrush is not null)
+            {
+                button.Foreground = _artworkAccentBrush;
+            }
+            else
+            {
+                button.ClearValue(Control.ForegroundProperty);
+            }
+        }
     }
 
     private async Task RefreshLyricsForCurrentTrackAsync(MediaItem? item, StorageFile file)
@@ -8676,8 +8780,9 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
         if (ImmersiveDurationText is not null)
         {
-            // Reference shows elapsed / remaining at the seek ends.
-            ImmersiveDurationText.Text = remaining;
+            // User design: elapsed / total duration at the seek ends,
+            // matching the transport's timer.
+            ImmersiveDurationText.Text = duration;
         }
     }
 
@@ -10614,6 +10719,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         AudioTrackTitle.Text = audioItem?.Title ?? file.Name;
         AudioTrackArtist.Text = string.IsNullOrWhiteSpace(audioItem?.Artist) ? "Unknown artist" : audioItem.Artist;
         AudioTrackAlbum.Text = string.IsNullOrWhiteSpace(audioItem?.Album) ? "Unknown album" : audioItem.Album;
+        UpdateLikeVisuals();
         // "Playing from" is the collection the track was started from:
         // the drilled-in group/folder if any, else the album tag.
         _nowPlayingContext =

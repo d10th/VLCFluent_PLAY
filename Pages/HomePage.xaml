@@ -967,12 +967,12 @@
                     HorizontalAlignment="Left" Margin="48,0,0,0"
                     VerticalAlignment="Center"
                     Spacing="14" Width="340">
-                    <Border x:Name="AudioCoverBorder" Width="280" Height="280" CornerRadius="16"
+                    <Border x:Name="AudioCoverBorder" Width="304" Height="304" CornerRadius="16"
                             HorizontalAlignment="Left"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                         <Grid>
-                            <controls:PlayerArtwork x:Name="AudioArtwork" Width="280" Height="280" />
+                            <controls:PlayerArtwork x:Name="AudioArtwork" Width="304" Height="304" />
                             <!-- Fetched/embedded cover art replaces the generated
                                  artwork when the track has any. -->
                             <Image x:Name="AudioCoverImage" Stretch="UniformToFill"
@@ -989,29 +989,30 @@
                                    Foreground="{ThemeResource BrandMutedBrush}"
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <Button x:Name="CenteredShuffleButton" Style="{StaticResource PlayerIconButtonStyle}"
                                 Click="PanelShuffleButton_Click" AutomationProperties.Name="Shuffle off"
                                 ToolTipService.ToolTip="Shuffle">
-                            <FontIcon Glyph="&#xE8B1;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                            <FontIcon Glyph="&#xE8B1;" FontFamily="Segoe Fluent Icons" FontSize="19" />
                         </Button>
-                        <Button x:Name="CenteredPreviousButton" Style="{StaticResource PlayerIconButtonStyle}"
+                        <Button x:Name="CenteredPreviousButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="20"
                                 IsEnabled="False" Content="&#xE5A4;"
                                 Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
-                        <Button x:Name="CenteredPlayButton" Style="{StaticResource PlayerPillButtonStyle}"
+                        <Button x:Name="CenteredPlayButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="30"
+                                Width="56" Height="56" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                 IsEnabled="False" Content="&#xE3D0;" Click="PlayButton_Click" AutomationProperties.Name="Play" />
                         <Button x:Name="CenteredStopButton" Style="{StaticResource PlayerIconButtonStyle}"
                                 IsEnabled="False" Content="&#xE46C;" Click="StopButton_Click"
                                 AutomationProperties.AutomationId="CenteredStopButton" AutomationProperties.Name="Stop"
                                 ToolTipService.ToolTip="Stop" />
-                        <Button x:Name="CenteredNextButton" Style="{StaticResource PlayerIconButtonStyle}"
+                        <Button x:Name="CenteredNextButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="20"
                                 IsEnabled="False" Content="&#xE5A6;"
                                 Click="NextButton_Click" AutomationProperties.Name="Next" />
                         <Grid x:Name="CenteredRepeatHost">
                             <Button x:Name="CenteredRepeatButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="PanelRepeatButton_Click" AutomationProperties.Name="Repeat off"
                                     ToolTipService.ToolTip="Repeat">
-                                <FontIcon Glyph="&#xE8EE;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                                <FontIcon Glyph="&#xE8EE;" FontFamily="Segoe Fluent Icons" FontSize="19" />
                             </Button>
                             <TextBlock x:Name="CenteredRepeatBadge" Text="1" FontSize="10" FontWeight="SemiBold"
                                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,3,0"
@@ -1022,21 +1023,37 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Button x:Name="CenteredMuteButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE44A;"
                                 Click="MuteButton_Click" AutomationProperties.Name="Mute" />
                         <Slider x:Name="CenteredVolumeSlider" Grid.Column="1" Width="140" Minimum="0" Maximum="100" Value="65"
                                 VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged"
                                 AutomationProperties.Name="Volume level" />
+                    </Grid>
+                    <!-- Bottom action row (user design): like / queue / lyrics /
+                         output evenly spaced across the column, glyphs only. -->
+                    <Grid Width="340" HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="CenteredLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                HorizontalAlignment="Center" Click="LikeButton_Click"
+                                AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
+                            <TextBlock Text="&#x2665;" FontFamily="Segoe UI Symbol" FontSize="17" />
+                        </Button>
+                        <Button x:Name="CenteredQueueButton" Grid.Column="1" Style="{StaticResource PlayerIconButtonStyle}"
+                                HorizontalAlignment="Center" Content="&#xE6AA;" Click="QueueButton_Click"
+                                AutomationProperties.Name="Queue" ToolTipService.ToolTip="Queue" />
                         <Button x:Name="CenteredLyricsButton" Grid.Column="2" Style="{StaticResource PlayerIconButtonStyle}"
-                                Click="MusicLyricsButton_Click" AutomationProperties.Name="Lyrics"
+                                HorizontalAlignment="Center" Click="MusicLyricsButton_Click" AutomationProperties.Name="Lyrics"
                                 ToolTipService.ToolTip="Lyrics">
                             <FontIcon Glyph="&#xE720;" FontFamily="Segoe Fluent Icons" FontSize="16" />
                         </Button>
                         <Button x:Name="CenteredOutputButton" Grid.Column="3" Style="{StaticResource PlayerIconButtonStyle}"
-                                Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device"
+                                HorizontalAlignment="Center" Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device"
                                 ToolTipService.ToolTip="Audio output device">
                             <FontIcon Glyph="&#xE1D1;" FontFamily="Segoe Fluent Icons" FontSize="16" />
                         </Button>
@@ -1105,23 +1122,24 @@
                             <TextBlock x:Name="ImmersiveDurationText" Grid.Column="2" Text="00:00" FontSize="11" VerticalAlignment="Center"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </Grid>
-                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                        <StackPanel x:Name="ImmersiveTransportRow" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
                             <Button x:Name="ImmersiveShuffleButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="PanelShuffleButton_Click" AutomationProperties.Name="Shuffle off"
                                     ToolTipService.ToolTip="Shuffle">
-                                <FontIcon Glyph="&#xE8B1;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                                <FontIcon Glyph="&#xE8B1;" FontFamily="Segoe Fluent Icons" FontSize="19" />
                             </Button>
-                            <Button x:Name="ImmersivePrevButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE5A4;"
+                            <Button x:Name="ImmersivePrevButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="20" Content="&#xE5A4;"
                                     IsEnabled="False" Click="PreviousButton_Click" AutomationProperties.Name="Previous" />
-                            <Button x:Name="ImmersivePlayButton" Style="{StaticResource PlayerPillButtonStyle}" Content="&#xE3D0;"
+                            <Button x:Name="ImmersivePlayButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="30"
+                                    Width="56" Height="56" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Content="&#xE3D0;"
                                     IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
-                            <Button x:Name="ImmersiveNextButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE5A6;"
+                            <Button x:Name="ImmersiveNextButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="20" Content="&#xE5A6;"
                                     IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next" />
                             <Grid x:Name="ImmersiveRepeatHost">
                                 <Button x:Name="ImmersiveRepeatButton" Style="{StaticResource PlayerIconButtonStyle}"
                                         Click="PanelRepeatButton_Click" AutomationProperties.Name="Repeat off"
                                         ToolTipService.ToolTip="Repeat">
-                                    <FontIcon Glyph="&#xE8EE;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                                    <FontIcon Glyph="&#xE8EE;" FontFamily="Segoe Fluent Icons" FontSize="19" />
                                 </Button>
                                 <TextBlock x:Name="ImmersiveRepeatBadge" Text="1" FontSize="10" FontWeight="SemiBold"
                                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,3,0"
@@ -1143,16 +1161,24 @@
                                       VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                       IsHitTestVisible="False" />
                         </Grid>
-                        <StackPanel x:Name="ImmersiveButtonsRow" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                        <StackPanel x:Name="ImmersiveButtonsRow" Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
+                            <Button x:Name="ImmersiveLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="LikeButton_Click" AutomationProperties.Name="Like"
+                                    ToolTipService.ToolTip="Like">
+                                <TextBlock Text="&#x2665;" FontFamily="Segoe UI Symbol" FontSize="17" />
+                            </Button>
+                            <Button x:Name="ImmersiveQueueButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE6AA;"
+                                    Click="QueueButton_Click" AutomationProperties.Name="Queue"
+                                    ToolTipService.ToolTip="Queue" />
                             <Button x:Name="ImmersiveLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="ImmersiveLyricsButton_Click" AutomationProperties.Name="Lyrics"
                                     ToolTipService.ToolTip="Lyrics">
-                                <FontIcon Glyph="&#xE33C;" FontFamily="ms-appx:///Assets/Phosphor.ttf#Phosphor" FontSize="16" />
+                                <FontIcon Glyph="&#xE720;" FontFamily="Segoe Fluent Icons" FontSize="16" />
                             </Button>
                             <Button x:Name="ImmersiveOutputButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device"
                                     ToolTipService.ToolTip="Audio output device">
-                                <FontIcon Glyph="&#xE44A;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                                <FontIcon Glyph="&#xE1D1;" FontFamily="Segoe Fluent Icons" FontSize="16" />
                             </Button>
                         </StackPanel>
                     </StackPanel>
