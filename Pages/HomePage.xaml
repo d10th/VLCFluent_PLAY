@@ -962,17 +962,23 @@
                  side panel), not a full-width hero: modest cover, text
                  stacked under it. -->
             <Grid x:Name="AudioPlaybackSurface" Grid.RowSpan="2" Visibility="Collapsed"
+                  SizeChanged="AudioPlaybackSurface_SizeChanged"
                   Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                <StackPanel x:Name="AudioCenteredStack"
-                    HorizontalAlignment="Left" Margin="48,0,0,0"
-                    VerticalAlignment="Center"
-                    Spacing="14" Width="340">
-                    <Border x:Name="AudioCoverBorder" Width="304" Height="304" CornerRadius="16"
+                <!-- Immersive layout (user design): big cover above, one
+                     bottom deck (waveform seek, transport, volume/actions)
+                     pinned to the bottom edge. -->
+                <Grid x:Name="AudioCenteredStack" Margin="48,24,48,24">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left" Width="380" Spacing="14">
+                    <Border x:Name="AudioCoverBorder" Width="360" Height="360" CornerRadius="16"
                             HorizontalAlignment="Left"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                         <Grid>
-                            <controls:PlayerArtwork x:Name="AudioArtwork" Width="304" Height="304" />
+                            <controls:PlayerArtwork x:Name="AudioArtwork" Width="360" Height="360" />
                             <!-- Fetched/embedded cover art replaces the generated
                                  artwork when the track has any. -->
                             <Image x:Name="AudioCoverImage" Stretch="UniformToFill"
@@ -989,7 +995,31 @@
                                    Foreground="{ThemeResource BrandMutedBrush}"
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    </StackPanel>
+                    <StackPanel x:Name="CenteredDeck" Grid.Row="1" Spacing="10">
+                        <Grid ColumnSpacing="8" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="CenteredPositionText" Text="00:00" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <Grid x:Name="CenteredWaveformTrack" Grid.Column="1" Height="28" VerticalAlignment="Center"
+                                  SizeChanged="CenteredWaveformTrack_SizeChanged"
+                                  PointerPressed="WaveformTrack_PointerPressed" PointerMoved="WaveformTrack_PointerMoved"
+                                  PointerReleased="WaveformTrack_PointerReleased" PointerCaptureLost="WaveformTrack_PointerCaptureLost">
+                                <Border Height="22" CornerRadius="4" IsHitTestVisible="False" />
+                                <StackPanel x:Name="CenteredWaveformBars" Orientation="Horizontal" Spacing="2"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                <Border x:Name="CenteredPlayhead" Width="4" Height="26" CornerRadius="2"
+                                        Background="{ThemeResource BrandAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                        IsHitTestVisible="False" />
+                            </Grid>
+                            <TextBlock x:Name="CenteredDurationText" Grid.Column="2" Text="00:00" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Button x:Name="CenteredShuffleButton" Style="{StaticResource PlayerIconButtonStyle}"
                                 Click="PanelShuffleButton_Click" AutomationProperties.Name="Shuffle off"
                                 ToolTipService.ToolTip="Shuffle">
@@ -1019,46 +1049,43 @@
                                        Foreground="{ThemeResource BrandAccentBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
                         </Grid>
                     </StackPanel>
-                    <Grid ColumnSpacing="8" VerticalAlignment="Center" HorizontalAlignment="Left">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Button x:Name="CenteredMuteButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE44A;"
-                                Click="MuteButton_Click" AutomationProperties.Name="Mute" />
-                        <Slider x:Name="CenteredVolumeSlider" Grid.Column="1" Width="140" Minimum="0" Maximum="100" Value="65"
-                                VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged"
-                                AutomationProperties.Name="Volume level" />
-                    </Grid>
-                    <!-- Bottom action row (user design): like / queue / lyrics /
-                         output evenly spaced across the column, glyphs only. -->
-                    <Grid Width="340" HorizontalAlignment="Left">
+                    <Grid VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Button x:Name="CenteredLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                HorizontalAlignment="Center" Click="LikeButton_Click"
-                                AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
-                            <TextBlock Text="&#x2665;" FontFamily="Segoe UI Symbol" FontSize="17" />
-                        </Button>
-                        <Button x:Name="CenteredQueueButton" Grid.Column="1" Style="{StaticResource PlayerIconButtonStyle}"
-                                HorizontalAlignment="Center" Content="&#xE6AA;" Click="QueueButton_Click"
-                                AutomationProperties.Name="Queue" ToolTipService.ToolTip="Queue" />
-                        <Button x:Name="CenteredLyricsButton" Grid.Column="2" Style="{StaticResource PlayerIconButtonStyle}"
-                                HorizontalAlignment="Center" Click="MusicLyricsButton_Click" AutomationProperties.Name="Lyrics"
-                                ToolTipService.ToolTip="Lyrics">
-                            <FontIcon Glyph="&#xE720;" FontFamily="Segoe Fluent Icons" FontSize="16" />
-                        </Button>
-                        <Button x:Name="CenteredOutputButton" Grid.Column="3" Style="{StaticResource PlayerIconButtonStyle}"
-                                HorizontalAlignment="Center" Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device"
-                                ToolTipService.ToolTip="Audio output device">
-                            <FontIcon Glyph="&#xE1D1;" FontFamily="Segoe Fluent Icons" FontSize="16" />
-                        </Button>
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button x:Name="CenteredMuteButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE44A;"
+                                    Click="MuteButton_Click" AutomationProperties.Name="Mute" />
+                            <Slider x:Name="CenteredVolumeSlider" Width="140" Minimum="0" Maximum="100" Value="65"
+                                    VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged"
+                                    AutomationProperties.Name="Volume level" />
+                        </StackPanel>
+                        <!-- Bottom action row (user design): like / queue /
+                             lyrics / output, glyphs only. -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button x:Name="CenteredLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="LikeButton_Click"
+                                    AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
+                                <TextBlock Text="&#x2665;" FontFamily="Segoe UI Symbol" FontSize="17" />
+                            </Button>
+                            <Button x:Name="CenteredQueueButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Content="&#xE6AA;" Click="QueueButton_Click"
+                                    AutomationProperties.Name="Queue" ToolTipService.ToolTip="Queue" />
+                            <Button x:Name="CenteredLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="MusicLyricsButton_Click" AutomationProperties.Name="Lyrics"
+                                    ToolTipService.ToolTip="Lyrics">
+                                <FontIcon Glyph="&#xE720;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                            </Button>
+                            <Button x:Name="CenteredOutputButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device"
+                                    ToolTipService.ToolTip="Audio output device">
+                                <FontIcon Glyph="&#xE1D1;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                            </Button>
+                        </StackPanel>
                     </Grid>
-                </StackPanel>
+                    </StackPanel>
+                </Grid>
             </Grid>
             <!-- Immersive music (sketch): playing-from centred at top; cover,
                  title/artist and prev/play/next on the left; big synced
@@ -1075,20 +1102,32 @@
                            FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Grid Grid.Row="1" Margin="0,24,0,16">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="340" />
+                        <ColumnDefinition Width="380" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel x:Name="ImmersiveLeftColumn" VerticalAlignment="Center" Spacing="10" HorizontalAlignment="Center" Width="300">
-                        <Border x:Name="ImmersiveCoverBorder" Width="240" Height="240" CornerRadius="16"
+                    <!-- Bottom deck inside the column: cover/title at top, a
+                         spacer row, then waveform/transport/volume/actions
+                         pinned to the bottom edge. -->
+                    <Grid x:Name="ImmersiveLeftColumn" VerticalAlignment="Stretch" RowSpacing="10" HorizontalAlignment="Center" Width="340">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Border x:Name="ImmersiveCoverBorder" Width="288" Height="288" CornerRadius="16"
                                 HorizontalAlignment="Center"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                 Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                             <Grid>
-                                <controls:PlayerArtwork x:Name="ImmersiveArtwork" Width="240" Height="240" />
+                                <controls:PlayerArtwork x:Name="ImmersiveArtwork" Width="288" Height="288" />
                                 <Image x:Name="ImmersiveCoverImage" Stretch="UniformToFill" Visibility="Collapsed" IsHitTestVisible="False" />
                             </Grid>
                         </Border>
-                        <Grid Width="300">
+                        <Grid Grid.Row="1" Width="340">
                             <StackPanel Spacing="2" HorizontalAlignment="Center">
                                 <TextBlock x:Name="ImmersiveTrackTitle" Text="Track title" FontSize="22" FontWeight="SemiBold"
                                            TextAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -1101,7 +1140,7 @@
                                     Click="PlayerOptionsButton_Click" AutomationProperties.Name="Playback options"
                                     ToolTipService.ToolTip="Playback options" Content="&#xE270;" />
                         </Grid>
-                        <Grid ColumnSpacing="8" VerticalAlignment="Center">
+                        <Grid Grid.Row="3" ColumnSpacing="8" VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -1122,7 +1161,7 @@
                             <TextBlock x:Name="ImmersiveDurationText" Grid.Column="2" Text="00:00" FontSize="11" VerticalAlignment="Center"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </Grid>
-                        <StackPanel x:Name="ImmersiveTransportRow" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <StackPanel x:Name="ImmersiveTransportRow" Grid.Row="4" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
                             <Button x:Name="ImmersiveShuffleButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="PanelShuffleButton_Click" AutomationProperties.Name="Shuffle off"
                                     ToolTipService.ToolTip="Shuffle">
@@ -1146,7 +1185,7 @@
                                            Foreground="{ThemeResource BrandAccentBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
                             </Grid>
                         </StackPanel>
-                        <Grid x:Name="ImmersiveVolumeRow" ColumnSpacing="8" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Grid x:Name="ImmersiveVolumeRow" Grid.Row="5" ColumnSpacing="8" VerticalAlignment="Center" HorizontalAlignment="Center">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
@@ -1161,7 +1200,7 @@
                                       VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                       IsHitTestVisible="False" />
                         </Grid>
-                        <StackPanel x:Name="ImmersiveButtonsRow" Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
+                        <StackPanel x:Name="ImmersiveButtonsRow" Grid.Row="6" Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
                             <Button x:Name="ImmersiveLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="LikeButton_Click" AutomationProperties.Name="Like"
                                     ToolTipService.ToolTip="Like">
@@ -1181,7 +1220,7 @@
                                 <FontIcon Glyph="&#xE1D1;" FontFamily="Segoe Fluent Icons" FontSize="16" />
                             </Button>
                         </StackPanel>
-                    </StackPanel>
+                    </Grid>
                     <ScrollViewer x:Name="ImmersiveLyricsScroll" Grid.Column="1" Margin="32,0,0,0"
                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel x:Name="ImmersiveLyricsLines" Spacing="26" Padding="0,24,24,24" />

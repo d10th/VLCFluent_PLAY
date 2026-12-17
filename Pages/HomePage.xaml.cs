@@ -177,12 +177,15 @@ public sealed partial class HomePage : Page
     private readonly List<double> _panelWaveformBaseHeights = new();
     private readonly List<Rectangle> _immersiveWaveformBars = new();
     private readonly List<double> _immersiveWaveformBaseHeights = new();
+    private readonly List<Rectangle> _centeredWaveformBars = new();
+    private readonly List<double> _centeredWaveformBaseHeights = new();
     private Brush? _artworkAccentBrush;
     private Brush? _immersiveGradientBrush;
     private readonly List<Rectangle> _compactWaveformBars = new();
     private readonly List<double> _compactWaveformBaseHeights = new();
     private double _lastPanelWaveformWidth = -1;
     private double _lastImmersiveWaveformWidth = -1;
+    private double _lastCenteredWaveformWidth = -1;
     private double _lastCompactWaveformWidth = -1;
     private float[]? _waveformBuckets;
     private double _waveformBpm;
@@ -279,6 +282,11 @@ public sealed partial class HomePage : Page
             BuildBarsInto(ImmersiveWaveformTrack, ImmersiveWaveformBars, _immersiveWaveformBars, _immersiveWaveformBaseHeights, ref _lastImmersiveWaveformWidth);
         }
 
+        if (CenteredWaveformTrack is not null)
+        {
+            BuildBarsInto(CenteredWaveformTrack, CenteredWaveformBars, _centeredWaveformBars, _centeredWaveformBaseHeights, ref _lastCenteredWaveformWidth);
+        }
+
         if (CompactWaveformTrack is not null)
         {
             BuildBarsInto(CompactWaveformTrack, CompactWaveformBars, _compactWaveformBars, _compactWaveformBaseHeights, ref _lastCompactWaveformWidth);
@@ -355,6 +363,7 @@ public sealed partial class HomePage : Page
         ApplyWaveformPulse(_waveformBars, _waveformBaseHeights, pulse);
         ApplyWaveformPulse(_panelWaveformBars, _panelWaveformBaseHeights, pulse);
         ApplyWaveformPulse(_immersiveWaveformBars, _immersiveWaveformBaseHeights, pulse);
+        ApplyWaveformPulse(_centeredWaveformBars, _centeredWaveformBaseHeights, pulse);
         ApplyWaveformPulse(_compactWaveformBars, _compactWaveformBaseHeights, pulse);
     }
 
@@ -379,6 +388,7 @@ public sealed partial class HomePage : Page
         PositionPlayhead(MusicPlayhead, WaveformTrack, ratio);
         PositionPlayhead(PanelPlayhead, PanelWaveformTrack, ratio);
         PositionPlayhead(ImmersivePlayhead, ImmersiveWaveformTrack, ratio);
+        PositionPlayhead(CenteredPlayhead, CenteredWaveformTrack, ratio);
         PositionPlayhead(CompactPlayhead, CompactWaveformTrack, ratio);
     }
 
@@ -664,6 +674,15 @@ public sealed partial class HomePage : Page
         UpdateWaveform(GetPlaybackRatio());
     }
 
+    private void CenteredWaveformTrack_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (Math.Abs(e.NewSize.Width - _lastCenteredWaveformWidth) > 8)
+        {
+            BuildWaveform();
+        }
+        UpdateWaveform(GetPlaybackRatio());
+    }
+
     private void CompactWaveformTrack_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (Math.Abs(e.NewSize.Width - _lastCompactWaveformWidth) > 8)
@@ -688,6 +707,7 @@ public sealed partial class HomePage : Page
         ColorWaveformBars(_waveformBars, ratio, idleBrush);
         ColorWaveformBars(_panelWaveformBars, ratio, idleBrush);
         ColorWaveformBars(_immersiveWaveformBars, ratio, idleBrush);
+        ColorWaveformBars(_centeredWaveformBars, ratio, idleBrush);
         ColorWaveformBars(_compactWaveformBars, ratio, idleBrush);
     }
 
@@ -4966,9 +4986,9 @@ public sealed partial class HomePage : Page
         }
 
         SetPlaybackChromeVisible(true);
-        if (ImmersiveLyricsModeActive())
+        if (AudioImmersiveSurfaceActive())
         {
-            // The immersive music surface has its own seek and controls.
+            // The immersive music surface has its own bottom deck.
             TransportBar.Visibility = Visibility.Collapsed;
             _overlayTimer?.Stop();
             return;
@@ -5893,6 +5913,9 @@ public sealed partial class HomePage : Page
     {
         _lyricsShown = true;
         UpdateLyricsToggleVisual();
+        // Switch the immersive surface immediately; if lyrics were already
+        // fetched, ExpandNowPlayingPanel alone leaves the centred stack up.
+        UpdateImmersiveLyricsSurface();
         ExpandNowPlayingPanel();
     }
 
@@ -6015,7 +6038,11 @@ public sealed partial class HomePage : Page
         {
             if (bitmap is null)
             {
-                if (string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+                // A late null result must not wipe a gradient/accent already
+                // derived from this track's (slow) cover load when art is
+                // already on screen — that race left lyrics on flat card grey.
+                if (string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase)
+                    && AudioCoverImage?.Source is null)
                 {
                     ImmersiveMusicGrid.Background = null;
                     _immersiveGradientBrush = null;
@@ -6090,7 +6117,10 @@ public sealed partial class HomePage : Page
                 (byte)((a.B + b.B) / 2));
             var topMix = Mix(topLeft, topRight);
             var bottomMix = Mix(bottomLeft, bottomRight);
-            var midMix = Mix(average, accent);
+            // Only let the accent hue into the wash for genuinely colourful
+            // art; for near-greyscale covers the fallback accent would grey
+            // the gradient out.
+            var midMix = RgbToHsl(accent).S > 0.35 ? Mix(average, accent) : average;
             var gradient = new LinearGradientBrush
             {
                 StartPoint = new Windows.Foundation.Point(0.5, 0),
@@ -6147,7 +6177,7 @@ public sealed partial class HomePage : Page
             button.Foreground = onAccent;
         }
 
-        foreach (var playhead in new[] { MusicPlayhead, PanelPlayhead, ImmersivePlayhead, CompactPlayhead })
+        foreach (var playhead in new[] { MusicPlayhead, PanelPlayhead, ImmersivePlayhead, CompactPlayhead, CenteredPlayhead })
         {
             if (playhead is not null)
             {
@@ -6257,8 +6287,39 @@ public sealed partial class HomePage : Page
 
     private bool _immersiveNarrowLayout;
 
-    private void ImmersiveMusicGrid_SizeChanged(object sender, SizeChangedEventArgs e) =>
+    private void ImmersiveMusicGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
         ApplyImmersiveLayout();
+        // Wide lyrics: the cover shrinks on short windows so the bottom
+        // deck (title + waveform + transport + actions) always fits.
+        if (!_immersiveNarrowLayout && e.NewSize.Height > 0 && ImmersiveCoverBorder is not null)
+        {
+            var size = Math.Clamp(e.NewSize.Height - 360, 150, 288);
+            ImmersiveCoverBorder.Width = size;
+            ImmersiveCoverBorder.Height = size;
+            ImmersiveArtwork.Width = size;
+            ImmersiveArtwork.Height = size;
+        }
+    }
+
+    /// <summary>Non-lyrics immersive: the big cover sizes to the space
+    /// between the top edge and the bottom deck, capped at 360px.</summary>
+    private void AudioPlaybackSurface_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (AudioCoverBorder is null || AudioArtwork is null || e.NewSize.Height <= 0)
+        {
+            return;
+        }
+
+        var deckHeight = CenteredDeck is not null && CenteredDeck.ActualHeight > 0 ? CenteredDeck.ActualHeight : 190;
+        var availableHeight = e.NewSize.Height - deckHeight - 170;
+        var availableWidth = e.NewSize.Width - 96;
+        var size = Math.Clamp(Math.Min(availableHeight, availableWidth), 150, 360);
+        AudioCoverBorder.Width = size;
+        AudioCoverBorder.Height = size;
+        AudioArtwork.Width = size;
+        AudioArtwork.Height = size;
+    }
 
     /// <summary>Wide windows get cover/controls left + lyrics right; narrow
     /// windows stack them (smaller cover, lyrics full-width below) so the
@@ -6313,14 +6374,15 @@ public sealed partial class HomePage : Page
             Grid.SetRow(ImmersiveLeftColumn, 1);
             Grid.SetColumn(ImmersiveLeftColumn, 0);
             ImmersiveLeftColumn.HorizontalAlignment = HorizontalAlignment.Center;
-            ImmersiveLeftColumn.VerticalAlignment = VerticalAlignment.Center;
+            // Stretch so the spacer row pins the deck to the bottom edge.
+            ImmersiveLeftColumn.VerticalAlignment = VerticalAlignment.Stretch;
             ImmersiveLeftColumn.Margin = new Thickness(0);
             ImmersiveLeftColumn.Background = null;
-            ImmersiveLeftColumn.Width = 300;
-            ImmersiveCoverBorder.Width = 240;
-            ImmersiveCoverBorder.Height = 240;
-            ImmersiveArtwork.Width = 240;
-            ImmersiveArtwork.Height = 240;
+            ImmersiveLeftColumn.Width = 340;
+            ImmersiveCoverBorder.Width = 288;
+            ImmersiveCoverBorder.Height = 288;
+            ImmersiveArtwork.Width = 288;
+            ImmersiveArtwork.Height = 288;
             ImmersiveTrackTitle.FontSize = 22;
             ImmersiveTrackArtist.FontSize = 15;
             // Lyrics mode slims the surface to seek + pause (user design);
@@ -6329,6 +6391,12 @@ public sealed partial class HomePage : Page
             ImmersiveButtonsRow.Visibility = Visibility.Visible;
         }
     }
+
+    /// <summary>Audio immersive/fullscreen surfaces carry their own bottom
+    /// deck (waveform, transport, volume/actions), so the floating
+    /// TransportBar stands down whenever one of them is showing.</summary>
+    private bool AudioImmersiveSurfaceActive() =>
+        _isAudioPlayback && (_isImmersivePlayer || _isFullScreen);
 
     private bool ImmersiveLyricsModeActive() =>
         (_isImmersivePlayer || _isFullScreen)
@@ -6400,6 +6468,17 @@ public sealed partial class HomePage : Page
             ? cardBrushValue
             : null;
         AudioPlaybackSurface.Background = lyricsMode ? cardBrush : (_immersiveGradientBrush ?? cardBrush);
+        if (lyricsMode && _immersiveGradientBrush is not null)
+        {
+            // Reassert: a late cover-load clear must not strand the lyrics
+            // surface on the flat card brush.
+            ImmersiveMusicGrid.Background = _immersiveGradientBrush;
+        }
+        if (AudioImmersiveSurfaceActive())
+        {
+            // The surface's own bottom deck replaces the floating transport.
+            TransportBar.Visibility = Visibility.Collapsed;
+        }
         if (lyricsMode)
         {
             // The immersive surface carries its own seek and controls, so
@@ -8717,7 +8796,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         UpdatePlayButton();
 
         if (!_isPictureInPicture
-            && !ImmersiveLyricsModeActive()
+            && !AudioImmersiveSurfaceActive()
             && LibraryView.Visibility != Visibility.Visible
             && PlaybackView.Visibility == Visibility.Visible)
         {
@@ -8783,6 +8862,16 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             // User design: elapsed / total duration at the seek ends,
             // matching the transport's timer.
             ImmersiveDurationText.Text = duration;
+        }
+
+        if (CenteredPositionText is not null)
+        {
+            CenteredPositionText.Text = position;
+        }
+
+        if (CenteredDurationText is not null)
+        {
+            CenteredDurationText.Text = duration;
         }
     }
 
