@@ -972,9 +972,9 @@
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left" Width="380" Spacing="14">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="420" Spacing="14">
                     <Border x:Name="AudioCoverBorder" Width="360" Height="360" CornerRadius="16"
-                            HorizontalAlignment="Left"
+                            HorizontalAlignment="Center"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                         <Grid>
@@ -987,12 +987,12 @@
                     </Border>
                     <StackPanel Spacing="2">
                         <TextBlock x:Name="AudioTrackTitle" Text="Track title" FontSize="26" FontWeight="SemiBold"
-                                   TextWrapping="WrapWholeWords" />
+                                   TextAlignment="Center" TextWrapping="WrapWholeWords" />
                         <TextBlock x:Name="AudioTrackArtist" Text="Unknown artist" FontSize="16"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center"
                                    TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="AudioTrackAlbum" Text="Unknown album" FontSize="13"
-                                   Foreground="{ThemeResource BrandMutedBrush}"
+                                   Foreground="{ThemeResource BrandMutedBrush}" TextAlignment="Center"
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     </StackPanel>
@@ -1102,13 +1102,13 @@
                            FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Grid Grid.Row="1" Margin="0,24,0,16">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="380" />
+                        <ColumnDefinition Width="420" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <!-- Bottom deck inside the column: cover/title at top, a
                          spacer row, then waveform/transport/volume/actions
                          pinned to the bottom edge. -->
-                    <Grid x:Name="ImmersiveLeftColumn" VerticalAlignment="Stretch" RowSpacing="10" HorizontalAlignment="Center" Width="340">
+                    <Grid x:Name="ImmersiveLeftColumn" VerticalAlignment="Stretch" RowSpacing="10" HorizontalAlignment="Center" Width="380">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -1118,16 +1118,16 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Border x:Name="ImmersiveCoverBorder" Width="288" Height="288" CornerRadius="16"
+                        <Border x:Name="ImmersiveCoverBorder" Width="340" Height="340" CornerRadius="16"
                                 HorizontalAlignment="Center"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                 Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                             <Grid>
-                                <controls:PlayerArtwork x:Name="ImmersiveArtwork" Width="288" Height="288" />
+                                <controls:PlayerArtwork x:Name="ImmersiveArtwork" Width="340" Height="340" />
                                 <Image x:Name="ImmersiveCoverImage" Stretch="UniformToFill" Visibility="Collapsed" IsHitTestVisible="False" />
                             </Grid>
                         </Border>
-                        <Grid Grid.Row="1" Width="340">
+                        <Grid Grid.Row="1" Width="380">
                             <StackPanel Spacing="2" HorizontalAlignment="Center">
                                 <TextBlock x:Name="ImmersiveTrackTitle" Text="Track title" FontSize="22" FontWeight="SemiBold"
                                            TextAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -1172,6 +1172,10 @@
                             <Button x:Name="ImmersivePlayButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="30"
                                     Width="56" Height="56" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Content="&#xE3D0;"
                                     IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
+                            <Button x:Name="ImmersiveStopButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    IsEnabled="False" Content="&#xE46C;" Click="StopButton_Click"
+                                    AutomationProperties.AutomationId="ImmersiveStopButton" AutomationProperties.Name="Stop"
+                                    ToolTipService.ToolTip="Stop" />
                             <Button x:Name="ImmersiveNextButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="20" Content="&#xE5A6;"
                                     IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next" />
                             <Grid x:Name="ImmersiveRepeatHost">

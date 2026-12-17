@@ -6294,7 +6294,7 @@ public sealed partial class HomePage : Page
         // deck (title + waveform + transport + actions) always fits.
         if (!_immersiveNarrowLayout && e.NewSize.Height > 0 && ImmersiveCoverBorder is not null)
         {
-            var size = Math.Clamp(e.NewSize.Height - 360, 150, 288);
+            var size = Math.Clamp(e.NewSize.Height - 410, 150, 340);
             ImmersiveCoverBorder.Width = size;
             ImmersiveCoverBorder.Height = size;
             ImmersiveArtwork.Width = size;
@@ -6378,16 +6378,16 @@ public sealed partial class HomePage : Page
             ImmersiveLeftColumn.VerticalAlignment = VerticalAlignment.Stretch;
             ImmersiveLeftColumn.Margin = new Thickness(0);
             ImmersiveLeftColumn.Background = null;
-            ImmersiveLeftColumn.Width = 340;
-            ImmersiveCoverBorder.Width = 288;
-            ImmersiveCoverBorder.Height = 288;
-            ImmersiveArtwork.Width = 288;
-            ImmersiveArtwork.Height = 288;
+            ImmersiveLeftColumn.Width = 380;
+            ImmersiveCoverBorder.Width = 340;
+            ImmersiveCoverBorder.Height = 340;
+            ImmersiveArtwork.Width = 340;
+            ImmersiveArtwork.Height = 340;
             ImmersiveTrackTitle.FontSize = 22;
             ImmersiveTrackArtist.FontSize = 15;
-            // Lyrics mode slims the surface to seek + pause (user design);
-            // the volume row returns with the full controls.
-            ImmersiveVolumeRow.Visibility = ImmersiveLyricsModeActive() ? Visibility.Collapsed : Visibility.Visible;
+            // Full controls stay at the bottom in lyrics mode too (wide);
+            // only the narrow phone layout sheds volume/actions rows.
+            ImmersiveVolumeRow.Visibility = Visibility.Visible;
             ImmersiveButtonsRow.Visibility = Visibility.Visible;
         }
     }
@@ -6404,52 +6404,12 @@ public sealed partial class HomePage : Page
         && _lyricsShown
         && _currentLyrics is { Count: > 0 };
 
-    /// <summary>User lyrics design: while lyrics are up, the immersive
-    /// surface reduces to the waveform seek, a large flat pause/play and
-    /// the bottom action row — shuffle/prev/next/repeat/options stand down.</summary>
-    private void ApplyImmersiveLyricsSlimming()
-    {
-        var slim = ImmersiveLyricsModeActive();
-        var visibility = slim ? Visibility.Collapsed : Visibility.Visible;
-        if (ImmersiveShuffleButton is not null)
-        {
-            ImmersiveShuffleButton.Visibility = visibility;
-        }
-
-        if (ImmersivePrevButton is not null)
-        {
-            ImmersivePrevButton.Visibility = visibility;
-        }
-
-        if (ImmersiveNextButton is not null)
-        {
-            ImmersiveNextButton.Visibility = visibility;
-        }
-
-        if (ImmersiveRepeatHost is not null)
-        {
-            ImmersiveRepeatHost.Visibility = visibility;
-        }
-
-        if (ImmersiveOptionsButton is not null)
-        {
-            ImmersiveOptionsButton.Visibility = visibility;
-        }
-
-        if (ImmersiveVolumeRow is not null && slim)
-        {
-            ImmersiveVolumeRow.Visibility = Visibility.Collapsed;
-        }
-    }
-
     private void UpdateImmersiveLyricsSurface()
     {
         if (ImmersiveMusicGrid is null)
         {
             return;
         }
-
-        ApplyImmersiveLyricsSlimming();
 
         var lyricsMode = ImmersiveLyricsModeActive();
         ImmersiveMusicGrid.Visibility = lyricsMode ? Visibility.Visible : Visibility.Collapsed;
@@ -9486,8 +9446,12 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         }
         else if (_selectedMetadataGroupType is not null && _selectedMetadataGroup is not null)
         {
-            categoryItems = audioItems.Where(item => GetMetadataValues(item, _selectedMetadataGroupType)
-                .Contains(_selectedMetadataGroup, StringComparer.OrdinalIgnoreCase));
+            // "Liked" is a synthetic group (heart toggles), not track metadata.
+            var likedFilter = _selectedMetadataGroupType == "Liked" ? LoadLikedTracks() : null;
+            categoryItems = likedFilter is not null
+                ? audioItems.Where(item => item.File is not null && likedFilter.Contains(item.File.Path))
+                : audioItems.Where(item => GetMetadataValues(item, _selectedMetadataGroupType)
+                    .Contains(_selectedMetadataGroup, StringComparer.OrdinalIgnoreCase));
         }
         else if (_selectedVideoShow is not null)
         {
@@ -9865,7 +9829,37 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         var albums = BuildMetadataGroups(
             audio.Where(track => !string.IsNullOrWhiteSpace(track.Album)), "Album");
         var looseTracks = audio.Where(track => string.IsNullOrWhiteSpace(track.Album));
-        return albums.Concat(looseTracks);
+
+        // Liked songs (heart toggles in immersive): a synthetic group tile
+        // first on the Music landing when anything is liked; drilling in
+        // lists the liked tracks (see the "Liked" drill filter).
+        var likedTracks = audio
+            .Where(track => track.File is not null && LoadLikedTracks().Contains(track.File.Path))
+            .ToList();
+        if (likedTracks.Count == 0)
+        {
+            return albums.Concat(looseTracks);
+        }
+
+        var brushes = GetTileBrushes();
+        var likedTile = new MediaItem
+        {
+            Title = $"Liked songs  ·  {likedTracks.Count}",
+            MetadataGroupType = "Liked",
+            MetadataGroupKey = "Liked songs",
+            FolderMetaText = "♥ Liked",
+            FileType = ".group",
+            Accent = brushes.Accent,
+            Foreground = brushes.Foreground,
+            TitleBrush = brushes.Title
+        };
+        var representative = likedTracks.FirstOrDefault(track => track.Thumbnail is not null);
+        if (representative?.Thumbnail is not null)
+        {
+            likedTile.SetThumbnail(representative.Thumbnail);
+        }
+
+        return new[] { likedTile }.Concat(albums).Concat(looseTracks);
     }
 
     private static IEnumerable<MediaItem> BuildMetadataGroups(IEnumerable<MediaItem> tracks, string field)
@@ -11874,6 +11868,11 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         if (CenteredStopButton is not null)
         {
             CenteredStopButton.IsEnabled = hasSource;
+        }
+
+        if (ImmersiveStopButton is not null)
+        {
+            ImmersiveStopButton.IsEnabled = hasSource;
         }
 
         // Keep the floating transport clear of the library grid when it is present.
