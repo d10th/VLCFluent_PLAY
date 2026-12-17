@@ -1441,13 +1441,15 @@ public sealed partial class HomePage : Page
 
     private void PreviousButton_Click(object sender, RoutedEventArgs e)
     {
+        // Repeat-all is an audio-player feature; video always stays sequential.
+        var repeatAll = _isAudioPlayback && _repeatMode == 1;
         var queueIndex = _playbackQueue.FindIndex(item => item.File?.Path == _currentFile?.Path);
         if (queueIndex >= 0 && _playbackQueue.Count > 0)
         {
             var previousQueueIndex = queueIndex - 1;
             if (previousQueueIndex < 0)
             {
-                if (_repeatMode != 1)
+                if (!repeatAll)
                 {
                     return;
                 }
@@ -1464,7 +1466,7 @@ public sealed partial class HomePage : Page
         }
 
         var previousIndex = _currentMediaIndex - 1;
-        if (previousIndex < 0 && _repeatMode == 1)
+        if (previousIndex < 0 && repeatAll)
         {
             previousIndex = _mediaItems.Count - 1;
         }
@@ -1478,11 +1480,14 @@ public sealed partial class HomePage : Page
 
     private void PlayNextMedia()
     {
+        // Shuffle/repeat-all are audio-player features only.
+        var shuffle = _isAudioPlayback && _shuffleEnabled;
+        var repeatAll = _isAudioPlayback && _repeatMode == 1;
         var queueIndex = _playbackQueue.FindIndex(item => item.File?.Path == _currentFile?.Path);
         if (queueIndex >= 0 && _playbackQueue.Count > 0)
         {
             int nextIndex;
-            if (_shuffleEnabled && _playbackQueue.Count > 1)
+            if (shuffle && _playbackQueue.Count > 1)
             {
                 var choices = Enumerable.Range(0, _playbackQueue.Count)
                     .Where(candidate => candidate != queueIndex)
@@ -1494,7 +1499,7 @@ public sealed partial class HomePage : Page
                 nextIndex = queueIndex + 1;
                 if (nextIndex >= _playbackQueue.Count)
                 {
-                    if (_repeatMode != 1)
+                    if (!repeatAll)
                     {
                         return;
                     }
@@ -1521,7 +1526,7 @@ public sealed partial class HomePage : Page
         }
 
         int index;
-        if (_shuffleEnabled && playable.Count > 1)
+        if (shuffle && playable.Count > 1)
         {
             var choices = playable.Where(candidate => candidate != _currentMediaIndex).ToArray();
             index = choices[_random.Next(choices.Length)];
@@ -1531,7 +1536,7 @@ public sealed partial class HomePage : Page
             index = _currentMediaIndex + 1;
             if (index >= _mediaItems.Count)
             {
-                if (_repeatMode != 1)
+                if (!repeatAll)
                 {
                     return;
                 }
@@ -2355,19 +2360,24 @@ public sealed partial class HomePage : Page
             speed.Items.Add(CreateMenuItem($"{rate:0.##}×", rate, PlaybackRate_Click));
         }
         playback.Items.Add(speed);
-        var repeat = new MenuFlyoutSubItem { Text = "Repeat" };
-        repeat.Items.Add(CreateMenuItem("Off", 0, RepeatMode_Click));
-        repeat.Items.Add(CreateMenuItem("Repeat all", 1, RepeatMode_Click));
-        repeat.Items.Add(CreateMenuItem("Repeat one", 2, RepeatMode_Click));
-        playback.Items.Add(repeat);
-        playback.Items.Add(CreateMenuItem(_shuffleEnabled ? "Shuffle: On" : "Shuffle: Off", Shuffle_Click));
-        var sleep = new MenuFlyoutSubItem { Text = "Sleep timer" };
-        sleep.Items.Add(CreateMenuItem("Off", 0, SleepTimer_Click));
-        foreach (var minutes in new[] { 5, 10, 15, 30, 60 })
+        // Repeat/shuffle/sleep timer are audio-player features only; the
+        // video player's Playback menu is just speed (+ statistics below).
+        if (_isAudioPlayback)
         {
-            sleep.Items.Add(CreateMenuItem($"{minutes} minutes", minutes, SleepTimer_Click));
+            var repeat = new MenuFlyoutSubItem { Text = "Repeat" };
+            repeat.Items.Add(CreateMenuItem("Off", 0, RepeatMode_Click));
+            repeat.Items.Add(CreateMenuItem("Repeat all", 1, RepeatMode_Click));
+            repeat.Items.Add(CreateMenuItem("Repeat one", 2, RepeatMode_Click));
+            playback.Items.Add(repeat);
+            playback.Items.Add(CreateMenuItem(_shuffleEnabled ? "Shuffle: On" : "Shuffle: Off", Shuffle_Click));
+            var sleep = new MenuFlyoutSubItem { Text = "Sleep timer" };
+            sleep.Items.Add(CreateMenuItem("Off", 0, SleepTimer_Click));
+            foreach (var minutes in new[] { 5, 10, 15, 30, 60 })
+            {
+                sleep.Items.Add(CreateMenuItem($"{minutes} minutes", minutes, SleepTimer_Click));
+            }
+            playback.Items.Add(sleep);
         }
-        playback.Items.Add(sleep);
         if (SettingsService.IsOn(SettingsService.GeneralCollectStatistics, true))
         {
             playback.Items.Add(CreateMenuItem("Playback statistics", PlaybackStatistics_Click));
@@ -2389,6 +2399,10 @@ public sealed partial class HomePage : Page
         audio.Items.Add(audioTracks);
         flyout.Items.Add(audio);
 
+        // Video/subtitle options are video-player features only; they must
+        // never appear in the audio player's menu.
+        if (!_isAudioPlayback)
+        {
         var video = new MenuFlyoutSubItem { Text = "Video" };
         var videoTracks = new MenuFlyoutSubItem { Text = "Video track" };
         if (IsLibVlcEngineActive)
@@ -2433,6 +2447,7 @@ public sealed partial class HomePage : Page
         subtitles.Items.Add(CreateMenuItem("Subtitle delay −0.5 s", -500000L, SubtitleDelay_Click));
         subtitles.Items.Add(CreateMenuItem("Subtitle delay +0.5 s", 500000L, SubtitleDelay_Click));
         flyout.Items.Add(subtitles);
+        }
 
         flyout.ShowAt(PlayerOptionsButton);
     }
@@ -2501,6 +2516,12 @@ public sealed partial class HomePage : Page
     private void SleepTimer_Tick(DispatcherQueueTimer sender, object args)
     {
         sender.Stop();
+        // Sleep timer is an audio-player feature; never pause video.
+        if (!_isAudioPlayback)
+        {
+            return;
+        }
+
         PauseCurrentPlayback();
         UpdatePlayButton();
     }
@@ -4103,13 +4124,14 @@ public sealed partial class HomePage : Page
             return;
         }
 
-        if (_repeatMode == 2)
+        // Repeat one/all (and the Loop finish action) are audio-only.
+        if (_isAudioPlayback && _repeatMode == 2)
         {
             _ = RestartCurrentSourceAsync(preservePosition: false);
             return;
         }
 
-        if (finishedAction.Equals("Loop", StringComparison.OrdinalIgnoreCase) || _repeatMode == 1)
+        if (_isAudioPlayback && (finishedAction.Equals("Loop", StringComparison.OrdinalIgnoreCase) || _repeatMode == 1))
         {
             _repeatMode = 1;
             UpdateNavigationButtons();
@@ -11856,7 +11878,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
     private void UpdateNavigationButtons()
     {
-        PreviousButton.IsEnabled = _currentMediaIndex > 0 || (_currentMediaIndex == 0 && _repeatMode == 1);
+        PreviousButton.IsEnabled = _currentMediaIndex > 0 || (_currentMediaIndex == 0 && _isAudioPlayback && _repeatMode == 1);
         CompactPreviousButton.IsEnabled = PreviousButton.IsEnabled;
         PanelPreviousButton.IsEnabled = PreviousButton.IsEnabled;
         NextButton.IsEnabled = _currentMediaIndex >= 0
