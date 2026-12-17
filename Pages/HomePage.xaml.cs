@@ -180,12 +180,15 @@ public sealed partial class HomePage : Page
     private readonly List<double> _immersiveWaveformBaseHeights = new();
     private readonly List<Rectangle> _centeredWaveformBars = new();
     private readonly List<double> _centeredWaveformBaseHeights = new();
+    private readonly List<Rectangle> _audioNowPlayingWaveformBars = new();
+    private readonly List<double> _audioNowPlayingWaveformBaseHeights = new();
     private Brush? _artworkAccentBrush;
     private Brush? _immersiveGradientBrush;
 
     private double _lastPanelWaveformWidth = -1;
     private double _lastImmersiveWaveformWidth = -1;
     private double _lastCenteredWaveformWidth = -1;
+    private double _lastAudioNowPlayingWaveformWidth = -1;
 
     private float[]? _waveformBuckets;
     private double _waveformBpm;
@@ -286,6 +289,11 @@ public sealed partial class HomePage : Page
             BuildBarsInto(CenteredWaveformTrack, CenteredWaveformBars, _centeredWaveformBars, _centeredWaveformBaseHeights, ref _lastCenteredWaveformWidth);
         }
 
+        if (AudioNowPlayingWaveformTrack is not null)
+        {
+            BuildBarsInto(AudioNowPlayingWaveformTrack, AudioNowPlayingWaveformBars, _audioNowPlayingWaveformBars, _audioNowPlayingWaveformBaseHeights, ref _lastAudioNowPlayingWaveformWidth);
+        }
+
         // No compact waveform: video PiP seeks with CompactTimelineSlider.
     }
 
@@ -360,6 +368,7 @@ public sealed partial class HomePage : Page
         ApplyWaveformPulse(_panelWaveformBars, _panelWaveformBaseHeights, pulse);
         ApplyWaveformPulse(_immersiveWaveformBars, _immersiveWaveformBaseHeights, pulse);
         ApplyWaveformPulse(_centeredWaveformBars, _centeredWaveformBaseHeights, pulse);
+        ApplyWaveformPulse(_audioNowPlayingWaveformBars, _audioNowPlayingWaveformBaseHeights, pulse);
 
     }
 
@@ -385,6 +394,7 @@ public sealed partial class HomePage : Page
         PositionPlayhead(PanelPlayhead, PanelWaveformTrack, ratio);
         PositionPlayhead(ImmersivePlayhead, ImmersiveWaveformTrack, ratio);
         PositionPlayhead(CenteredPlayhead, CenteredWaveformTrack, ratio);
+        PositionPlayhead(AudioNowPlayingPlayhead, AudioNowPlayingWaveformTrack, ratio);
 
     }
 
@@ -679,6 +689,15 @@ public sealed partial class HomePage : Page
         UpdateWaveform(GetPlaybackRatio());
     }
 
+    private void AudioNowPlayingWaveformTrack_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (Math.Abs(e.NewSize.Width - _lastAudioNowPlayingWaveformWidth) > 8)
+        {
+            BuildWaveform();
+        }
+        UpdateWaveform(GetPlaybackRatio());
+    }
+
     private void CompactTimelineSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
         if (_isUpdatingTimeline || _isSeeking)
@@ -708,6 +727,7 @@ public sealed partial class HomePage : Page
         ColorWaveformBars(_panelWaveformBars, ratio, idleBrush);
         ColorWaveformBars(_immersiveWaveformBars, ratio, idleBrush);
         ColorWaveformBars(_centeredWaveformBars, ratio, idleBrush);
+        ColorWaveformBars(_audioNowPlayingWaveformBars, ratio, idleBrush);
 
     }
 
@@ -1583,6 +1603,11 @@ public sealed partial class HomePage : Page
             CenteredMuteButton.Content = glyph;
         }
 
+        if (AudioNowPlayingMuteButton is not null)
+        {
+            AudioNowPlayingMuteButton.Content = glyph;
+        }
+
         AutomationProperties.SetName(MuteButton, name);
         AutomationProperties.SetName(CompactMuteButton, name);
         AutomationProperties.SetName(PanelMuteButton, name);
@@ -1599,6 +1624,11 @@ public sealed partial class HomePage : Page
         if (CenteredMuteButton is not null)
         {
             AutomationProperties.SetName(CenteredMuteButton, name);
+        }
+
+        if (AudioNowPlayingMuteButton is not null)
+        {
+            AutomationProperties.SetName(AudioNowPlayingMuteButton, name);
         }
     }
 
@@ -2857,6 +2887,11 @@ public sealed partial class HomePage : Page
             CenteredVolumeSlider.Maximum = maximum;
         }
 
+        if (AudioNowPlayingVolumeSlider is not null)
+        {
+            AudioNowPlayingVolumeSlider.Maximum = maximum;
+        }
+
         var startup = SettingsService.Get(SettingsService.AudioStartupVolume, "Remember last volume");
         var value = startup.Equals("Remember last volume", StringComparison.OrdinalIgnoreCase)
             ? SettingsService.GetNumber(SettingsService.AudioLastVolume, VolumeSlider.Value)
@@ -2880,6 +2915,11 @@ public sealed partial class HomePage : Page
         if (CenteredVolumeSlider is not null)
         {
             CenteredVolumeSlider.Value = value;
+        }
+
+        if (AudioNowPlayingVolumeSlider is not null)
+        {
+            AudioNowPlayingVolumeSlider.Value = value;
         }
 
         _isSyncingVolume = false;
@@ -5569,12 +5609,15 @@ public sealed partial class HomePage : Page
     private void UpdateLibraryNowPlayingBar()
     {
         UpdateAudioResumeCard();
+        UpdateAudioNowPlayingCard();
         // The video Smart Resume card never appears in the Music section
-        // (the audio card lives there instead).
+        // (the audio card lives there instead), and while audio plays the
+        // audio Now Playing card replaces this bar entirely.
         var resume = !HasPlaybackSource && _smartResumeFile is not null && _activeSection != "Music"
             ? GetSmartResumeRecord()
             : null;
         var show = (HasPlaybackSource || resume is not null)
+            && !(_isAudioPlayback && HasPlaybackSource)
             && LibraryView.Visibility == Visibility.Visible
             && !_isFullScreen;
         LibraryNowPlayingBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -5725,6 +5768,7 @@ public sealed partial class HomePage : Page
         UpdateImmersiveLyricsSurface();
         UpdateCompactMusicPanel();
         UpdatePanelGradient();
+        UpdateAudioNowPlayingCard();
     }
 
     /// <summary>In the Compact (PiP) window, music uses the Now Playing
@@ -5825,6 +5869,24 @@ public sealed partial class HomePage : Page
             CenteredRepeatButton.Opacity = _repeatMode == 0 ? 0.65 : 1;
             CenteredRepeatBadge.Visibility = _repeatMode == 2 ? Visibility.Visible : Visibility.Collapsed;
             AutomationProperties.SetName(CenteredRepeatButton, _repeatMode switch
+            {
+                1 => "Repeat all",
+                2 => "Repeat one",
+                _ => "Repeat off"
+            });
+        }
+
+        if (AudioNowPlayingShuffleButton is not null)
+        {
+            AudioNowPlayingShuffleButton.Opacity = _shuffleEnabled ? 1 : 0.65;
+            AutomationProperties.SetName(AudioNowPlayingShuffleButton, _shuffleEnabled ? "Shuffle on" : "Shuffle off");
+        }
+
+        if (AudioNowPlayingRepeatButton is not null)
+        {
+            AudioNowPlayingRepeatButton.Opacity = _repeatMode == 0 ? 0.65 : 1;
+            AudioNowPlayingRepeatBadge.Visibility = _repeatMode == 2 ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(AudioNowPlayingRepeatButton, _repeatMode switch
             {
                 1 => "Repeat all",
                 2 => "Repeat one",
@@ -6323,7 +6385,7 @@ public sealed partial class HomePage : Page
             button.Foreground = onAccent;
         }
 
-        foreach (var playhead in new[] { MusicPlayhead, PanelPlayhead, ImmersivePlayhead, CenteredPlayhead })
+        foreach (var playhead in new[] { MusicPlayhead, PanelPlayhead, ImmersivePlayhead, CenteredPlayhead, AudioNowPlayingPlayhead })
         {
             if (playhead is not null)
             {
@@ -6331,7 +6393,7 @@ public sealed partial class HomePage : Page
             }
         }
 
-        foreach (var badge in new[] { PanelRepeatOneBadge, MusicRepeatBadge, ImmersiveRepeatBadge, CenteredRepeatBadge })
+        foreach (var badge in new[] { PanelRepeatOneBadge, MusicRepeatBadge, ImmersiveRepeatBadge, CenteredRepeatBadge, AudioNowPlayingRepeatBadge })
         {
             if (badge is not null)
             {
@@ -6339,7 +6401,7 @@ public sealed partial class HomePage : Page
             }
         }
 
-        foreach (var slider in new[] { MusicVolumeSlider, PanelVolumeSlider, ImmersiveVolumeSlider, CenteredVolumeSlider })
+        foreach (var slider in new[] { MusicVolumeSlider, PanelVolumeSlider, ImmersiveVolumeSlider, CenteredVolumeSlider, AudioNowPlayingVolumeSlider })
         {
             if (slider is not null)
             {
@@ -6728,7 +6790,7 @@ public sealed partial class HomePage : Page
     private void UpdateLikeVisuals()
     {
         var liked = _currentFile is not null && LoadLikedTracks().Contains(_currentFile.Path);
-        foreach (var button in new[] { CenteredLikeButton, ImmersiveLikeButton, PanelLikeButton })
+        foreach (var button in new[] { CenteredLikeButton, ImmersiveLikeButton, PanelLikeButton, AudioNowPlayingLikeButton })
         {
             if (button is null)
             {
@@ -8284,6 +8346,77 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         AudioResumeFallback.Visibility = bitmap is null ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private string? _audioNowPlayingThumbPath;
+
+    /// <summary>Audio Now Playing card: built like the audio Smart Resume
+    /// card, but with the full audio control set. Shows in the library
+    /// while audio plays and the side panel is collapsed (the expanded
+    /// panel takes its place, as with the video bar).</summary>
+    private void UpdateAudioNowPlayingCard()
+    {
+        if (AudioNowPlayingCard is null)
+        {
+            return;
+        }
+
+        var show = HasPlaybackSource
+            && _isAudioPlayback
+            && !_isPictureInPicture
+            && LibraryView.Visibility == Visibility.Visible
+            && !_isFullScreen
+            && !ShouldShowNowPlayingPanel();
+        AudioNowPlayingCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show)
+        {
+            return;
+        }
+
+        AudioNowPlayingTitle.Text = !string.IsNullOrWhiteSpace(AudioTrackTitle.Text)
+            ? AudioTrackTitle.Text
+            : NowPlayingTitle.Text;
+        var artist = AudioTrackArtist.Text;
+        var album = AudioTrackAlbum.Text;
+        AudioNowPlayingSubtitle.Text = !string.IsNullOrWhiteSpace(album)
+            && !album.Equals("Unknown album", StringComparison.OrdinalIgnoreCase)
+            ? $"{artist} · {album}"
+            : artist;
+
+        if (AudioCoverImage.Source is not null)
+        {
+            AudioNowPlayingImage.Source = AudioCoverImage.Source;
+            AudioNowPlayingFallback.Visibility = Visibility.Collapsed;
+            _audioNowPlayingThumbPath = _currentFile?.Path;
+        }
+        else if (_currentFile is not null
+            && !string.Equals(_audioNowPlayingThumbPath, _currentFile.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            _audioNowPlayingThumbPath = _currentFile.Path;
+            AudioNowPlayingImage.Source = null;
+            AudioNowPlayingFallback.Visibility = Visibility.Visible;
+            _ = LoadAudioNowPlayingThumbnailAsync(_currentFile);
+        }
+
+        // The waveform track only has a measurable width once shown.
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            BuildWaveform();
+            UpdateWaveform(GetPlaybackRatio());
+        });
+    }
+
+    private async Task LoadAudioNowPlayingThumbnailAsync(StorageFile file)
+    {
+        var bitmap = await LoadOnlineCoverForFileAsync(file);
+        bitmap ??= await CreateLibraryThumbnailAsync(file, isAudio: true);
+        if (!string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        AudioNowPlayingImage.Source = bitmap;
+        AudioNowPlayingFallback.Visibility = bitmap is null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private async void AudioResumeButton_Click(object sender, RoutedEventArgs e)
     {
         var record = GetSmartResumeRecord(audio: true);
@@ -9228,6 +9361,16 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         {
             CenteredDurationText.Text = duration;
         }
+
+        if (AudioNowPlayingPositionText is not null)
+        {
+            AudioNowPlayingPositionText.Text = position;
+        }
+
+        if (AudioNowPlayingDurationText is not null)
+        {
+            AudioNowPlayingDurationText.Text = duration;
+        }
     }
 
     private void TimelineSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -9299,6 +9442,11 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         {
             CenteredPlayButton.Content = glyph;
         }
+
+        if (AudioNowPlayingPlayButton is not null)
+        {
+            AudioNowPlayingPlayButton.Content = glyph;
+        }
         AutomationProperties.SetName(PlayButton, name);
         AutomationProperties.SetName(MiniPlayButton, name);
         AutomationProperties.SetName(CompactPlayButton, name);
@@ -9322,6 +9470,11 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         if (CenteredPlayButton is not null)
         {
             AutomationProperties.SetName(CenteredPlayButton, name);
+        }
+
+        if (AudioNowPlayingPlayButton is not null)
+        {
+            AutomationProperties.SetName(AudioNowPlayingPlayButton, name);
         }
         _mediaSession?.SetPlaybackStatus(HasPlaybackSource, isPlaying);
         UpdateCompactChromeVisibility();
@@ -12243,6 +12396,16 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         {
             CenteredNextButton.IsEnabled = NextButton.IsEnabled;
         }
+
+        if (AudioNowPlayingPreviousButton is not null)
+        {
+            AudioNowPlayingPreviousButton.IsEnabled = PreviousButton.IsEnabled;
+        }
+
+        if (AudioNowPlayingNextButton is not null)
+        {
+            AudioNowPlayingNextButton.IsEnabled = NextButton.IsEnabled;
+        }
     }
 
     private void UpdateTransportAvailability()
@@ -12295,6 +12458,16 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         if (CenteredStopButton is not null)
         {
             CenteredStopButton.IsEnabled = hasSource;
+        }
+
+        if (AudioNowPlayingPlayButton is not null)
+        {
+            AudioNowPlayingPlayButton.IsEnabled = hasSource;
+        }
+
+        if (AudioNowPlayingStopButton is not null)
+        {
+            AudioNowPlayingStopButton.IsEnabled = hasSource;
         }
 
         if (ImmersiveStopButton is not null)
@@ -12595,6 +12768,12 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         {
             _isSyncingVolume = true;
             CenteredVolumeSlider.Value = e.NewValue;
+            _isSyncingVolume = false;
+        }
+        if (AudioNowPlayingVolumeSlider is not null && !ReferenceEquals(sender, AudioNowPlayingVolumeSlider))
+        {
+            _isSyncingVolume = true;
+            AudioNowPlayingVolumeSlider.Value = e.NewValue;
             _isSyncingVolume = false;
         }
 
