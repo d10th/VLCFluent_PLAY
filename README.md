@@ -169,6 +169,8 @@ each release includes a signed `.msixbundle` for x64 and ARM64, the `PLAY.appins
 
 the simplest way to install PLAY is to download and extract `PLAY-Installer.zip`, then run `Install-PLAY.cmd`. the installer contains both supported architectures, so it can install the package that matches your PC without downloading anything else. it also trusts the test certificate, verifies the package and installs PLAY. you don't need to enable Developer Mode.
 
+prefer a smaller download? `PLAY-Installer-Online.zip` is just the installer script and certificate (a few kilobytes). run `Install-PLAY.cmd` from it and PLAY detects your PC's architecture, downloads only that architecture's package (about 150 MB instead of the full bundle), verifies it, trusts the certificate and installs.
+
 if you'd rather install it yourself, use `PLAY.appinstaller` instead of opening the `.msix` file directly. the App Installer file selects the right architecture and handles future updates.
 
 before installing, trust `PLAY-Test-Signing.cer`. the [installation guide](docs/INSTALL.md) covers the steps and includes troubleshooting information.

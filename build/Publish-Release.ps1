@@ -290,6 +290,37 @@ if (Test-Path $installerSource) {
     }
 }
 
+# Online installer: just the script + certificate. Run on its own it detects
+# the PC architecture, downloads only that architecture's package from the
+# release (about half the bundle size), verifies it, trusts the certificate,
+# and installs PLAY.
+$onlineInstallerZip = $null
+if (Test-Path $installerSource) {
+    $onlineStage = Join-Path ([System.IO.Path]::GetTempPath()) ("play-online-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $onlineStage | Out-Null
+    try {
+        foreach ($name in @('Install-PLAY.cmd', 'Install-PLAY.ps1', 'PLAY-Test-Signing.cer')) {
+            $sourceFile = Join-Path $installerSource $name
+            if (Test-Path $sourceFile) {
+                Copy-Item $sourceFile -Destination $onlineStage -Force
+            }
+        }
+
+        $onlineInstallerZip = Join-Path $OutputDirectory 'PLAY-Installer-Online.zip'
+        Remove-Item $onlineInstallerZip -Force -ErrorAction SilentlyContinue
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $onlineStage,
+            $onlineInstallerZip,
+            [System.IO.Compression.CompressionLevel]::Optimal,
+            $false)
+        Write-Host "Created $onlineInstallerZip"
+    }
+    finally {
+        Remove-Item $onlineStage -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 if ($NoUpload) {
     Write-Host 'Skipping upload (-NoUpload).'
     return
@@ -353,6 +384,10 @@ if ($bundlePath) {
 
 if ($installerZip) {
     Send-ReleaseAsset -Path $installerZip -FileName (Split-Path $installerZip -Leaf)
+}
+
+if ($onlineInstallerZip) {
+    Send-ReleaseAsset -Path $onlineInstallerZip -FileName (Split-Path $onlineInstallerZip -Leaf)
 }
 
 Send-ReleaseAsset -Path $appInstallerPath -FileName 'PLAY.appinstaller'

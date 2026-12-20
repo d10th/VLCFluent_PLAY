@@ -16,13 +16,17 @@
     Install from PLAY.appinstaller instead of the single package. This registers
     the update feed so Windows keeps PLAY updated automatically, but it downloads
     the multi-architecture bundle (about 355 MB) instead of the package for this
-    PC (about 180 MB).
+    PC (about 150 MB).
 
 .PARAMETER KeepDownload
     Keep downloaded files in %LOCALAPPDATA%\PLAY-Install.
 
 .PARAMETER Tag
     Release tag to install from. Defaults to the latest published release.
+
+.PARAMETER DryRun
+    Print what would be downloaded and installed, then stop. Needs no admin
+    rights and changes nothing.
 
 .EXAMPLE
     .\Install-PLAY.cmd
@@ -34,6 +38,7 @@
 param(
     [switch]$UseFeed,
     [switch]$KeepDownload,
+    [switch]$DryRun,
     [string]$Tag = ''
 )
 
@@ -103,7 +108,7 @@ function Get-ReleaseFile {
 
 # ---------------------------------------------------------------------------
 
-if (-not (Test-Admin)) {
+if (-not $DryRun -and -not (Test-Admin)) {
     Write-Host 'This script needs administrator rights to trust the PLAY certificate.' -ForegroundColor Yellow
     Write-Host 'Run Install-PLAY.cmd instead: it asks for elevation automatically.'
     exit 1
@@ -165,6 +170,31 @@ else {
         # list to fall back on. Fail clearly instead of installing unverified bits.
         throw ("Cannot read release information from GitHub: {0}`nCheck the connection and try again." -f $_.Exception.Message)
     }
+}
+
+if ($DryRun) {
+    # Resolve which package would be fetched, print the plan, and stop.
+    $planPackage = $null
+    if ($UseFeed) {
+        $planPackage = 'PLAY.appinstaller (feed mode: Windows fetches the bundle)'
+    }
+    elseif ($localPackage) {
+        $planPackage = $localPackage.Name + ' (next to this script)'
+    }
+    else {
+        $candidate = "VLCFluent_${Version}_${arch}.msix"
+        if ($assets.ContainsKey($candidate)) { $planPackage = $candidate }
+        else {
+            $planPackage = $assets.Keys | Where-Object { $_ -like '*.msixbundle' } | Select-Object -First 1
+        }
+    }
+    Write-Host ''
+    Write-Host 'Dry run - nothing was installed or changed:' -ForegroundColor Cyan
+    Write-Host ("  architecture  : {0}" -f $arch)
+    Write-Host ("  release       : {0} (version {1})" -f $Tag, $Version)
+    Write-Host ("  would fetch   : {0}" -f $planPackage)
+    Write-Host  '  then          : trust PLAY-Test-Signing.cer and Add-AppxPackage it'
+    return
 }
 
 Write-Step 2 'Trusting the PLAY test certificate'
