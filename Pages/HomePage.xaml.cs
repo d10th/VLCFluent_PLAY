@@ -4774,6 +4774,11 @@ public sealed partial class HomePage : Page
     {
         var showHeader = ShouldShowLibraryHeader();
         HeaderBar.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
+        HeaderShadow.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
+        if (!showHeader)
+        {
+            HeaderShadow.Opacity = 0;
+        }
         // Static row above the scroller (the original shell layout): the
         // bar never scrolls because it was never inside the viewport.
         ContentGrid.RowDefinitions[0].Height = showHeader ? GridLength.Auto : new GridLength(0);
@@ -4781,6 +4786,21 @@ public sealed partial class HomePage : Page
         MetadataGroupBackButton.Visibility = showHeader && IsLibraryDrilledIn()
             ? Visibility.Visible
             : Visibility.Collapsed;
+        UpdateHeaderShadow();
+    }
+
+    /// <summary>Elevation shadow under the sticky header: invisible at rest
+    /// (one smooth title-bar + header canvas), fading in over the first
+    /// ~40px of scroll so the pinned bar reads as elevated, not blurred.</summary>
+    private void UpdateHeaderShadow()
+    {
+        if (HeaderShadow is null)
+        {
+            return;
+        }
+
+        HeaderShadow.Visibility = ShouldShowLibraryHeader() ? Visibility.Visible : Visibility.Collapsed;
+        HeaderShadow.Opacity = Math.Clamp(LibraryScrollViewer.VerticalOffset / 40.0, 0, 1);
     }
 
     /// <summary>Sticky-header title: drilled views keep the title their
@@ -9268,6 +9288,7 @@ a track whose embedded album tag names a different project)
         PositionPlaybackViewInLibraryPreview();
         UpdateBackToTopButton();
         UpdateStickyHeaderTitle();
+        UpdateHeaderShadow();
     }
 
     private void UpdateBackToTopButton()

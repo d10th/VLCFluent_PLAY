@@ -175,13 +175,12 @@
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
             </Style>
 
-            <!-- Sticky section header AND the shell title bar share this
-                 one opaque acrylic surface, so the two stacked bars read
-                 as a single merged chrome block. (Static row above the
-                 scroller, not an overlay: the original layout, with the
-                 section title tracking scroll position.) -->
+            <!-- Sticky section header: transparent, so title bar, header
+                 and page all sit on one continuous window-material canvas
+                 (no bands). Separation while scrolling comes from a soft
+                 drop shadow under the header, not a blurred surface. -->
             <Style x:Key="PlayStickyHeaderStyle" TargetType="Border">
-                <Setter Property="Background" Value="{ThemeResource PlayStickyHeaderBrush}" />
+                <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="CornerRadius" Value="0" />
             </Style>
