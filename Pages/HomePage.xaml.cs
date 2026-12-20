@@ -4821,6 +4821,7 @@ public sealed partial class HomePage : Page
             : Visibility.Collapsed;
         if (IsLibraryDrilledIn())
         {
+            HeaderRecentsTabs.Visibility = Visibility.Collapsed;
             return;
         }
 
@@ -4831,6 +4832,7 @@ public sealed partial class HomePage : Page
             && _selectedVideoShow is null;
         if (!homeRoot)
         {
+            HeaderRecentsTabs.Visibility = Visibility.Collapsed;
             if (!string.IsNullOrWhiteSpace(LibraryHeading.Text)
                 && !string.Equals(PageTitle.Text, LibraryHeading.Text, StringComparison.Ordinal))
             {
@@ -4885,6 +4887,13 @@ public sealed partial class HomePage : Page
         {
             PageTitle.Text = label;
         }
+
+        // Recents mode tabs ride beside the title only while Recents is
+        // the section at the top of the viewport.
+        HeaderRecentsTabs.Visibility = string.Equals(label, "Recents", StringComparison.Ordinal)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        RefreshRecentsModeSwitch();
     }
 
     private void ApplyHomePlayerChrome()
@@ -6183,20 +6192,6 @@ public sealed partial class HomePage : Page
                 {
                     ImmersiveMusicGrid.Background = null;
                     _immersiveGradientBrush = null;
-                    // No cover to derive fades from: fall back to the
-                    // theme fade brushes declared in XAML.
-                    if (ImmersiveLyricsTopFade is not null)
-                    {
-                        ImmersiveLyricsTopFade.Background =
-                            ResolveThemeBrush("LyricsFadeTopBrush") ?? ImmersiveLyricsTopFade.Background;
-                    }
-
-                    if (ImmersiveLyricsBottomFade is not null)
-                    {
-                        ImmersiveLyricsBottomFade.Background =
-                            ResolveThemeBrush("LyricsFadeBottomBrush") ?? ImmersiveLyricsBottomFade.Background;
-                    }
-
                     ApplyArtworkAccent(null);
                     UpdateImmersiveLyricsSurface();
                 }
@@ -6361,36 +6356,6 @@ public sealed partial class HomePage : Page
             if (!ImmersiveLyricsModeActive())
             {
                 ImmersiveMusicGrid.Background = gradient;
-            }
-
-            // Lyrics scroll fades take the gradient's own end colours so
-            // lines dissolve into the backdrop at both edges.
-            if (!ImmersiveLyricsModeActive() && ImmersiveLyricsTopFade is not null)
-            {
-                ImmersiveLyricsTopFade.Background = new LinearGradientBrush
-                {
-                    StartPoint = new Windows.Foundation.Point(0.5, 0),
-                    EndPoint = new Windows.Foundation.Point(0.5, 1),
-                    GradientStops =
-                    {
-                        new GradientStop { Offset = 0, Color = Windows.UI.Color.FromArgb(230, topStop.R, topStop.G, topStop.B) },
-                        new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(0, topStop.R, topStop.G, topStop.B) }
-                    }
-                };
-            }
-
-            if (!ImmersiveLyricsModeActive() && ImmersiveLyricsBottomFade is not null)
-            {
-                ImmersiveLyricsBottomFade.Background = new LinearGradientBrush
-                {
-                    StartPoint = new Windows.Foundation.Point(0.5, 0),
-                    EndPoint = new Windows.Foundation.Point(0.5, 1),
-                    GradientStops =
-                    {
-                        new GradientStop { Offset = 0, Color = Windows.UI.Color.FromArgb(0, bottomEnd.R, bottomEnd.G, bottomEnd.B) },
-                        new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(230, bottomEnd.R, bottomEnd.G, bottomEnd.B) }
-                    }
-                };
             }
 
             UpdateImmersiveLyricsSurface();
@@ -6766,18 +6731,37 @@ public sealed partial class HomePage : Page
         if (lyricsMode)
         {
             // No cover tint in lyrics view (it read as a weird orange wash
-            // over the text): plain card surface, theme fades at the edges.
+            // over the text): plain card surface. Edge fades are built from
+            // the card colour itself (same RGB, alpha 1→0), so the bands
+            // blend invisibly into the surface — only lyric lines fade,
+            // with no visible tinted rectangle or hard side edges.
             ImmersiveMusicGrid.Background = null;
-            if (ImmersiveLyricsTopFade is not null)
+            if (cardBrush is SolidColorBrush cardSolid
+                && ImmersiveLyricsTopFade is not null
+                && ImmersiveLyricsBottomFade is not null)
             {
-                ImmersiveLyricsTopFade.Background =
-                    ResolveThemeBrush("LyricsFadeTopBrush") ?? ImmersiveLyricsTopFade.Background;
-            }
-
-            if (ImmersiveLyricsBottomFade is not null)
-            {
-                ImmersiveLyricsBottomFade.Background =
-                    ResolveThemeBrush("LyricsFadeBottomBrush") ?? ImmersiveLyricsBottomFade.Background;
+                var cardColor = cardSolid.Color;
+                var clear = Windows.UI.Color.FromArgb(0, cardColor.R, cardColor.G, cardColor.B);
+                ImmersiveLyricsTopFade.Background = new LinearGradientBrush
+                {
+                    StartPoint = new Windows.Foundation.Point(0.5, 0),
+                    EndPoint = new Windows.Foundation.Point(0.5, 1),
+                    GradientStops =
+                    {
+                        new GradientStop { Offset = 0, Color = cardColor },
+                        new GradientStop { Offset = 1, Color = clear }
+                    }
+                };
+                ImmersiveLyricsBottomFade.Background = new LinearGradientBrush
+                {
+                    StartPoint = new Windows.Foundation.Point(0.5, 0),
+                    EndPoint = new Windows.Foundation.Point(0.5, 1),
+                    GradientStops =
+                    {
+                        new GradientStop { Offset = 0, Color = clear },
+                        new GradientStop { Offset = 1, Color = cardColor }
+                    }
+                };
             }
         }
         if (AudioImmersiveSurfaceActive())
@@ -8671,6 +8655,10 @@ a track whose embedded album tag names a different project)
         App.MainWindow?.SetPlaybackTitle(null);
         SetImmersivePlayer(false);
         LibraryView.Visibility = Visibility.Visible;
+        // SetImmersivePlayer ran its header pass while LibraryView was
+        // still collapsed, leaving the sticky header hidden after exit;
+        // re-evaluate now that the library is actually shown.
+        UpdateLibraryHeaderVisibility();
         PlaybackView.Visibility = Visibility.Collapsed;
         TransportBar.Visibility = Visibility.Collapsed;
         _overlayTimer?.Stop();
@@ -10366,11 +10354,7 @@ a track whose embedded album tag names a different project)
         // UpdateStickyHeaderTitle, called below and on scroll), and the
         // Open actions dock into the bar itself.
         NowPlayingHeadingRow.Visibility = Visibility.Collapsed;
-        // The Recents heading row stays visible for its mode switch (the
-        // "Recents" title text itself is collapsed — the sticky header
-        // carries the title).
-        RecentsHeadingRow.Visibility = Visibility.Visible;
-        RefreshRecentsModeSwitch();
+        RecentsHeadingRow.Visibility = Visibility.Collapsed;
         LibraryHeadingRow.Visibility = Visibility.Collapsed;
         UpdateLibraryHeaderVisibility();
         LibraryHeading.Text = _activeSection switch
@@ -10559,30 +10543,31 @@ a track whose embedded album tag names a different project)
             SettingsService.Get(SettingsService.LibraryRecentsMode, "Played"),
             "Added",
             StringComparison.OrdinalIgnoreCase);
-        StyleRecentsModeButton(RecentsPlayedButton, !added);
-        StyleRecentsModeButton(RecentsAddedButton, added);
+        StyleRecentsModeButton(RecentsPlayedButton, RecentsPlayedText, RecentsPlayedIndicator, !added);
+        StyleRecentsModeButton(RecentsAddedButton, RecentsAddedText, RecentsAddedIndicator, added);
     }
 
-    private void StyleRecentsModeButton(Button? button, bool selected)
+    /// <summary>Tab styling (Screenbox-style): flat text tab, selected one
+    /// in primary semibold with a small accent underline pill.</summary>
+    private void StyleRecentsModeButton(Button? button, TextBlock? label, Border? indicator, bool selected)
     {
-        if (button is null)
+        if (button is null || label is null)
         {
             return;
         }
 
-        button.CornerRadius = new CornerRadius(6);
-        if (selected)
+        label.Foreground = ResolveThemeBrush(selected
+                ? "TextFillColorPrimaryBrush"
+                : "TextFillColorSecondaryBrush")
+            ?? label.Foreground;
+        label.FontWeight = selected
+            ? Microsoft.UI.Text.FontWeights.SemiBold
+            : Microsoft.UI.Text.FontWeights.Normal;
+        if (indicator is not null)
         {
-            button.Background = GetBrandAccentBrush();
-            button.Foreground = new SolidColorBrush(Microsoft.UI.Colors.White);
-            button.BorderThickness = new Thickness(0);
-        }
-        else
-        {
-            button.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            button.Foreground = ResolveThemeBrush("TextFillColorSecondaryBrush") ?? button.Foreground;
-            button.BorderBrush = ResolveThemeBrush("CardStrokeColorDefaultBrush");
-            button.BorderThickness = new Thickness(1);
+            indicator.Background = selected
+                ? GetBrandAccentBrush()
+                : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         }
     }
 

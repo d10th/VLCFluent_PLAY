@@ -430,6 +430,30 @@
                 </Button>
                 <TextBlock x:Name="PageTitle" Text="Home" FontSize="22" FontWeight="SemiBold"
                            VerticalAlignment="Center" MaxLines="1" TextTrimming="CharacterEllipsis" />
+                <!-- Recents mode tabs (recently played / recently added),
+                     shown beside the title only while Recents is the
+                     current sticky section. Selected tab is underlined. -->
+                <StackPanel x:Name="HeaderRecentsTabs" Orientation="Horizontal" Spacing="20"
+                            VerticalAlignment="Bottom" Margin="0,0,0,2" Visibility="Collapsed">
+                    <Button x:Name="RecentsPlayedButton" Tag="Played" Click="RecentsMode_Click"
+                            Padding="6,2" Background="Transparent" BorderThickness="0"
+                            AutomationProperties.Name="Recents mode: recently played">
+                        <StackPanel Spacing="3">
+                            <TextBlock x:Name="RecentsPlayedText" Text="Recently played" FontSize="15" />
+                            <Border x:Name="RecentsPlayedIndicator" Height="3" Width="36" CornerRadius="2"
+                                    HorizontalAlignment="Center" Background="Transparent" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="RecentsAddedButton" Tag="Added" Click="RecentsMode_Click"
+                            Padding="6,2" Background="Transparent" BorderThickness="0"
+                            AutomationProperties.Name="Recents mode: recently added">
+                        <StackPanel Spacing="3">
+                            <TextBlock x:Name="RecentsAddedText" Text="Recently added" FontSize="15" />
+                            <Border x:Name="RecentsAddedIndicator" Height="3" Width="36" CornerRadius="2"
+                                    HorizontalAlignment="Center" Background="Transparent" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
             </StackPanel>
 
             <StackPanel x:Name="HeaderOpenHost" Grid.Column="1" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
@@ -813,17 +837,6 @@
                             </StackPanel>
                         </Border>
                         <Border x:Name="RecentsButtonSlot" />
-                        <!-- Recents mode switch: recently played vs recently
-                             added. The heading text itself stays collapsed;
-                             the sticky header carries the "Recents" title. -->
-                        <StackPanel x:Name="RecentsModeSwitch" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,8,0">
-                            <Button x:Name="RecentsPlayedButton" Content="Recently played" Tag="Played"
-                                    Click="RecentsMode_Click" Padding="10,5"
-                                    AutomationProperties.Name="Recents mode: recently played" />
-                            <Button x:Name="RecentsAddedButton" Content="Recently added" Tag="Added"
-                                    Click="RecentsMode_Click" Padding="10,5"
-                                    AutomationProperties.Name="Recents mode: recently added" />
-                        </StackPanel>
                     </StackPanel>
                 </Grid>
                 <!-- Categorized Recents: one subsection per media category
