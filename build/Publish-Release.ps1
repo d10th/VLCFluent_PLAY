@@ -340,12 +340,11 @@ build, remove it first, then trust the new one.
 }
 
 # Packages first, feed last: the .appinstaller must only ever point at present assets.
-# A bundle already contains every architecture, so loose packages are only needed
-# for single-architecture releases.
-if (-not $bundlePath) {
-    foreach ($package in $packages) {
-        Send-ReleaseAsset -Path $package -FileName (Split-Path $package -Leaf)
-    }
+# Loose per-architecture packages upload alongside the bundle so people who know
+# their PC's architecture can download just their build (~half the bundle size);
+# the appinstaller feed still installs the bundle.
+foreach ($package in $packages) {
+    Send-ReleaseAsset -Path $package -FileName (Split-Path $package -Leaf)
 }
 
 if ($bundlePath) {

@@ -165,7 +165,7 @@ there are a few things that depend on the playback engine or on external require
 
 test builds are published on the [GitHub Releases page](https://github.com/d10th/VLCFluent_PLAY/releases).
 
-each release includes a signed `.msixbundle` for x64 and ARM64, the `PLAY.appinstaller` file, the public test certificate and `PLAY-Installer.zip`.
+each release includes a signed `.msixbundle` for x64 and ARM64, the `PLAY.appinstaller` file, the public test certificate and `PLAY-Installer.zip`. the individual x64 and ARM64 `.msix` packages are also uploaded separately for anyone who prefers a single-architecture download.
 
 the simplest way to install PLAY is to download and extract `PLAY-Installer.zip`, then run `Install-PLAY.cmd`. the installer contains both supported architectures, so it can install the package that matches your PC without downloading anything else. it also trusts the test certificate, verifies the package and installs PLAY. you don't need to enable Developer Mode.
 
