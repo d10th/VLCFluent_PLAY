@@ -87,7 +87,20 @@ public sealed partial class MainWindow : Window
         values[SettingsService.AppearanceMaterial] = material;
         PreviewMaterial(material);
         var completed = values["OnboardingCompleted"] is bool isCompleted && isCompleted;
-        if (completed)
+        // Welcome screen: first run, and again whenever the running build's
+        // version differs from the last version whose welcome was shown
+        // (i.e. right after an update — it doubles as the changelog).
+        var lastSeenWelcome = values[WelcomePage.LastSeenVersionKey] as string;
+        var showWelcome = !completed
+            || !string.Equals(lastSeenWelcome, UpdateService.CurrentVersion.ToString(), StringComparison.OrdinalIgnoreCase);
+        if (showWelcome)
+        {
+            NavView.IsPaneVisible = false;
+            AppTitleBar.IsPaneToggleButtonVisible = false;
+            NavFrame.Navigate(typeof(WelcomePage), completed ? "update" : "firstrun");
+            NavView.IsPaneVisible = false;
+        }
+        else if (completed)
         {
             var theme = values["Appearance.Theme"] as string ?? "Dark";
             var accent = App.NormalizeAccent(values["Appearance.Accent"] as string);
@@ -105,7 +118,41 @@ public sealed partial class MainWindow : Window
             NavFrame.Navigate(typeof(OnboardingPage));
         }
 
+        if (!showWelcome)
+        {
+            _ = CheckForUpdatesAsync(interactive: false);
+        }
+    }
+
+    /// <summary>Welcome screen finished: stamp the seen version, then either
+    /// continue into first-run onboarding or land on Home (and only then
+    /// run the silent update check, so its dialog never covers welcome).</summary>
+    public void CompleteWelcome()
+    {
+        ApplicationData.Current.LocalSettings.Values[WelcomePage.LastSeenVersionKey] =
+            UpdateService.CurrentVersion.ToString();
+        if (!IsOnboardingComplete())
+        {
+            NavFrame.Navigate(typeof(OnboardingPage));
+            return;
+        }
+
+        NavView.IsPaneVisible = true;
+        AppTitleBar.IsPaneToggleButtonVisible = true;
+        NavFrame.Navigate(typeof(HomePage));
+        NavFrame.BackStack.Clear();
         _ = CheckForUpdatesAsync(interactive: false);
+    }
+
+    /// <summary>Opens Settings at a specific category (welcome shortcuts).</summary>
+    public void OpenSettingsCategory(string categoryId)
+    {
+        if (NavFrame.Content is not SettingsPage)
+        {
+            NavFrame.Navigate(typeof(SettingsPage));
+        }
+
+        (NavFrame.Content as SettingsPage)?.OpenCategory(categoryId);
     }
 
     private void AddShortcut(VirtualKey key, VirtualKeyModifiers modifiers,

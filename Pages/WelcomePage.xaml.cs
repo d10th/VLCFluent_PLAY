@@ -1,0 +1,141 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Navigation;
+using Windows.Storage;
+
+namespace VLCFluent.Pages;
+
+/// <summary>Welcome screen for first launch; after an update it doubles as
+/// the "what's new" changelog. Shown by MainWindow when onboarding hasn't
+/// finished or the stored last-seen version differs from the running
+/// build. Also explains (in plain words) the two switches that enable
+/// online titles/posters, with shortcuts into the exact settings pages.</summary>
+public sealed partial class WelcomePage : Page
+{
+    public const string LastSeenVersionKey = "Welcome.LastSeenVersion";
+
+    // Changelog entries, newest last. Add one entry per release; the page
+    // shows every entry newer than the version the user last saw.
+    private static readonly (string Version, string[] Bullets)[] Changelog =
+    {
+        ("0.1.0.0", new[]
+        {
+            "Movies, shows, anime and music are now sorted into their own sections automatically — with posters and episode titles found for you online.",
+            "Opening a folder now steps through its subfolders, just like File Explorer, instead of one endless list.",
+            "A new Genres section for videos, and series that share a name (like an animated series and its live-action remake) no longer get mixed up.",
+            "The player background now takes its colours from the cover art, and lyrics are easier to read in light mode.",
+            "Faster artwork loading, a back button that always works, and lots of small fixes."
+        })
+    };
+
+    private bool _isUpdateMode;
+
+    public WelcomePage()
+    {
+        InitializeComponent();
+        Loaded += (_, _) => RefreshMetadataStatus();
+    }
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        var parameter = e.Parameter as string;
+        var values = ApplicationData.Current.LocalSettings.Values;
+        var onboardingComplete = values["OnboardingCompleted"] is bool completed && completed;
+        _isUpdateMode = string.Equals(parameter, "update", StringComparison.OrdinalIgnoreCase)
+            || (onboardingComplete && parameter is null);
+
+        var current = UpdateService.CurrentVersion;
+        VersionText.Text = $"PLAY {current}";
+        if (_isUpdateMode)
+        {
+            WelcomeTitle.Text = "What's new in PLAY";
+            WelcomeSubtitle.Text = $"Thanks for updating — you're now on version {current}.";
+            WelcomeBody.Text = "Here's what changed in this update. Your folders, settings and library are exactly as you left them.";
+            ContinueButtonText.Text = "Continue";
+            BuildWhatsNewList(values[LastSeenVersionKey] as string);
+            WhatsNewPanel.Visibility = WhatsNewList.Children.Count > 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+        else
+        {
+            WelcomeTitle.Text = "Welcome to PLAY";
+            ContinueButtonText.Text = "Get started";
+        }
+
+        RefreshMetadataStatus();
+    }
+
+    private void BuildWhatsNewList(string? lastSeenText)
+    {
+        WhatsNewList.Children.Clear();
+        var current = UpdateService.CurrentVersion;
+        var lastSeen = Version.TryParse(lastSeenText, out var parsed) ? parsed : null;
+        foreach (var (versionText, bullets) in Changelog)
+        {
+            if (!Version.TryParse(versionText, out var entryVersion)
+                || entryVersion > current
+                || (lastSeen is not null && entryVersion <= lastSeen))
+            {
+                continue;
+            }
+
+            foreach (var bullet in bullets)
+            {
+                var row = new Grid { ColumnSpacing = 10 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.Children.Add(new TextBlock
+                {
+                    Text = "\u2022",
+                    Foreground = (Brush)Application.Current.Resources["BrandAccentBrush"],
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Top
+                });
+                var text = new TextBlock
+                {
+                    Text = bullet,
+                    TextWrapping = TextWrapping.Wrap
+                };
+                Grid.SetColumn(text, 1);
+                row.Children.Add(text);
+                WhatsNewList.Children.Add(row);
+            }
+        }
+    }
+
+    private void RefreshMetadataStatus()
+    {
+        // Mirror the real gate (OnlineMetadataService.IsEnabled defaults).
+        var privacyOn = SettingsService.IsOn(SettingsService.PrivacyFetchMetadata);
+        var libraryOnline = SettingsService.Get(SettingsService.LibraryFetchArtwork, "From the file only")
+            .Equals("From the internet", StringComparison.OrdinalIgnoreCase);
+
+        PrivacyStateText.Text = privacyOn
+            ? "This one is already on — nicely done."
+            : "This is the privacy switch: it says PLAY may look things up online.";
+        OpenPrivacyButton.Visibility = privacyOn ? Visibility.Collapsed : Visibility.Visible;
+        LibraryStateText.Text = libraryOnline
+            ? "This one is already set — nicely done."
+            : "This one tells PLAY where pictures and titles should come from.";
+        OpenLibraryButton.Visibility = libraryOnline ? Visibility.Collapsed : Visibility.Visible;
+
+        MetadataStatusText.Text = (privacyOn, libraryOnline) switch
+        {
+            (true, true) => "You're all set — PLAY will look up titles and artwork automatically.",
+            (false, false) => "Both switches are off right now. That's fine — PLAY works either way, it just won't fetch anything new.",
+            _ => "One more step to go — both switches need to be on."
+        };
+    }
+
+    private void OpenPrivacy_Click(object sender, RoutedEventArgs e)
+        => App.MainWindow?.OpenSettingsCategory("privacy");
+
+    private void OpenLibrary_Click(object sender, RoutedEventArgs e)
+        => App.MainWindow?.OpenSettingsCategory("library");
+
+    private void Continue_Click(object sender, RoutedEventArgs e)
+        => App.MainWindow?.CompleteWelcome();
+}
