@@ -227,7 +227,24 @@ public sealed partial class MainWindow : Window
         if (NavFrame.CanGoBack)
         {
             NavFrame.GoBack();
+            return;
         }
+
+        // In-page destinations (Home sections/drills) are not frame
+        // navigations, so the same TitleBar back button drives them too.
+        if (NavFrame.Content is HomePage homePage && homePage.CanNavigateBack)
+        {
+            homePage.GoBackOneLevel();
+            DispatcherQueue.TryEnqueue(() => SyncNavSelection(NavFrame.Content));
+        }
+    }
+
+    /// <summary>Universal TitleBar back visibility: frame back-stack OR an
+    /// in-page Home destination (drilled view or non-Home section).</summary>
+    public void UpdateTitleBarBackVisibility()
+    {
+        AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack
+            || (NavFrame.Content is HomePage homePage && homePage.CanNavigateBack);
     }
 
     private void ExitPlaybackFullScreen_Invoked(
@@ -290,7 +307,12 @@ public sealed partial class MainWindow : Window
         }
 
         NowPlayingStripTitle.Text = title;
-        NowPlayingStripPlayPause.Content = isPlaying ? "\uE39E" : "\uE3D0";
+        NowPlayingStripPlayPause.Content = new Controls.FilledIcon
+        {
+            Glyph = isPlaying ? "pause" : "play",
+            Variant = "White",
+            IconSize = 20
+        };
         NowPlayingStripProgress.Maximum = Math.Max(1, durationMs);
         NowPlayingStripProgress.Value = Math.Clamp(positionMs, 0, Math.Max(1, durationMs));
         NowPlayingStripTime.Text = $"{FormatStripTime(positionMs)} / {FormatStripTime(durationMs)}";
@@ -330,7 +352,21 @@ public sealed partial class MainWindow : Window
         => _homePage?.OpenCompactFromStrip();
 
     private void NowPlayingStripReturn_Click(object sender, RoutedEventArgs e)
-        => _homePage?.ReturnToPlayerFromStrip();
+    {
+        // The strip shows on non-library pages (Settings etc.), but the
+        // player lives in HomePage's tree: navigate back to it first, or
+        // "return" silently switched a page nobody can see (Settings just
+        // stayed on screen / a black player on return).
+        if (NavFrame.Content is not HomePage)
+        {
+            NavFrame.Navigate(typeof(HomePage));
+        }
+
+        // Defer one pass: the frame navigation above is still realizing the
+        // returned page, and attaching the player synchronously can throw
+        // 0x800F1000 from the collection add.
+        DispatcherQueue.TryEnqueue(() => _homePage?.ReturnToPlayerFromStrip());
+    }
 
     /// <summary>Clears the title-bar search without forwarding (used when a
     /// page resets its own search, e.g. picking a settings category).</summary>
@@ -543,10 +579,13 @@ public sealed partial class MainWindow : Window
                     await NavigateHomeCategoryAsync("Videos", "Shows");
                     break;
                 case "videos-films":
-                    await NavigateHomeCategoryAsync("Videos", "Films");
+                    await NavigateHomeCategoryAsync("Videos", "Movies");
                     break;
                 case "videos-anime":
                     await NavigateHomeCategoryAsync("Videos", "Anime");
+                    break;
+                case "videos-genres":
+                    await NavigateHomeCategoryAsync("Videos", "Genres");
                     break;
                 case "music":
                     await NavigateHomeCategoryAsync("Music", "Music folders");
@@ -742,7 +781,7 @@ public sealed partial class MainWindow : Window
                 Content = playlist.Name,
                 Tag = $"playlist:{playlist.Name}"
             };
-            item.Icon = new FontIcon { Glyph = "\uE6AA" };
+            item.Icon = new FontIcon { Glyph = "\uEA37" };
             PlaylistNavItem.MenuItems.Add(item);
             _playlistNavigationItems.Add(item);
         }
@@ -905,13 +944,43 @@ public sealed partial class MainWindow : Window
         var y = SettingsService.GetNumber("Window.PositionY", double.NaN);
         var width = SettingsService.GetNumber("Window.Width", double.NaN);
         var height = SettingsService.GetNumber("Window.Height", double.NaN);
-        if (double.IsFinite(x) && double.IsFinite(y))
-        {
-            AppWindow.Move(new Windows.Graphics.PointInt32((int)x, (int)y));
-        }
+        var windowWidth = double.IsFinite(width) && width >= 640 ? (int)width : AppWindow.Size.Width;
+        var windowHeight = double.IsFinite(height) && height >= 480 ? (int)height : AppWindow.Size.Height;
         if (double.IsFinite(width) && double.IsFinite(height) && width >= 640 && height >= 480)
         {
             AppWindow.Resize(new Windows.Graphics.SizeInt32((int)width, (int)height));
+        }
+
+        if (!double.IsFinite(x) || !double.IsFinite(y))
+        {
+            return;
+        }
+
+        // Never restore off-screen: a display change (or a minimized
+        // position persisted by older builds, e.g. -25600,-25600) must not
+        // launch the window where nobody can see or grab it.
+        var point = new Windows.Graphics.PointInt32((int)x, (int)y);
+        try
+        {
+            var area = DisplayArea.GetFromPoint(point, DisplayAreaFallback.None);
+            var work = (area ?? DisplayArea.GetFromPoint(
+                new Windows.Graphics.PointInt32(0, 0), DisplayAreaFallback.Primary)).WorkArea;
+            var overlapWidth = Math.Min(point.X + windowWidth, work.X + work.Width) - Math.Max(point.X, work.X);
+            var overlapHeight = Math.Min(point.Y + windowHeight, work.Y + work.Height) - Math.Max(point.Y, work.Y);
+            if (area is not null && overlapWidth >= 120 && overlapHeight >= 48)
+            {
+                AppWindow.Move(point);
+                return;
+            }
+
+            var centeredX = work.X + Math.Max(0, (work.Width - windowWidth) / 2);
+            var centeredY = work.Y + Math.Max(0, (work.Height - windowHeight) / 2);
+            AppWindow.Move(new Windows.Graphics.PointInt32(centeredX, centeredY));
+        }
+        catch (Exception)
+        {
+            // Display APIs unavailable: fall back to the saved position.
+            AppWindow.Move(point);
         }
     }
 
@@ -969,17 +1038,17 @@ public sealed partial class MainWindow : Window
             switch (level)
             {
                 case NetworkConnectivityLevel.InternetAccess:
-                    glyph = isWlan ? "\uE4EA" : "\uEB5A";
+                    glyph = isWlan ? "\uE701" : "\uE839";
                     color = secondary;
                     stateText = "Connected";
                     break;
                 case NetworkConnectivityLevel.LocalAccess:
-                    glyph = isWlan ? "\uE4EE" : "\uEB5A";
+                    glyph = isWlan ? "\uE998" : "\uE839";
                     color = Windows.UI.Color.FromArgb(255, 232, 163, 61);
                     stateText = "Connecting";
                     break;
                 default:
-                    glyph = "\uE4F2";
+                    glyph = "\uE871";
                     color = Windows.UI.Color.FromArgb(255, 229, 83, 75);
                     stateText = "Offline";
                     break;
@@ -1159,8 +1228,17 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        SettingsService.SetNumber("Window.PositionX", AppWindow.Position.X);
-        SettingsService.SetNumber("Window.PositionY", AppWindow.Position.Y);
+        // A minimized window reports a bogus off-screen position
+        // (-25600,-25600); persisting it would strand the next launch
+        // where nobody can see it. Keep the last real position instead.
+        var minimized = AppWindow.Presenter is OverlappedPresenter presenter
+            && presenter.State == OverlappedPresenterState.Minimized;
+        if (!minimized)
+        {
+            SettingsService.SetNumber("Window.PositionX", AppWindow.Position.X);
+            SettingsService.SetNumber("Window.PositionY", AppWindow.Position.Y);
+        }
+
         SettingsService.SetNumber("Window.Width", AppWindow.Size.Width);
         SettingsService.SetNumber("Window.Height", AppWindow.Size.Height);
     }
@@ -1393,7 +1471,7 @@ public sealed partial class MainWindow : Window
         NavView.IsPaneOpen = false;
         // CanGoBack is a plain CLR property on Frame: the x:Bind OneWay in
         // XAML only evaluates at load, so drive visibility explicitly.
-        AppTitleBar.IsBackButtonVisible = NavFrame.CanGoBack;
+        UpdateTitleBarBackVisibility();
         DispatcherQueue.TryEnqueue(() => SyncNavSelection(e.Content));
         if (e.Content is HomePage page)
         {

@@ -20,7 +20,10 @@ public sealed record OnlineMetadataResult(
     int? EpisodeNumber = null,
     string? EpisodeTitle = null,
     string? VideoGenres = null,
-    string? Genre = null);
+    string? Genre = null,
+    long ShowId = 0,
+    int TrackNumber = 0,
+    int DiscNumber = 0);
 
 /// <summary>
 /// Looks up titles and cover art on the internet for library items:
@@ -57,7 +60,11 @@ public static class OnlineMetadataService
                 ? await FetchAudioArtAsync(record)
                 : EpisodePattern.IsMatch(Path.GetFileNameWithoutExtension(file.Name))
                     ? await FetchEpisodeAsync(Path.GetFileNameWithoutExtension(file.Name))
-                    : await FetchMovieAsync(record, file);
+                    : !string.IsNullOrWhiteSpace(record.ShowName)
+                        && !string.IsNullOrWhiteSpace(record.EpisodeTitle)
+                        && VideoClassification.IsVideoFileType(record.FileType)
+                        ? await FetchEpisodeByTitleAsync(record)
+                        : await FetchMovieAsync(record, file);
         }
         catch (Exception exception)
         {
@@ -94,6 +101,12 @@ public static class OnlineMetadataService
         if (result.EpisodeNumber is { } episode && record.EpisodeNumber != episode)
         {
             record.EpisodeNumber = episode;
+            changed = true;
+        }
+
+        if (result.ShowId > 0 && record.OnlineShowId != result.ShowId)
+        {
+            record.OnlineShowId = result.ShowId;
             changed = true;
         }
 
@@ -277,7 +290,24 @@ public static class OnlineMetadataService
 
                 if (recording.TryGetProperty("releases", out var releases) && releases.GetArrayLength() > 0)
                 {
+                    // Prefer the release matching the file's embedded album
+                    // tag; releases[0] is arbitrary and often the wrong
+                    // sleeve (a later album reissue vs the single).
                     var release = releases[0];
+                    if (!string.IsNullOrWhiteSpace(record.Album))
+                    {
+                        foreach (var candidateRelease in releases.EnumerateArray())
+                        {
+                            var candidateTitle = candidateRelease.TryGetProperty("title", out var candidateTitleElement)
+                                ? candidateTitleElement.GetString() ?? string.Empty
+                                : string.Empty;
+                            if (candidateTitle.Equals(record.Album.Trim(), StringComparison.OrdinalIgnoreCase))
+                            {
+                                release = candidateRelease;
+                                break;
+                            }
+                        }
+                    }
                     album = release.TryGetProperty("title", out var albumTitle) ? albumTitle.GetString() : null;
                     if (release.TryGetProperty("id", out var releaseId) && releaseId.GetString() is string id)
                     {
@@ -317,9 +347,15 @@ public static class OnlineMetadataService
         string? matchedArtist = null;
         string? matchedTitle = null;
         string? matchedGenre = null;
-        if (coverPath is null || genre is null)
+        var fallbackTrackNumber = 0;
+        var fallbackDiscNumber = 0;
+        // Always run the scored iTunes lookup (then Deezer): MusicBrainz's
+        // first-release art is frequently the WRONG cover (Example Title got
+        // the a different album sleeve from MB's first release while
+        // iTunes' exact-match single sleeve is correct). One extra search
+        // per fetched track buys the right artwork reliably.
         {
-            var fallback = await FetchItunesAudioArtAsync(artist, title, record.Path)
+            var fallback = await FetchItunesAudioArtAsync(artist, title, record.Path, record.Album)
                 ?? await FetchDeezerArtAsync(artist, title, record.Path);
             if (fallback is not null)
             {
@@ -336,13 +372,15 @@ public static class OnlineMetadataService
                 matchedArtist = fallback.Artist;
                 matchedTitle = fallback.TrackTitle;
                 matchedGenre = fallback.Genre;
+                fallbackTrackNumber = fallback.TrackNumber;
+                fallbackDiscNumber = fallback.DiscNumber;
             }
         }
 
         // Report the identity that produced a cover so callers can adopt it
         // when the embedded tags were missing or junk.
         var effectiveGenre = matchedGenre ?? genre;
-        return coverPath is null && album is null && effectiveGenre is null
+        return coverPath is null && album is null && effectiveGenre is null && fallbackTrackNumber == 0
             ? null
             : new OnlineMetadataResult(
                 null,
@@ -350,10 +388,12 @@ public static class OnlineMetadataService
                 album,
                 coverPath is null ? null : matchedArtist ?? artist,
                 coverPath is null ? null : matchedTitle ?? title,
-                Genre: effectiveGenre);
+                Genre: effectiveGenre,
+                TrackNumber: fallbackTrackNumber,
+                DiscNumber: fallbackDiscNumber);
     }
 
-    private static async Task<OnlineMetadataResult?> FetchItunesAudioArtAsync(string artist, string title, string recordPath)
+    private static async Task<OnlineMetadataResult?> FetchItunesAudioArtAsync(string artist, string title, string recordPath, string? albumHint = null)
     {
         try
         {
@@ -420,6 +460,20 @@ public static class OnlineMetadataService
                     score += 15;
                 }
 
+                // Embedded-album corroboration: the candidate whose
+                // collection matches the file's own album tag is very
+                // likely the intended release (vs a same-title single).
+                var candidateCollection = NormalizeForMatch(
+                    candidate.TryGetProperty("collectionName", out var collectionElement)
+                        ? collectionElement.GetString() ?? string.Empty
+                        : string.Empty);
+                if (!string.IsNullOrWhiteSpace(albumHint)
+                    && candidateCollection.Length > 0
+                    && candidateCollection == NormalizeForMatch(albumHint))
+                {
+                    score += 25;
+                }
+
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -459,7 +513,15 @@ public static class OnlineMetadataService
             var matchedGenre = track.TryGetProperty("primaryGenreName", out var genreElement)
                 ? CleanTagText(genreElement.GetString() ?? string.Empty)
                 : string.Empty;
-            return coverPath is null && album is null && matchedGenre.Length == 0
+            var trackNumber = track.TryGetProperty("trackNumber", out var trackNumberElement)
+                && trackNumberElement.ValueKind == JsonValueKind.Number
+                ? trackNumberElement.GetInt32()
+                : 0;
+            var discNumber = track.TryGetProperty("discNumber", out var discNumberElement)
+                && discNumberElement.ValueKind == JsonValueKind.Number
+                ? discNumberElement.GetInt32()
+                : 0;
+            return coverPath is null && album is null && matchedGenre.Length == 0 && trackNumber == 0
                 ? null
                 : new OnlineMetadataResult(
                     null,
@@ -467,7 +529,9 @@ public static class OnlineMetadataService
                     album,
                     matchedArtist.Length > 0 ? matchedArtist : null,
                     matchedTitle.Length > 0 ? matchedTitle : null,
-                    Genre: matchedGenre.Length > 0 ? matchedGenre : null);
+                    Genre: matchedGenre.Length > 0 ? matchedGenre : null,
+                    TrackNumber: trackNumber,
+                    DiscNumber: discNumber);
         }
         catch (Exception exception)
         {
@@ -527,7 +591,15 @@ public static class OnlineMetadataService
                 }
             }
 
-            return coverPath is null && album is null && matchedGenre.Length == 0
+            var trackPosition = track.TryGetProperty("track_position", out var trackPositionElement)
+                && trackPositionElement.ValueKind == JsonValueKind.Number
+                ? trackPositionElement.GetInt32()
+                : 0;
+            var discNumber = track.TryGetProperty("disk_number", out var diskNumberElement)
+                && diskNumberElement.ValueKind == JsonValueKind.Number
+                ? diskNumberElement.GetInt32()
+                : 0;
+            return coverPath is null && album is null && matchedGenre.Length == 0 && trackPosition == 0
                 ? null
                 : new OnlineMetadataResult(
                     null,
@@ -535,7 +607,9 @@ public static class OnlineMetadataService
                     album,
                     matchedArtist.Length > 0 ? matchedArtist : null,
                     matchedTitle.Length > 0 ? matchedTitle : null,
-                    Genre: matchedGenre.Length > 0 ? matchedGenre : null);
+                    Genre: matchedGenre.Length > 0 ? matchedGenre : null,
+                    TrackNumber: trackPosition,
+                    DiscNumber: discNumber);
         }
         catch (Exception exception)
         {
@@ -553,7 +627,7 @@ public static class OnlineMetadataService
 
     private readonly record struct EpisodeRef(int Season, int Number, string Name, string? Image);
 
-    private static async Task<EpisodeRef?> FindEpisodeAsync(long showId, int season, int episode)
+    private static async Task<List<EpisodeRef>> GetEpisodesAsync(long showId)
     {
         List<EpisodeRef> episodes;
         lock (EpisodesByShow)
@@ -598,7 +672,264 @@ public static class OnlineMetadataService
             }
         }
 
+        return episodes;
+    }
+
+    private static async Task<EpisodeRef?> FindEpisodeAsync(long showId, int season, int episode)
+    {
+        var episodes = await GetEpisodesAsync(showId);
         return episodes.FirstOrDefault(item => item.Season == season && item.Number == episode);
+    }
+
+    private static string NormalizeEpisodeTitle(string value) =>
+        Regex.Replace(value.ToLowerInvariant(), "[^a-z0-9]", string.Empty);
+
+    /// <summary>Episode-title equality tolerant of TVMaze's prefixed
+    /// animated names ("Book Three: Fire - Chapter One: The Awakening"
+    /// vs the file's plain "The Awakening"): matches on a normalized
+    /// suffix or on the final ':'/'-' segment.</summary>
+    private static bool EpisodeTitleMatches(string candidateName, string wantedTitle)
+    {
+        var wantedNormalized = NormalizeEpisodeTitle(wantedTitle);
+        var candidate = NormalizeEpisodeTitle(candidateName);
+        if (candidate.Length == 0 || wantedNormalized.Length == 0)
+        {
+            return false;
+        }
+
+        if (candidate.Equals(wantedNormalized, StringComparison.Ordinal)
+            || candidate.EndsWith(wantedNormalized, StringComparison.Ordinal)
+            || (candidate.Length >= 8 && wantedNormalized.EndsWith(candidate, StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        var lastSegmentRaw =
+            candidateName.Split(new[] { ':', '-' }, StringSplitOptions.TrimEntries).LastOrDefault() ?? string.Empty;
+        var lastSegment = NormalizeEpisodeTitle(lastSegmentRaw);
+        if (lastSegment.Equals(wantedNormalized, StringComparison.Ordinal)
+            || (lastSegment.Length >= 8 && wantedNormalized.EndsWith(lastSegment, StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        // Word-order variant: the file's "Winter Solstice Part 1 - The
+        // Spirit World" vs TVMaze's "...The Spirit World (Winter Solstice,
+        // Part 1)". Same words, different order — accept when every wanted
+        // token appears in the candidate's final segment and the segment
+        // carries at most a few extra words.
+        string[] Tokens(string value) => Regex.Split(value.ToLowerInvariant(), "[^a-z0-9]+")
+            .Where(token => token.Length > 0)
+            .ToArray();
+        var wantedTokens = Tokens(wantedTitle);
+        var segmentTokens = Tokens(lastSegmentRaw);
+        return wantedTokens.Length >= 3
+            && segmentTokens.Length - wantedTokens.Length is >= 0 and <= 3
+            && wantedTokens.All(token => segmentTokens.Contains(token));
+    }
+
+    private static readonly Dictionary<string, List<ShowRef>> ShowCandidatesByQuery = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>All plausible shows for a name, best first. Duplicate names
+    /// exist (e.g. the animated vs live-action "Example Show: The Last
+    /// Airbender"), so callers must disambiguate by episode evidence —
+    /// never blindly take the first search hit.</summary>
+    private static async Task<List<ShowRef>> FindShowCandidatesAsync(string showQuery)
+    {
+        lock (ShowCandidatesByQuery)
+        {
+            if (ShowCandidatesByQuery.TryGetValue(showQuery, out var cached))
+            {
+                return cached;
+            }
+        }
+
+        var result = new List<ShowRef>();
+        try
+        {
+            using var search = JsonDocument.Parse(await Client.GetStringAsync(
+                "https://api.tvmaze.com/search/shows?q=" + Uri.EscapeDataString(showQuery)));
+            if (search.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var entry in search.RootElement.EnumerateArray().Take(4))
+                {
+                    if (entry.TryGetProperty("show", out var show))
+                    {
+                        var parsed = ParseShowRef(show, showQuery);
+                        if (result.All(existing => existing.Id != parsed.Id))
+                        {
+                            result.Add(parsed);
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Debug", $"TVMaze candidate search failed for '{showQuery}': {exception.Message}");
+        }
+
+        if (result.Count > 0)
+        {
+            lock (ShowCandidatesByQuery)
+            {
+                ShowCandidatesByQuery[showQuery] = result;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Files named "Ep. 41 - The Awakening" (absolute numbering,
+    /// season "Book" folders) carry a trustworthy episode title but no
+    /// usable season/episode numbers. Match that title against every
+    /// candidate show's episode list; the matched episode supplies the
+    /// correct season/number and disambiguates same-name shows.</summary>
+    private static async Task<OnlineMetadataResult?> FetchEpisodeByTitleAsync(LibraryMediaRecord record)
+    {
+        var queries = new List<string>();
+        void AddQuery(string? query)
+        {
+            var cleaned = CleanShowName(query ?? string.Empty);
+            if (cleaned.Length > 0 && !queries.Contains(cleaned, StringComparer.OrdinalIgnoreCase))
+            {
+                queries.Add(cleaned);
+            }
+        }
+
+        AddQuery(record.ShowName);
+        // Folder names may use -, – or — as the separator (e.g.
+        // "Example Show — The Example Show"); TVMaze knows it as "Example Show: ...".
+        var dashMatch = Regex.Match(record.ShowName ?? string.Empty, @"\s+[-–—]\s+");
+        if (dashMatch.Success && dashMatch.Index > 0)
+        {
+            AddQuery(record.ShowName![..dashMatch.Index] + ": " + record.ShowName![(dashMatch.Index + dashMatch.Length)..]);
+            AddQuery(record.ShowName[(dashMatch.Index + dashMatch.Length)..]);
+        }
+
+        var wantedTitle = NormalizeEpisodeTitle(record.EpisodeTitle ?? string.Empty);
+        if (wantedTitle.Length == 0)
+        {
+            return null;
+        }
+
+        var candidates = new List<ShowRef>();
+        foreach (var query in queries)
+        {
+            foreach (var candidate in await FindShowCandidatesAsync(query))
+            {
+                if (candidates.All(existing => existing.Id != candidate.Id))
+                {
+                    candidates.Add(candidate);
+                }
+            }
+        }
+
+        // Collect the first title match per candidate show, then
+        // disambiguate when several same-name shows carry the same episode
+        // title (the animated and live-action "Example Show" both have a "City
+        // of Walls and Secrets"): network-in-path first, then season/
+        // episode agreement (direct S/E, or absolute numbering across
+        // seasons for "Ep. 34"-style files).
+        var matches = new List<(ShowRef Show, EpisodeRef Episode, List<EpisodeRef> Episodes)>();
+        foreach (var candidate in candidates)
+        {
+            var episodes = await GetEpisodesAsync(candidate.Id);
+            foreach (var candidateEpisode in episodes)
+            {
+                if (EpisodeTitleMatches(candidateEpisode.Name, record.EpisodeTitle ?? string.Empty))
+                {
+                    matches.Add((candidate, candidateEpisode, episodes));
+                    break;
+                }
+            }
+        }
+
+        if (matches.Count == 0)
+        {
+            // No season/episode-number fallback: with same-name shows in the
+            // candidate set, a number-only match picks the wrong production
+            // (it assigned animated episodes to the live-action series).
+            // Title evidence only; a miss simply retries next launch.
+            return null;
+        }
+
+        (ShowRef Show, EpisodeRef Episode, List<EpisodeRef> Episodes) chosen = matches[0];
+        if (matches.Select(match => match.Show.Id).Distinct().Count() > 1)
+        {
+            var byNetwork = matches.Where(match =>
+                !string.IsNullOrWhiteSpace(match.Show.Network)
+                && record.Path.Contains(match.Show.Network, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (byNetwork.Count > 0)
+            {
+                chosen = byNetwork[0];
+            }
+            else if (record.EpisodeNumber is { } wantedEpisode)
+            {
+                var byDirectNumber = matches.FirstOrDefault(match =>
+                    match.Episode.Number == wantedEpisode
+                    && (record.SeasonNumber is null || match.Episode.Season == record.SeasonNumber));
+                (ShowRef, EpisodeRef, List<EpisodeRef>) byAbsolute = default;
+                foreach (var match in matches)
+                {
+                    var absolute = match.Episodes
+                        .Where(episode => episode.Season < match.Episode.Season)
+                        .Select(episode => episode.Season)
+                        .Distinct()
+                        .Sum(season => match.Episodes.Count(episode => episode.Season == season))
+                        + match.Episode.Number;
+                    if (absolute == wantedEpisode)
+                    {
+                        byAbsolute = match;
+                        break;
+                    }
+                }
+
+                if (byDirectNumber != default)
+                {
+                    chosen = byDirectNumber;
+                }
+                else if (byAbsolute != default)
+                {
+                    chosen = byAbsolute;
+                }
+            }
+        }
+
+        return await BuildEpisodeResultAsync(chosen.Show, chosen.Episode, record.Path);
+    }
+
+    private static async Task<OnlineMetadataResult?> BuildEpisodeResultAsync(
+        ShowRef show, EpisodeRef found, string recordPath)
+    {
+        if (string.IsNullOrWhiteSpace(found.Name))
+        {
+            return null;
+        }
+
+        string? coverPath = null;
+        var coverUrl = !string.IsNullOrWhiteSpace(found.Image) ? found.Image : show.Image;
+        if (!string.IsNullOrWhiteSpace(coverUrl))
+        {
+            var bytes = await Client.GetByteArrayAsync(coverUrl);
+            if (bytes.Length > 0)
+            {
+                coverPath = await SaveCoverAsync(bytes, recordPath);
+            }
+        }
+
+        var title = $"{show.Name} \u2014 {found.Name}";
+        return new OnlineMetadataResult(
+            title,
+            coverPath,
+            null,
+            VideoKind: VideoClassification.EpisodeKind(IsAnimeShow(show)),
+            ShowName: show.Name,
+            SeasonNumber: found.Season,
+            EpisodeNumber: found.Number,
+            EpisodeTitle: found.Name,
+            VideoGenres: show.Genres,
+            ShowId: show.Id);
     }
 
     private static async Task<OnlineMetadataResult?> FetchEpisodeAsync(string fileNameWithoutExtension)
@@ -652,10 +983,11 @@ public static class OnlineMetadataService
             SeasonNumber: season,
             EpisodeNumber: episode,
             EpisodeTitle: found.Value.Name,
-            VideoGenres: show.Value.Genres);
+            VideoGenres: show.Value.Genres,
+            ShowId: show.Value.Id);
     }
 
-    private readonly record struct ShowRef(long Id, string Name, string Genres = "", string Language = "", string? Image = null);
+    private readonly record struct ShowRef(long Id, string Name, string Genres = "", string Language = "", string? Image = null, string Network = "");
 
     private static bool IsAnimeShow(ShowRef show) =>
         VideoClassification.GenresIndicateAnime(show.Genres)
@@ -677,6 +1009,45 @@ public static class OnlineMetadataService
 
         candidates.Add($"{movieName} (film)");
         candidates.Add(movieName);
+        // Year-less files ("Example Movie.mp4") miss the real article, which is
+        // usually titled "{Name} ({Year} film)" — while "{Name} (film)" may
+        // be a disambiguation page. Surface OpenSearch hits with a film
+        // parenthetical as later candidates.
+        try
+        {
+            using var searchDocument = JsonDocument.Parse(await Client.GetStringAsync(
+                "https://en.wikipedia.org/w/api.php?action=opensearch&limit=5&format=json&search="
+                + Uri.EscapeDataString(movieName)));
+            if (searchDocument.RootElement.ValueKind == JsonValueKind.Array
+                && searchDocument.RootElement.GetArrayLength() > 1
+                && searchDocument.RootElement[1].ValueKind == JsonValueKind.Array)
+            {
+                // Rank: exact normalized-title match first ("The Hunger
+                // Games: Catching Fire" for file "...Catching Fire"), then
+                // "(... film)" parentheticals (Example Movie (2023 film)), then
+                // OpenSearch order. Soundtrack/novel articles lose to the
+                // film on both keys.
+                string NormalizeTitle(string value) =>
+                    Regex.Replace(value.ToLowerInvariant(), "[^a-z0-9]+", " ").Trim();
+                var wantedNorm = NormalizeTitle(movieName);
+                var titles = searchDocument.RootElement[1].EnumerateArray()
+                    .Select(element => element.GetString())
+                    .Where(title => !string.IsNullOrWhiteSpace(title))
+                    .Select((title, index) => (Title: title!, Index: index))
+                    .ToList();
+                foreach (var entry in titles
+                    .OrderByDescending(entry => NormalizeTitle(entry.Title) == wantedNorm)
+                    .ThenByDescending(entry => entry.Title.EndsWith("film)", StringComparison.OrdinalIgnoreCase))
+                    .ThenBy(entry => entry.Index))
+                {
+                    candidates.Add(entry.Title);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Search is best effort; the explicit candidates still run.
+        }
 
         var displayTitle = year is not null ? $"{movieName} ({year.Value})" : movieName;
         string? coverPath = null;
@@ -690,8 +1061,17 @@ public static class OnlineMetadataService
                 var url = "https://en.wikipedia.org/api/rest_v1/page/summary/"
                     + Uri.EscapeDataString(candidate.Replace(' ', '_'));
                 using var document = JsonDocument.Parse(await Client.GetStringAsync(url));
-                confirmed = true;
                 var root = document.RootElement;
+                // A disambiguation summary ("Topics referred to by the same
+                // term") confirms nothing and has no poster — treating it as
+                // a match is how Example Movie ended up classified with no art.
+                if (root.TryGetProperty("type", out var typeElement)
+                    && string.Equals(typeElement.GetString(), "disambiguation", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                confirmed = true;
                 var description = root.TryGetProperty("description", out var descriptionElement)
                     ? descriptionElement.GetString()
                     : null;
@@ -705,7 +1085,10 @@ public static class OnlineMetadataService
                 var thumbnailUrl = root.TryGetProperty("thumbnail", out var thumbnail)
                     && thumbnail.TryGetProperty("source", out var source)
                     ? source.GetString()?.Split('?')[0]
-                    : null;
+                    : root.TryGetProperty("originalimage", out var original)
+                        && original.TryGetProperty("source", out var originalSource)
+                        ? originalSource.GetString()?.Split('?')[0]
+                        : null;
                 if (!string.IsNullOrWhiteSpace(thumbnailUrl))
                 {
                     var bytes = await Client.GetByteArrayAsync(thumbnailUrl);
@@ -872,9 +1255,14 @@ public static class OnlineMetadataService
         }
 
         var result = await FindShowUncachedAsync(showQuery);
-        lock (ShowByQuery)
+        // Never cache a miss: a transient failure on the first lookup of a
+        // session must not poison every later lookup for that show.
+        if (result is not null)
         {
-            ShowByQuery[showQuery] = result;
+            lock (ShowByQuery)
+            {
+                ShowByQuery[showQuery] = result;
+            }
         }
 
         return result;
@@ -933,7 +1321,19 @@ public static class OnlineMetadataService
                 ?? (imageElement.TryGetProperty("original", out var original) ? original.GetString() : null);
         }
 
-        return new ShowRef(show.GetProperty("id").GetInt64(), name, genres, language, image);
+        var network = string.Empty;
+        foreach (var channelName in new[] { "network", "webChannel" })
+        {
+            if (show.TryGetProperty(channelName, out var channel)
+                && channel.ValueKind == JsonValueKind.Object
+                && channel.TryGetProperty("name", out var channelNameElement))
+            {
+                network = channelNameElement.GetString() ?? string.Empty;
+                break;
+            }
+        }
+
+        return new ShowRef(show.GetProperty("id").GetInt64(), name, genres, language, image, network);
     }
 
     private static string CleanShowName(string show)

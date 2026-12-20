@@ -29,6 +29,13 @@ public sealed class LibraryMediaRecord
     public string Genre { get; set; } = string.Empty;
     // Title from the file's own tags (may differ from the file name).
     public string TagTitle { get; set; } = string.Empty;
+    // Album sequencing (embedded tags, else file-name number): drilled-in
+    // albums list in track order, not alphabetically.
+    public int TrackNumber { get; set; }
+    public int DiscNumber { get; set; }
+    // TVMaze show id when classified online; disambiguates same-name
+    // shows (e.g. an animated series vs its live-action remake sharing a name).
+    public long OnlineShowId { get; set; }
     // Title/cover fetched from the internet when Privacy.FetchTitlesAndArtwork
     // and Library.FetchArtwork = "From the internet" are both on.
     public string OnlineTitle { get; set; } = string.Empty;

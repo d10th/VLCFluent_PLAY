@@ -37,6 +37,28 @@
                                         TintLuminosityOpacity="0"
                                         FallbackColor="#33000000" />
                     <SolidColorBrush x:Key="BrandMutedBrush" Color="#9E9E9E" />
+                    <!-- Sticky section header: in-app acrylic so it reads as a
+                         frosted bar; the fade strip below it softens the edge
+                         where scrolled content disappears underneath. -->
+                    <media:AcrylicBrush x:Key="PlayStickyHeaderBrush"
+                                        TintColor="#202020"
+                                        TintOpacity="0.9"
+                                        TintLuminosityOpacity="0.9"
+                                        FallbackColor="#E6202020" />
+                    <LinearGradientBrush x:Key="PlayStickyHeaderFadeBrush" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0" Color="#CC202020" />
+                        <GradientStop Offset="0.7" Color="#66202020" />
+                        <GradientStop Offset="1" Color="#00202020" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="LyricsFadeTopBrush" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0" Color="#E6202020" />
+                        <GradientStop Offset="1" Color="#00202020" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="LyricsFadeBottomBrush" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0" Color="#00202020" />
+                        <GradientStop Offset="1" Color="#E6202020" />
+                    </LinearGradientBrush>
+                    <SolidColorBrush x:Key="CompactPanelTintBrush" Color="#40000000" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
                     <media:AcrylicBrush x:Key="BrandAccentAcrylicBrush"
@@ -60,6 +82,25 @@
                                         TintLuminosityOpacity="0"
                                         FallbackColor="#33FFFFFF" />
                     <SolidColorBrush x:Key="BrandMutedBrush" Color="#777777" />
+                    <media:AcrylicBrush x:Key="PlayStickyHeaderBrush"
+                                        TintColor="#F9F9F9"
+                                        TintOpacity="0.9"
+                                        TintLuminosityOpacity="0.9"
+                                        FallbackColor="#E6F9F9F9" />
+                    <LinearGradientBrush x:Key="PlayStickyHeaderFadeBrush" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0" Color="#CCF9F9F9" />
+                        <GradientStop Offset="0.7" Color="#66F9F9F9" />
+                        <GradientStop Offset="1" Color="#00F9F9F9" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="LyricsFadeTopBrush" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0" Color="#E6F9F9F9" />
+                        <GradientStop Offset="1" Color="#00F9F9F9" />
+                    </LinearGradientBrush>
+                    <LinearGradientBrush x:Key="LyricsFadeBottomBrush" StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Offset="0" Color="#00F9F9F9" />
+                        <GradientStop Offset="1" Color="#E6F9F9F9" />
+                    </LinearGradientBrush>
+                    <SolidColorBrush x:Key="CompactPanelTintBrush" Color="#40FFFFFF" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <!-- High contrast intentionally uses system colors instead of acrylic. -->
@@ -73,6 +114,13 @@
                                      Color="{ThemeResource SystemColorWindowColor}" />
                     <SolidColorBrush x:Key="BrandMutedBrush"
                                      Color="{ThemeResource SystemColorGrayTextColor}" />
+                    <SolidColorBrush x:Key="PlayStickyHeaderBrush"
+                                     Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="PlayStickyHeaderFadeBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="LyricsFadeTopBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="LyricsFadeBottomBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="CompactPanelTintBrush"
+                                     Color="{ThemeResource SystemColorWindowColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <SolidColorBrush x:Key="BrandAccentBrush" Color="#FF6500" />
@@ -127,6 +175,17 @@
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
             </Style>
 
+            <!-- Sticky section header AND the shell title bar share this
+                 one opaque acrylic surface, so the two stacked bars read
+                 as a single merged chrome block. (Static row above the
+                 scroller, not an overlay: the original layout, with the
+                 section title tracking scroll position.) -->
+            <Style x:Key="PlayStickyHeaderStyle" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource PlayStickyHeaderBrush}" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="CornerRadius" Value="0" />
+            </Style>
+
             <!-- Immersive draggable title strip: fully transparent so the picture
                  is not covered at the top edge. -->
             <Style x:Key="PlayImmersiveTitleBarStyle" TargetType="Border" BasedOn="{StaticResource PlayOutlineStyle}">
@@ -149,10 +208,14 @@
                 <Setter Property="Padding" Value="8,4" />
             </Style>
 
-            <!-- All icons are Phosphor (MIT, see Assets/Phosphor-LICENSE.txt);
-                 the implicit FontIcon style routes every glyph through it. -->
+            <!-- All icons are Segoe Fluent Icons (the Windows 11 icon font;
+                 glyph names/codepoints per fluenticons.co/segoe-fluent-icons).
+                 Filled silhouettes throughout — no outlined icon font. The
+                 implicit FontIcon style routes every glyph through it, and
+                 the transport button styles below do the same for
+                 text-content glyphs. -->
             <Style TargetType="FontIcon">
-                <Setter Property="FontFamily" Value="ms-appx:///Assets/Phosphor.ttf#Phosphor" />
+                <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
             </Style>
 
             <!-- List/item containers otherwise paint an opaque dark fill that
@@ -187,8 +250,24 @@
                 <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="FontFamily" Value="ms-appx:///Assets/Phosphor.ttf#Phosphor" />
+                <!-- Explicit theme foreground so transport glyphs follow the
+                     active Light/Dark appearance instead of inheriting
+                     whatever shade the last template state left behind. -->
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
                 <Setter Property="FontSize" Value="16" />
+            </Style>
+
+            <!-- Universal in-page back button (drilled folders/groups/shows):
+                 filled theme surface so it stays legible in both appearances,
+                 like the shell's title-bar back. -->
+            <Style x:Key="PlayBackButtonStyle" TargetType="Button" BasedOn="{StaticResource PlayerIconButtonStyle}">
+                <Setter Property="Width" Value="36" />
+                <Setter Property="Height" Value="36" />
+                <Setter Property="CornerRadius" Value="18" />
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
             </Style>
 
             <Style x:Key="PlayerPillButtonStyle" TargetType="Button" BasedOn="{StaticResource BrandAccentButtonStyle}">
@@ -196,7 +275,7 @@
                 <Setter Property="Height" Value="32" />
                 <Setter Property="Padding" Value="0" />
                 <Setter Property="CornerRadius" Value="6" />
-                <Setter Property="FontFamily" Value="ms-appx:///Assets/Phosphor.ttf#Phosphor" />
+                <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
                 <Setter Property="FontSize" Value="15" />
             </Style>
 

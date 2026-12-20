@@ -111,9 +111,14 @@ public sealed partial class HomePage : Page
     private string? _selectedMetadataGroup;
     private string? _selectedMetadataGroupType;
     private string? _selectedFolderPath;
+    // Physical folder drilling mirrors File Explorer: opening a folder
+    // lists its immediate subfolders plus the files directly inside it,
+    // and each subfolder click pushes the parent here for the back button.
+    private readonly List<(string Path, string Title)> _folderPathStack = new();
     // Virtual video-folder drilling: show folder, then season folder.
     // A selected season of -1 means the unnumbered "Episodes" group.
     private string? _selectedVideoShow;
+    private long _selectedVideoShowId;
     private int? _selectedVideoSeason;
     // MediaGrid's XAML template/panel, captured lazily so the Films
     // subcategory can temporarily swap in the packed movie layout.
@@ -199,6 +204,58 @@ public sealed partial class HomePage : Page
 
     private static Brush GetPlayingGlyphBrush() =>
         new SolidColorBrush(ParseColor(IsDarkTheme ? "#FFFFFF" : "#1B1B1B"));
+
+    /// <summary>Resolves a brush from the active theme dictionary.
+    /// Application.Current.Resources lookup
+    /// returns the Default (dark) dictionary's brush even in Light mode —
+    /// that is what left the active lyric line white-on-cream while the app
+    /// was in light appearance.</summary>
+    private Brush? ResolveThemeBrush(string key)
+    {
+        // No FindResource/SetResourceReference in this SDK, and a plain
+        // Application.Resources lookup always yields the Default (dark)
+        // dictionary's brush. Search theme dictionaries explicitly by the
+        // resolved app theme (our own dictionaries first, then merged
+        // XamlControlsResources for the system TextFill keys).
+        var themeKey = PlayGlass.CurrentTheme == ElementTheme.Light ? "Light" : "Default";
+        try
+        {
+            // ThemeDictionaries values surface as object in this projection;
+            // walk them as IDictionary<object, object> and unwrap.
+            if (Application.Current.Resources.ThemeDictionaries is IDictionary<object, object> ownDicts
+                && ownDicts.TryGetValue(themeKey, out var ownObj)
+                && ownObj is ResourceDictionary own
+                && own.TryGetValue(key, out var ownValue) && ownValue is Brush ownBrush)
+            {
+                return ownBrush;
+            }
+
+            foreach (var merged in Application.Current.Resources.MergedDictionaries)
+            {
+                if (merged.ThemeDictionaries is IDictionary<object, object> dicts
+                    && dicts.TryGetValue(themeKey, out var themedObj)
+                    && themedObj is ResourceDictionary themed
+                    && themed.TryGetValue(key, out var value) && value is Brush brush)
+                {
+                    return brush;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Fall through to the theme-paired fallbacks below.
+        }
+
+        return key switch
+        {
+            "TextFillColorPrimaryBrush" => new SolidColorBrush(ParseColor(IsDarkTheme ? "#FFFFFF" : "#1B1B1B")),
+            "TextFillColorSecondaryBrush" => new SolidColorBrush(ParseColor(IsDarkTheme ? "#C8C8C8" : "#605E5C")),
+            "CardBackgroundFillColorDefaultBrush" => new SolidColorBrush(ParseColor(IsDarkTheme ? "#2C2C2C" : "#FFFFFF")),
+            _ => Application.Current.Resources.TryGetValue(key, out var resource) && resource is Brush fallback
+                ? fallback
+                : null
+        };
+    }
     private Brush? _waveformPlayedBrush;
     private double _lastWaveformWidth = -1;
     private static readonly int[] WaveformPattern =
@@ -690,21 +747,27 @@ public sealed partial class HomePage : Page
     private void UpdateWaveform(double ratio)
     {
         ratio = Math.Clamp(ratio, 0, 1);
-        _waveformPlayedBrush ??= GetBrandAccentBrush();
-        var idleBrush = WaveformIdleBrush;
-        ColorWaveformBars(_waveformBars, ratio, idleBrush);
-        ColorWaveformBars(_immersiveWaveformBars, ratio, idleBrush);
-        ColorWaveformBars(_centeredWaveformBars, ratio, idleBrush);
-        ColorWaveformBars(_audioNowPlayingWaveformBars, ratio, idleBrush);
-
+        // Bars stay neutral: white on the immersive decks (over the cover
+        // gradient), theme primary in library surfaces. The cover accent
+        // lives on the playhead only — bars tinted by artwork/wallpaper
+        // made the transport look broken in varying colours.
+        var themePlayed = ResolveThemeBrush("TextFillColorPrimaryBrush")
+            ?? new SolidColorBrush(Microsoft.UI.Colors.White);
+        var immersivePlayed = new SolidColorBrush(Microsoft.UI.Colors.White);
+        var immersiveIdle = new SolidColorBrush(
+            Windows.UI.Color.FromArgb(89, 255, 255, 255));
+        ColorWaveformBars(_waveformBars, ratio, themePlayed, WaveformIdleBrush);
+        ColorWaveformBars(_audioNowPlayingWaveformBars, ratio, themePlayed, WaveformIdleBrush);
+        ColorWaveformBars(_immersiveWaveformBars, ratio, immersivePlayed, immersiveIdle);
+        ColorWaveformBars(_centeredWaveformBars, ratio, immersivePlayed, immersiveIdle);
     }
 
-    private void ColorWaveformBars(List<Rectangle> bars, double ratio, Brush idleBrush)
+    private void ColorWaveformBars(List<Rectangle> bars, double ratio, Brush playedBrush, Brush idleBrush)
     {
         var playedBars = (int)Math.Round(ratio * bars.Count);
         for (var index = 0; index < bars.Count; index++)
         {
-            bars[index].Fill = index < playedBars ? _waveformPlayedBrush : idleBrush;
+            bars[index].Fill = index < playedBars ? playedBrush : idleBrush;
         }
     }
 
@@ -1096,17 +1159,22 @@ public sealed partial class HomePage : Page
             if (videoGroup.VideoGroupType == "Season")
             {
                 _selectedVideoShow = videoGroup.VideoGroupShowName ?? _selectedVideoShow;
+                if (videoGroup.VideoGroupShowId > 0)
+                {
+                    _selectedVideoShowId = videoGroup.VideoGroupShowId;
+                }
                 _selectedVideoSeason = videoGroup.VideoGroupSeasonNumber ?? -1;
                 PageTitle.Text = $"{_selectedVideoShow} — {FormatSeasonLabel(_selectedVideoSeason.Value)}";
             }
             else
             {
                 _selectedVideoShow = videoGroup.VideoGroupShowName ?? videoGroup.Title;
+                _selectedVideoShowId = videoGroup.VideoGroupShowId;
                 _selectedVideoSeason = null;
                 PageTitle.Text = _selectedVideoShow;
             }
 
-            _selectedFolderPath = null;
+            _selectedFolderPath = null; _folderPathStack.Clear();
             _selectedMetadataGroup = null;
             _selectedMetadataGroupType = null;
             MetadataGroupBackButton.Visibility = Visibility.Visible;
@@ -1114,20 +1182,13 @@ public sealed partial class HomePage : Page
         }
         else if (args.ClickedItem is MediaItem { IsFolder: true } folder)
         {
-            _selectedFolderPath = folder.FolderPath;
-            _selectedMetadataGroup = null;
-            _selectedMetadataGroupType = null;
-            _selectedVideoShow = null;
-            _selectedVideoSeason = null;
-            PageTitle.Text = folder.Title;
-            MetadataGroupBackButton.Visibility = Visibility.Visible;
-            RefreshMediaView();
+            DrillIntoFolder(folder.FolderPath, folder.Title);
         }
         else if (args.ClickedItem is MediaItem { MetadataGroupType: not null } group)
         {
             _selectedMetadataGroup = group.MetadataGroupKey;
             _selectedMetadataGroupType = group.MetadataGroupType;
-            _selectedVideoShow = null;
+            _selectedVideoShow = null; _selectedVideoShowId = 0;
             _selectedVideoSeason = null;
             PageTitle.Text = group.MetadataGroupKey;
             MetadataGroupBackButton.Visibility = Visibility.Visible;
@@ -1169,11 +1230,11 @@ public sealed partial class HomePage : Page
         public string FolderPath { get; init; } = string.Empty;
         public string FolderMetaText { get; init; } = string.Empty;
         public string IconGlyph => MetadataGroupType is not null
-            ? "\uE33C"
-            : IsFolder || IsVideoGroup ? "\uE24A"
-            : IsAudioArtwork ? "\uE33C"
-            : FileType.ToLowerInvariant() is ".mp4" or ".mkv" or ".avi" or ".mov" or ".wmv" or ".webm" ? "\uE792"
-            : "\uE230";
+            ? "\uEC4F"
+            : IsFolder || IsVideoGroup ? "\uE8B7"
+            : IsAudioArtwork ? "\uEC4F"
+            : FileType.ToLowerInvariant() is ".mp4" or ".mkv" or ".avi" or ".mov" or ".wmv" or ".webm" ? "\uE714"
+            : "\uE8A5";
         public string FileType { get; init; } = string.Empty;
         public string Artist
         {
@@ -1217,9 +1278,16 @@ public sealed partial class HomePage : Page
         public bool ArtistFromFileNameGuess { get; internal set; }
         public string? MetadataGroupType { get; init; }
         public string? MetadataGroupKey { get; init; }
+        // Album sequencing from tags/file name (0 = unknown).
+        public int TrackNumber { get; internal set; }
+        public int DiscNumber { get; internal set; }
+        // TVMaze show id (0 = not resolved online); groups same-name shows.
+        public long OnlineShowId { get; internal set; }
         // Automatic video categorization copied from the library record.
         public string VideoKind { get; internal set; } = VideoClassification.Unknown;
         public string ShowName { get; internal set; } = string.Empty;
+        // Fetched video genres (TVMaze/iTunes), for the Videos > Genres view.
+        public string VideoGenres { get; internal set; } = string.Empty;
         public int? SeasonNumber { get; internal set; }
         public int? EpisodeNumber { get; internal set; }
         public string EpisodeTitle { get; internal set; } = string.Empty;
@@ -1230,6 +1298,7 @@ public sealed partial class HomePage : Page
         // Shows/Anime categories; clicking one drills in instead of playing.
         public string? VideoGroupType { get; init; }
         public string? VideoGroupShowName { get; init; }
+        public long VideoGroupShowId { get; init; }
         public int? VideoGroupSeasonNumber { get; init; }
         public bool IsVideoGroup => !string.IsNullOrWhiteSpace(VideoGroupType);
         public string TypeLabel => FileType.TrimStart('.').ToUpperInvariant();
@@ -1551,28 +1620,28 @@ public sealed partial class HomePage : Page
     private void UpdateMuteButtons()
     {
         var muted = _isMuted || !IsAudioEnabled;
-        var glyph = muted ? "\uE45C" : "\uE44A";
+        var glyphName = muted ? "speaker-mute" : "speaker-2";
         var name = !IsAudioEnabled ? "Audio is disabled in settings" : muted ? "Unmute" : "Mute";
-        MuteButton.Content = glyph;
-        CompactMuteButton.Content = glyph;
+        MuteButton.Content = MakeFilledIcon(glyphName, "Auto", 20);
+        CompactMuteButton.Content = MakeFilledIcon(glyphName, "White", 20);
         if (ImmersiveMuteButton is not null)
         {
-            ImmersiveMuteButton.Content = glyph;
+            ImmersiveMuteButton.Content = MakeFilledIcon(glyphName, "Auto", 20);
         }
 
         if (MusicMuteButton is not null)
         {
-            MusicMuteButton.Content = glyph;
+            MusicMuteButton.Content = MakeFilledIcon(glyphName, "Auto", 20);
         }
 
         if (CenteredMuteButton is not null)
         {
-            CenteredMuteButton.Content = glyph;
+            CenteredMuteButton.Content = MakeFilledIcon(glyphName, "White", 20);
         }
 
         if (AudioNowPlayingMuteButton is not null)
         {
-            AudioNowPlayingMuteButton.Content = glyph;
+            AudioNowPlayingMuteButton.Content = MakeFilledIcon(glyphName, "Auto", 20);
         }
 
         AutomationProperties.SetName(MuteButton, name);
@@ -4684,16 +4753,122 @@ public sealed partial class HomePage : Page
         }
     }
 
+    /// <summary>Any drilled-in navigation below a root (folder, metadata
+    /// collection, video show/season) — the universal back button's
+    /// "there is somewhere to go back to" test.</summary>
+    private bool IsLibraryDrilledIn() => _selectedFolderPath is not null
+        || _selectedMetadataGroupType is not null
+        || _selectedVideoShow is not null;
+
+    /// <summary>The sticky header shows whenever the library itself is on
+    /// screen (roots included): it is pinned outside the scroller, carries
+    /// the current section title and the Open actions, and never scrolls
+    /// away. It stands down only for the expanded player surfaces.</summary>
+    private bool ShouldShowLibraryHeader() => _libraryRestoreCompleted
+        && LibraryView.Visibility == Visibility.Visible
+        && !_isImmersivePlayer
+        && !_isFullScreen
+        && !_isPictureInPicture;
+
+    private void UpdateLibraryHeaderVisibility()
+    {
+        var showHeader = ShouldShowLibraryHeader();
+        HeaderBar.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
+        // Static row above the scroller (the original shell layout): the
+        // bar never scrolls because it was never inside the viewport.
+        ContentGrid.RowDefinitions[0].Height = showHeader ? GridLength.Auto : new GridLength(0);
+        LibraryView.Padding = new Thickness(32, 4, 32, 16);
+        MetadataGroupBackButton.Visibility = showHeader && IsLibraryDrilledIn()
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    /// <summary>Sticky-header title: drilled views keep the title their
+    /// navigation set (folder/collection/show-season); the Home root tracks
+    /// the section at the top of the viewport (Now Playing, then Recents,
+    /// then Library) so the pinned bar always names what is passing under
+    /// it; other roots name their category.</summary>
+    private void UpdateStickyHeaderTitle()
+    {
+        if (!ShouldShowLibraryHeader())
+        {
+            return;
+        }
+
+        MetadataGroupBackButton.Visibility = IsLibraryDrilledIn()
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (IsLibraryDrilledIn())
+        {
+            return;
+        }
+
+        var homeRoot = _activeSection == "Home"
+            && _activeCategory == "Folders"
+            && _selectedFolderPath is null
+            && _selectedMetadataGroupType is null
+            && _selectedVideoShow is null;
+        if (!homeRoot)
+        {
+            if (!string.IsNullOrWhiteSpace(LibraryHeading.Text)
+                && !string.Equals(PageTitle.Text, LibraryHeading.Text, StringComparison.Ordinal))
+            {
+                PageTitle.Text = LibraryHeading.Text;
+            }
+
+            return;
+        }
+
+        var anchors = new List<(FrameworkElement Element, string Label)>();
+        if (LibraryNowPlayingBar.Visibility == Visibility.Visible)
+        {
+            anchors.Add((LibraryNowPlayingBar, "Now Playing"));
+        }
+
+        if (RecentsSection.Visibility == Visibility.Visible)
+        {
+            anchors.Add((RecentsSection, "Recents"));
+        }
+
+        anchors.Add((LibraryContentGrid, "Library"));
+        var label = anchors[0].Label;
+        foreach (var (element, anchorLabel) in anchors)
+        {
+            if (element.Visibility != Visibility.Visible || element.ActualHeight == 0)
+            {
+                continue;
+            }
+
+            try
+            {
+                if (LibraryScrollViewer.Content is UIElement content)
+                {
+                    var y = element.TransformToVisual(content)
+                        .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                    if (y > LibraryScrollViewer.VerticalOffset + 8)
+                    {
+                        break;
+                    }
+                }
+
+                label = anchorLabel;
+            }
+            catch (Exception)
+            {
+                // Layout not ready yet; the next scroll/layout pass retries.
+                break;
+            }
+        }
+
+        if (!string.Equals(PageTitle.Text, label, StringComparison.Ordinal))
+        {
+            PageTitle.Text = label;
+        }
+    }
+
     private void ApplyHomePlayerChrome()
     {
-        var showLibraryHeader = !_isImmersivePlayer && !_isFullScreen;
-        // At the roots the section headings lead; the header row (back +
-        // folder/collection name) only appears when drilled in.
-        var drilledIn = _selectedFolderPath is not null || _selectedMetadataGroupType is not null
-            || _selectedVideoShow is not null;
-        var showHeader = showLibraryHeader && drilledIn;
-        HeaderBar.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
-        ContentGrid.RowDefinitions[0].Height = showHeader ? GridLength.Auto : new GridLength(0);
+        UpdateLibraryHeaderVisibility();
         UpdatePlaybackHeaderVisibility();
         UpdateTransportVisualMode();
         UpdateBackToTopButton();
@@ -4897,10 +5072,12 @@ public sealed partial class HomePage : Page
             SettingsService.SubtitlesFeedbackShortcuts,
             SettingsService.SubtitlesFeedbackDuration,
             0.5);
-        FullScreenButton.Content = isFullScreen ? "\uE1CE" : "\uE1D0";
+        FullScreenButton.Content = MakeFilledIcon(
+            isFullScreen ? "full-screen-minimize" : "full-screen-maximize", "Auto", 20);
         if (MusicFullScreenButton is not null)
         {
-            MusicFullScreenButton.Content = isFullScreen ? "\uE1CE" : "\uE1D0";
+            MusicFullScreenButton.Content = MakeFilledIcon(
+                isFullScreen ? "full-screen-minimize" : "full-screen-maximize", "Auto", 20);
         }
         AutomationProperties.SetName(FullScreenButton, isFullScreen ? "Exit full screen" : "Full screen");
     }
@@ -5270,6 +5447,8 @@ public sealed partial class HomePage : Page
         }
     }
 
+    private bool _playbackAttachRetryQueued;
+
     private void AttachPlaybackViewToContentGrid()
     {
         var wasPlaying = IsPlaybackPlaying;
@@ -5279,7 +5458,28 @@ public sealed partial class HomePage : Page
             DetachPlaybackView();
             Grid.SetRow(PlaybackView, 1);
             Grid.SetRowSpan(PlaybackView, 1);
-            ContentGrid.Children.Add(PlaybackView);
+            try
+            {
+                ContentGrid.Children.Add(PlaybackView);
+            }
+            catch (COMException)
+            {
+                // The collection is mid-realization (navigation/layout in
+                // flight — e.g. Return-to-player straight after a frame
+                // navigation). Retry on the next dispatcher pass instead of
+                // losing the attach (0x800F1000 left a black player).
+                if (!_playbackAttachRetryQueued)
+                {
+                    _playbackAttachRetryQueued = true;
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        _playbackAttachRetryQueued = false;
+                        AttachPlaybackViewToContentGrid();
+                    });
+                }
+
+                return;
+            }
         }
 
         StretchPlaybackView(new Thickness(0));
@@ -5860,22 +6060,19 @@ public sealed partial class HomePage : Page
                 continue;
             }
 
+            // No filled background on transport toggles: the active state
+            // is the cover-accent glyph colour (the fill read as a stray
+            // coloured block next to the flat controls).
+            button.ClearValue(Control.BackgroundProperty);
             if (_lyricsShown)
             {
-                if (_artworkAccentBrush is not null)
-                {
-                    button.Background = _artworkAccentBrush;
-                }
-                else if (Application.Current.Resources.TryGetValue("BrandAccentBrush", out var resource) && resource is Brush accent)
-                {
-                    button.Background = accent;
-                }
-
-                button.Foreground = new SolidColorBrush(Microsoft.UI.Colors.White);
+                button.Foreground = _artworkAccentBrush
+                    ?? (Application.Current.Resources.TryGetValue("BrandAccentBrush", out var resource) && resource is Brush accent
+                        ? accent
+                        : new SolidColorBrush(Microsoft.UI.Colors.White));
             }
             else
             {
-                button.ClearValue(Control.BackgroundProperty);
                 button.ClearValue(Control.ForegroundProperty);
             }
 
@@ -5951,7 +6148,7 @@ public sealed partial class HomePage : Page
     /// <summary>Derives a vertical gradient from the cover art's average
     /// colour for the immersive backdrop (Apple-Music style), instead of
     /// showing the artwork itself stretched behind the lyrics.</summary>
-    private async Task ApplyImmersiveGradientAsync(StorageFile file, BitmapImage? bitmap)
+    private async Task ApplyImmersiveGradientAsync(StorageFile file, BitmapImage? bitmap, string? coverSourcePath = null)
     {
         try
         {
@@ -5965,6 +6162,20 @@ public sealed partial class HomePage : Page
                 {
                     ImmersiveMusicGrid.Background = null;
                     _immersiveGradientBrush = null;
+                    // No cover to derive fades from: fall back to the
+                    // theme fade brushes declared in XAML.
+                    if (ImmersiveLyricsTopFade is not null)
+                    {
+                        ImmersiveLyricsTopFade.Background =
+                            ResolveThemeBrush("LyricsFadeTopBrush") ?? ImmersiveLyricsTopFade.Background;
+                    }
+
+                    if (ImmersiveLyricsBottomFade is not null)
+                    {
+                        ImmersiveLyricsBottomFade.Background =
+                            ResolveThemeBrush("LyricsFadeBottomBrush") ?? ImmersiveLyricsBottomFade.Background;
+                    }
+
                     ApplyArtworkAccent(null);
                     UpdateImmersiveLyricsSurface();
                 }
@@ -5972,19 +6183,80 @@ public sealed partial class HomePage : Page
                 return;
             }
 
-            var probe = new Image { Source = bitmap, Width = 32, Height = 32, Stretch = Stretch.UniformToFill };
-            probe.Measure(new Windows.Foundation.Size(32, 32));
-            probe.Arrange(new Windows.Foundation.Rect(0, 0, 32, 32));
-            var render = new RenderTargetBitmap();
-            await render.RenderAsync(probe);
-            var pixelBuffer = await render.GetPixelsAsync();
-            var pixels = new byte[pixelBuffer.Length];
-            using (var reader = Windows.Storage.Streams.DataReader.FromBuffer(pixelBuffer))
+            // Sample the cover's pixels directly via BitmapDecoder. The old
+            // approach rendered a detached 32x32 probe Image through
+            // RenderTargetBitmap, which can silently produce nothing — the
+            // immersive backdrop then fell back to flat card colour in both
+            // themes (exactly the "never gets its colour from the cover"
+            // complaint). Decoder sampling of the cached cover file is
+            // deterministic; the probe remains as fallback for art that
+            // only exists as a bitmap (shell thumbnails).
+            byte[] pixels = Array.Empty<byte>();
+            var width = 0;
+            var height = 0;
+            var sampled = false;
+            if (!string.IsNullOrWhiteSpace(coverSourcePath)
+                && System.IO.File.Exists(coverSourcePath))
             {
-                reader.ReadBytes(pixels);
+                try
+                {
+                    var coverFile = await StorageFile.GetFileFromPathAsync(coverSourcePath);
+                    using var coverStream = await coverFile.OpenReadAsync();
+                    // Fresh stream straight into WriteableBitmap (no decoder
+                    // pass first — decoder+seek interplay on one stream was
+                    // the fragile part).
+                    var writeable = new WriteableBitmap(1, 1);
+                    await writeable.SetSourceAsync(coverStream);
+                    width = Math.Max(1, writeable.PixelWidth);
+                    height = Math.Max(1, writeable.PixelHeight);
+                    var sourceBuffer = writeable.PixelBuffer;
+                    var bottomUp = new byte[sourceBuffer.Length];
+                    using (var reader = Windows.Storage.Streams.DataReader.FromBuffer(sourceBuffer))
+                    {
+                        reader.ReadBytes(bottomUp);
+                    }
+
+                    // WriteableBitmap rows are bottom-up; flip to the
+                    // top-down layout the quadrant sampler expects.
+                    pixels = new byte[bottomUp.Length];
+                    var rowBytes = width * 4;
+                    for (var row = 0; row < height; row++)
+                    {
+                        Array.Copy(
+                            bottomUp,
+                            (height - 1 - row) * rowBytes,
+                            pixels,
+                            row * rowBytes,
+                            Math.Min(rowBytes, bottomUp.Length - (height - 1 - row) * rowBytes));
+                    }
+                    sampled = pixels.Length >= 4;
+                }
+                catch (Exception decodeException)
+                {
+                    AppLogger.Log("Warning", $"Cover decode for gradient failed ({decodeException.Message}); falling back to probe render.");
+                }
             }
 
-            if (pixels.Length < 4 || !string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+            if (!sampled)
+            {
+                var probe = new Image { Source = bitmap, Width = 32, Height = 32, Stretch = Stretch.UniformToFill };
+                probe.Measure(new Windows.Foundation.Size(32, 32));
+                probe.Arrange(new Windows.Foundation.Rect(0, 0, 32, 32));
+                var render = new RenderTargetBitmap();
+                await render.RenderAsync(probe);
+                var pixelBuffer = await render.GetPixelsAsync();
+                pixels = new byte[pixelBuffer.Length];
+                using (var reader = Windows.Storage.Streams.DataReader.FromBuffer(pixelBuffer))
+                {
+                    reader.ReadBytes(pixels);
+                }
+
+                width = Math.Max(1, (int)render.PixelWidth);
+                height = Math.Max(1, (int)render.PixelHeight);
+                sampled = pixels.Length >= 4;
+            }
+
+            if (!sampled || !string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
@@ -5992,8 +6264,6 @@ public sealed partial class HomePage : Page
             // Sample quadrant averages plus the overall average so the
             // diagonal gradient carries the artwork's colour spread (the
             // Apple Music mesh feel) instead of one flat wash.
-            var width = Math.Max(1, (int)render.PixelWidth);
-            var height = Math.Max(1, (int)render.PixelHeight);
             var sums = new long[5, 3];
             var counts = new long[5];
             var pixelCount = pixels.Length / 4;
@@ -6040,20 +6310,68 @@ public sealed partial class HomePage : Page
             // art; for near-greyscale covers the fallback accent would grey
             // the gradient out.
             var midMix = RgbToHsl(accent).S > 0.35 ? Mix(average, accent) : average;
+            // Immersive is theme-independent by design: the cover gradient
+            // is the same in Light and Dark (white text/controls sit on it
+            // in both), so the surface always reads as "coloured by the
+            // artwork" rather than washed out by the app theme.
+            Windows.UI.Color topStop = ScaleColor(topMix, 1.25);
+            Windows.UI.Color midStop = ScaleColor(midMix, 1.15);
+            Windows.UI.Color bottomStop = ScaleColor(bottomMix, 0.7);
+            Windows.UI.Color bottomEnd = ScaleColor(bottomMix, 0.4);
+
+            AppLogger.Log("Debug", $"Gradient sampled pixels={pixels.Length} w={width} h={height} avg={average} coverPath=[{coverSourcePath}]");
+
             var gradient = new LinearGradientBrush
             {
                 StartPoint = new Windows.Foundation.Point(0.5, 0),
                 EndPoint = new Windows.Foundation.Point(0.5, 1),
                 GradientStops =
                 {
-                    new GradientStop { Offset = 0, Color = ScaleColor(topMix, 1.25) },
-                    new GradientStop { Offset = 0.45, Color = ScaleColor(midMix, 1.15) },
-                    new GradientStop { Offset = 0.75, Color = ScaleColor(bottomMix, 0.7) },
-                    new GradientStop { Offset = 1, Color = ScaleColor(bottomMix, 0.4) }
+                    new GradientStop { Offset = 0, Color = topStop },
+                    new GradientStop { Offset = 0.45, Color = midStop },
+                    new GradientStop { Offset = 0.75, Color = bottomStop },
+                    new GradientStop { Offset = 1, Color = bottomEnd }
                 }
             };
             _immersiveGradientBrush = gradient;
-            ImmersiveMusicGrid.Background = gradient;
+            // Lyrics view stays untinted (plain card surface — the gradient
+            // wash there only looked weird); the gradient dresses the
+            // non-lyrics immersive surface via UpdateImmersiveLyricsSurface.
+            if (!ImmersiveLyricsModeActive())
+            {
+                ImmersiveMusicGrid.Background = gradient;
+            }
+
+            // Lyrics scroll fades take the gradient's own end colours so
+            // lines dissolve into the backdrop at both edges.
+            if (!ImmersiveLyricsModeActive() && ImmersiveLyricsTopFade is not null)
+            {
+                ImmersiveLyricsTopFade.Background = new LinearGradientBrush
+                {
+                    StartPoint = new Windows.Foundation.Point(0.5, 0),
+                    EndPoint = new Windows.Foundation.Point(0.5, 1),
+                    GradientStops =
+                    {
+                        new GradientStop { Offset = 0, Color = Windows.UI.Color.FromArgb(230, topStop.R, topStop.G, topStop.B) },
+                        new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(0, topStop.R, topStop.G, topStop.B) }
+                    }
+                };
+            }
+
+            if (!ImmersiveLyricsModeActive() && ImmersiveLyricsBottomFade is not null)
+            {
+                ImmersiveLyricsBottomFade.Background = new LinearGradientBrush
+                {
+                    StartPoint = new Windows.Foundation.Point(0.5, 0),
+                    EndPoint = new Windows.Foundation.Point(0.5, 1),
+                    GradientStops =
+                    {
+                        new GradientStop { Offset = 0, Color = Windows.UI.Color.FromArgb(0, bottomEnd.R, bottomEnd.G, bottomEnd.B) },
+                        new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(230, bottomEnd.R, bottomEnd.G, bottomEnd.B) }
+                    }
+                };
+            }
+
             UpdateImmersiveLyricsSurface();
         }
         catch (Exception exception)
@@ -6062,39 +6380,20 @@ public sealed partial class HomePage : Page
         }
     }
 
-    /// <summary>Recolours the music surfaces' accents (waveform played bars,
-    /// play buttons, playheads, repeat badges, volume sliders) from the
-    /// current cover art, falling back to the brand accent for colourless
-    /// artwork. Video accents are untouched.</summary>
+    /// <summary>Applies the cover-derived accent where it belongs: the
+    /// seek playheads (the "slider head"), repeat badges and the active
+    /// lyrics/like glyphs. Transport buttons stay flat (no fill, no
+    /// stroke — a big glyph is prominence enough) and waveform/slider
+    /// fills stay neutral white/theme (see UpdateWaveform); the cover
+    /// colour itself lives in the immersive backdrop gradient. Video
+    /// accents are untouched.</summary>
     private void ApplyArtworkAccent(Windows.UI.Color? accent)
     {
-        Brush brush;
-        Brush onAccent;
-        if (accent.HasValue)
-        {
-            brush = new SolidColorBrush(accent.Value);
-            onAccent = ContrastForeground(accent.Value);
-        }
-        else
-        {
-            brush = GetBrandAccentBrush();
-            onAccent = new SolidColorBrush(Microsoft.UI.Colors.White);
-        }
+        Brush brush = accent.HasValue
+            ? new SolidColorBrush(accent.Value)
+            : GetBrandAccentBrush();
 
         _artworkAccentBrush = brush;
-        _waveformPlayedBrush = brush;
-        // Immersive/fullscreen play buttons stay flat white glyphs (user
-        // design); only the transport/panel/compact plays take the accent fill.
-        foreach (var button in new[] { MusicPlayButton, CompactMusicPlayButton })
-        {
-            if (button is null)
-            {
-                continue;
-            }
-
-            button.Background = brush;
-            button.Foreground = onAccent;
-        }
 
         foreach (var playhead in new[] { MusicPlayhead, ImmersivePlayhead, CenteredPlayhead, AudioNowPlayingPlayhead })
         {
@@ -6112,11 +6411,23 @@ public sealed partial class HomePage : Page
             }
         }
 
-        foreach (var slider in new[] { MusicVolumeSlider, ImmersiveVolumeSlider, CenteredVolumeSlider, AudioNowPlayingVolumeSlider })
+        // Volume fills: white on the immersive decks (over the cover
+        // gradient), theme primary in the library surfaces.
+        var themePrimary = ResolveThemeBrush("TextFillColorPrimaryBrush")
+            ?? new SolidColorBrush(Microsoft.UI.Colors.White);
+        foreach (var slider in new[] { ImmersiveVolumeSlider, CenteredVolumeSlider })
         {
             if (slider is not null)
             {
-                slider.Foreground = brush;
+                slider.Foreground = new SolidColorBrush(Microsoft.UI.Colors.White);
+            }
+        }
+
+        foreach (var slider in new[] { MusicVolumeSlider, AudioNowPlayingVolumeSlider })
+        {
+            if (slider is not null)
+            {
+                slider.Foreground = themePrimary;
             }
         }
 
@@ -6273,9 +6584,9 @@ public sealed partial class HomePage : Page
 
             ImmersiveContentGrid.RowDefinitions[0].Height = GridLength.Auto;
             ImmersiveContentGrid.RowDefinitions[1].Height = new GridLength(1, GridUnitType.Star);
-            Grid.SetRow(ImmersiveLyricsScroll, 1);
-            Grid.SetColumn(ImmersiveLyricsScroll, 0);
-            ImmersiveLyricsScroll.Margin = new Thickness(16, 8, 16, 12);
+            Grid.SetRow(ImmersiveLyricsHost, 1);
+            Grid.SetColumn(ImmersiveLyricsHost, 0);
+            ImmersiveLyricsHost.Margin = new Thickness(16, 8, 16, 12);
             ImmersiveLyricsScroll.Padding = new Thickness(0);
             Grid.SetRow(ImmersiveLeftColumn, 0);
             Grid.SetColumn(ImmersiveLeftColumn, 0);
@@ -6321,7 +6632,9 @@ public sealed partial class HomePage : Page
 
             if (ImmersiveOptionsButton is not null)
             {
-                ImmersiveOptionsButton.Visibility = Visibility.Collapsed;
+                // The gear lives in the bottom deck now (with the other
+                // actions), so it stays visible at every width.
+                ImmersiveOptionsButton.Visibility = Visibility.Visible;
             }
             // Full controls in the bottom deck at every width.
             ImmersiveVolumeRow.Visibility = Visibility.Visible;
@@ -6330,9 +6643,9 @@ public sealed partial class HomePage : Page
         else
         {
             ImmersiveMusicGrid.RowDefinitions[2].Height = new GridLength(0);
-            Grid.SetRow(ImmersiveLyricsScroll, 0);
-            Grid.SetColumn(ImmersiveLyricsScroll, 1);
-            ImmersiveLyricsScroll.Margin = new Thickness(32, 0, 0, 0);
+            Grid.SetRow(ImmersiveLyricsHost, 0);
+            Grid.SetColumn(ImmersiveLyricsHost, 1);
+            ImmersiveLyricsHost.Margin = new Thickness(32, 0, 0, 0);
             ImmersiveLyricsScroll.Padding = new Thickness(0);
             Grid.SetRow(ImmersiveLeftColumn, 0);
             while (ImmersiveContentGrid.RowDefinitions.Count > 1)
@@ -6427,15 +6740,24 @@ public sealed partial class HomePage : Page
         // Non-lyrics immersive wears the same cover-derived gradient as
         // the lyrics surface; lyrics mode keeps the card brush behind the
         // grid's own gradient.
-        var cardBrush = Application.Current.Resources.TryGetValue("CardBackgroundFillColorDefaultBrush", out var cardResource) && cardResource is Brush cardBrushValue
-            ? cardBrushValue
-            : null;
+        var cardBrush = ResolveThemeBrush("CardBackgroundFillColorDefaultBrush");
         AudioPlaybackSurface.Background = lyricsMode ? cardBrush : (_immersiveGradientBrush ?? cardBrush);
-        if (lyricsMode && _immersiveGradientBrush is not null)
+        if (lyricsMode)
         {
-            // Reassert: a late cover-load clear must not strand the lyrics
-            // surface on the flat card brush.
-            ImmersiveMusicGrid.Background = _immersiveGradientBrush;
+            // No cover tint in lyrics view (it read as a weird orange wash
+            // over the text): plain card surface, theme fades at the edges.
+            ImmersiveMusicGrid.Background = null;
+            if (ImmersiveLyricsTopFade is not null)
+            {
+                ImmersiveLyricsTopFade.Background =
+                    ResolveThemeBrush("LyricsFadeTopBrush") ?? ImmersiveLyricsTopFade.Background;
+            }
+
+            if (ImmersiveLyricsBottomFade is not null)
+            {
+                ImmersiveLyricsBottomFade.Background =
+                    ResolveThemeBrush("LyricsFadeBottomBrush") ?? ImmersiveLyricsBottomFade.Background;
+            }
         }
         if (AudioImmersiveSurfaceActive())
         {
@@ -6639,9 +6961,8 @@ public sealed partial class HomePage : Page
 
     private TextBlock CreateLyricsBlock(string text, double fontSize, bool center = true)
     {
-        Brush foreground = Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var resource) && resource is Brush brush
-            ? brush
-            : new SolidColorBrush(Microsoft.UI.Colors.Gray);
+        Brush foreground = ResolveThemeBrush("TextFillColorPrimaryBrush")
+            ?? new SolidColorBrush(Microsoft.UI.Colors.Gray);
         return new TextBlock
         {
             Tag = fontSize,
@@ -6688,18 +7009,18 @@ public sealed partial class HomePage : Page
         }
     }
 
-    private static void RestyleLyricsBlocks(List<TextBlock> blocks, int currentIndex, bool heavyActive)
+    private void RestyleLyricsBlocks(List<TextBlock> blocks, int currentIndex, bool heavyActive)
     {
-        Brush? secondary = Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var secondaryResource) && secondaryResource is Brush secondaryBrush
-            ? secondaryBrush
-            : null;
-        Brush? accent = Application.Current.Resources.TryGetValue("TextFillColorPrimaryBrush", out var accentResource) && accentResource is Brush accentBrush
-            ? accentBrush
-            : null;
+        // Every line takes the PRIMARY brush; distance fade comes from
+        // Opacity alone. (Secondary × 0.25 opacity washed lyrics out to
+        // invisibility in Light mode.) Before the first line (index -1)
+        // the anchor clamps to line 0 so the opening lines stay readable.
+        Brush? primary = ResolveThemeBrush("TextFillColorPrimaryBrush");
+        var anchor = Math.Max(0, currentIndex);
         for (var index = 0; index < blocks.Count; index++)
         {
             var active = index == currentIndex;
-            var distance = Math.Abs(index - currentIndex);
+            var distance = Math.Abs(index - anchor);
             blocks[index].FontWeight = active
                 ? (heavyActive ? Microsoft.UI.Text.FontWeights.Black : Microsoft.UI.Text.FontWeights.SemiBold)
                 : Microsoft.UI.Text.FontWeights.Normal;
@@ -6714,15 +7035,12 @@ public sealed partial class HomePage : Page
             };
             if (blocks[index].Tag is double baseSize)
             {
-                blocks[index].FontSize = baseSize * (distance == 0 ? 1.3 : distance == 1 ? 1.05 : 1.0);
+                blocks[index].FontSize = baseSize * (active ? 1.3 : distance == 1 ? 1.05 : 1.0);
             }
-            if (active && accent is not null)
+
+            if (primary is not null)
             {
-                blocks[index].Foreground = accent;
-            }
-            else if (secondary is not null)
-            {
-                blocks[index].Foreground = secondary;
+                blocks[index].Foreground = primary;
             }
         }
     }
@@ -6751,8 +7069,8 @@ public sealed partial class HomePage : Page
     private void SetLibraryPreviewFallback(StorageFile? file)
     {
         LibraryResumeFallback.Text = file is not null && IsSupportedAudioType(file.FileType)
-            ? "\uE33C"
-            : "\uE2CA";
+            ? "\uEC4F"
+            : "\uE714";
     }
 
     private static string GetLibraryMediaSubtitle(StorageFile? file, string? metadata)
@@ -6961,6 +7279,10 @@ public sealed partial class HomePage : Page
             var file = await StorageFile.GetFileFromPathAsync(previewPath);
             using var stream = await file.OpenReadAsync();
             var bitmap = new BitmapImage();
+            // Tiles/covers display at <=360 CSS px; decoding the full-size
+            // download (600px posters, multi-MP embeds) for every tile on
+            // every launch is the main visual-load cost. Cap the decode.
+            bitmap.DecodePixelWidth = 720;
             await bitmap.SetSourceAsync(stream);
             return bitmap;
         }
@@ -7017,9 +7339,12 @@ public sealed partial class HomePage : Page
         {
             var isAudio = IsAudioItem(item);
             var (tagsChanged, durationText) = await BackfillTagsAsync(item, file, isAudio);
-            var thumbnailTask = CreateLibraryThumbnailAsync(file, isAudio);
+            // Saved cover art first: extracting a shell thumbnail (or worse,
+            // decoding a video frame via MediaClip) for every item on every
+            // launch — only for the online bitmap to win anyway — was the
+            // slow tail of startup.
             var bitmap = await LoadOnlineCoverAsync(item, file);
-            bitmap ??= await thumbnailTask;
+            bitmap ??= await CreateLibraryThumbnailAsync(file, isAudio);
             if (bitmap is not null)
             {
                 item.SetThumbnail(bitmap);
@@ -7051,12 +7376,41 @@ public sealed partial class HomePage : Page
             return (false, string.Empty);
         }
 
+        // Settled records skip the property reads entirely: reading music/
+        // video properties for a whole (often OneDrive online-only) library
+        // on every launch was seconds of startup tail. DurationMs persists
+        // from the last successful read (or playback), and the tag fields
+        // persist healed/guessed identity, so once both are populated there
+        // is nothing left for the reads to change. Re-tagging a file
+        // externally is picked up again after Remove + re-add.
+        var settled = record.DurationMs > 0
+            && (!isAudio
+                || !string.IsNullOrWhiteSpace(OnlineMetadataService.CleanTagText(record.TagTitle))
+                || !string.IsNullOrWhiteSpace(OnlineMetadataService.CleanTagText(record.Artist)));
+        if (settled)
+        {
+            var settledText = !IsMatroskaFile(file)
+                ? FormatTime(TimeSpan.FromMilliseconds(record.DurationMs))
+                : string.Empty;
+            return (false, settledText);
+        }
+
         var changed = false;
         var duration = TimeSpan.Zero;
         try
         {
             var music = await file.Properties.GetMusicPropertiesAsync();
             duration = music.Duration;
+            if (music.TrackNumber > 0)
+            {
+                var track = (int)music.TrackNumber;
+                if (record.TrackNumber != track || item.TrackNumber != track)
+                {
+                    record.TrackNumber = track;
+                    item.TrackNumber = track;
+                    changed = true;
+                }
+            }
             // Embedded tags (promo-cleaned) win over file-name guesses: a
             // download-blog name like "***REMOVED***
 Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
@@ -7211,6 +7565,16 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             }
         }
 
+        if (duration > TimeSpan.Zero)
+        {
+            var durationMs = (long)duration.TotalMilliseconds;
+            if (record.DurationMs != durationMs)
+            {
+                record.DurationMs = durationMs;
+                changed = true;
+            }
+        }
+
         var durationText = !IsMatroskaFile(file) && duration > TimeSpan.Zero
             ? FormatTime(duration)
             : string.Empty;
@@ -7302,15 +7666,24 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             var donorBitmapLoaded = false;
             foreach (var (item, record) in members)
             {
+                var adoptedAlbum = false;
                 if (singleProject && string.IsNullOrWhiteSpace(record!.Album))
                 {
                     record.Album = donorRecord.Album;
                     item.Album = donorRecord.Album;
                     changed = true;
+                    adoptedAlbum = true;
                 }
 
-                if (!string.IsNullOrWhiteSpace(canonicalCover)
-                    && string.Equals(record!.Album, donorRecord.Album, StringComparison.OrdinalIgnoreCase)
+                // Only unify the cover onto tracks that JUST inherited the
+                // project album. A track with its own embedded album that
+                // merely shares the donor's album name (***REMOVED***
+a track whose embedded album tag names a different project)
+                // keeps its own fetched cover — stamping the sibling sleeve
+                // here also blocked its own lookup, which runs after this
+                // pass and would see a cover already present.
+                if (adoptedAlbum
+                    && !string.IsNullOrWhiteSpace(canonicalCover)
                     && !string.Equals(record.CoverPath, canonicalCover, StringComparison.OrdinalIgnoreCase))
                 {
                     record.CoverPath = canonicalCover;
@@ -7366,6 +7739,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             return string.IsNullOrWhiteSpace(record.CoverPath)
                 || string.IsNullOrWhiteSpace(record.Album)
                 || string.IsNullOrWhiteSpace(record.Genre)
+                || record.TrackNumber == 0
                 || string.IsNullOrWhiteSpace(OnlineMetadataService.CleanTagText(record.Artist ?? string.Empty))
                 || string.IsNullOrWhiteSpace(OnlineMetadataService.CleanTagText(record.TagTitle ?? string.Empty));
         }
@@ -7622,16 +7996,27 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                     string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
                 var needsClassification = record is not null
                     && VideoClassification.IsVideoFileType(record.FileType)
-                    && !record.VideoClassificationAttempted;
+                    && (!record.VideoClassificationAttempted
+                        // One-time migration: episodes classified before
+                        // TVMaze ids were stored re-fetch once to stamp the
+                        // id that keeps same-name shows distinct.
+                        || (record.OnlineShowId == 0 && VideoClassification.IsEpisodeKind(record.VideoKind)));
                 // Audio tracks that resolved nothing keep retrying on every
                 // launch until they do (a lookup miss must not lock a track
                 // out forever); resolved tracks are never re-fetched.
                 var needsRetry = record is not null
                     && record.OnlineFetchAttempted
-                    && IsAudioItem(item)
-                    && (string.IsNullOrWhiteSpace(record.CoverPath)
-                        || string.IsNullOrWhiteSpace(record.Album)
-                        || string.IsNullOrWhiteSpace(record.Genre));
+                    && ((IsAudioItem(item)
+                        && (string.IsNullOrWhiteSpace(record.CoverPath)
+                            || string.IsNullOrWhiteSpace(record.Album)
+                            || string.IsNullOrWhiteSpace(record.Genre)
+                            || record.TrackNumber == 0))
+                        // Movies that resolved a title but never got a
+                        // poster (e.g. a movie: iTunes empty, Wikipedia
+                        // "(film)" is a disambiguation page) retry every
+                        // launch until the poster lands.
+                        || (VideoClassification.IsMovieKind(record.VideoKind)
+                            && string.IsNullOrWhiteSpace(record.CoverPath)));
                 var needsForce = forceRefresh
                     && record is not null
                     && IsMissingOnlineMetadata(record, item);
@@ -7731,6 +8116,20 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                         changed = true;
                     }
 
+                    if (result.TrackNumber > 0 && record.TrackNumber != result.TrackNumber)
+                    {
+                        record.TrackNumber = result.TrackNumber;
+                        item.TrackNumber = result.TrackNumber;
+                        changed = true;
+                    }
+
+                    if (result.DiscNumber > 0 && record.DiscNumber != result.DiscNumber)
+                    {
+                        record.DiscNumber = result.DiscNumber;
+                        item.DiscNumber = result.DiscNumber;
+                        changed = true;
+                    }
+
                     if (!string.IsNullOrWhiteSpace(result.CoverPath)
                         && !string.Equals(result.CoverPath, record.CoverPath, StringComparison.Ordinal))
                     {
@@ -7768,7 +8167,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         }
         catch (Exception exception)
         {
-            AppLogger.Log("Warning", $"Online metadata fetch failed: {exception.Message}");
+            AppLogger.Log("Error", $"Online metadata fetch failed: {exception.Message}");
         }
         finally
         {
@@ -7776,8 +8175,78 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         }
     }
 
+    // Shell/frame thumbnails are cached under ThumbCache/<hash>.jpg: without
+    // the cache every launch re-extracted them (a MediaClip frame decode per
+    // uncovered video), which made artwork crawl in long after launch.
+    // Online covers already cache this way via OnlineArt + CoverPath.
+    private static string ThumbCachePath(string mediaPath)
+    {
+        var hash = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(mediaPath)))[..16];
+        return System.IO.Path.Combine(
+            ApplicationData.Current.LocalFolder.Path, "ThumbCache", hash + ".jpg");
+    }
+
+    private static async Task<BitmapImage?> LoadThumbCacheAsync(string mediaPath)
+    {
+        try
+        {
+            var cachePath = ThumbCachePath(mediaPath);
+            if (!System.IO.File.Exists(cachePath))
+            {
+                return null;
+            }
+
+            var file = await StorageFile.GetFileFromPathAsync(cachePath);
+            using var stream = await file.OpenReadAsync();
+            var bitmap = new BitmapImage();
+            await bitmap.SetSourceAsync(stream);
+            return bitmap;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static async Task SaveThumbCacheAsync(string mediaPath, byte[] bytes)
+    {
+        try
+        {
+            var cachePath = ThumbCachePath(mediaPath);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(cachePath)!);
+            await System.IO.File.WriteAllBytesAsync(cachePath, bytes);
+        }
+        catch (Exception)
+        {
+            // Cache is best effort; the thumbnail still shows this session.
+        }
+    }
+
+    private static async Task<BitmapImage?> BitmapFromStreamBytesAsync(string mediaPath, IRandomAccessStream stream)
+    {
+        var reader = new DataReader(stream);
+        await reader.LoadAsync((uint)stream.Size);
+        var bytes = new byte[stream.Size];
+        reader.ReadBytes(bytes);
+        reader.DetachStream();
+        await SaveThumbCacheAsync(mediaPath, bytes);
+        var bitmap = new BitmapImage();
+        using var memory = new InMemoryRandomAccessStream();
+        await memory.WriteAsync(bytes.AsBuffer());
+        memory.Seek(0);
+        await bitmap.SetSourceAsync(memory);
+        return bitmap;
+    }
+
     private static async Task<BitmapImage?> CreateLibraryThumbnailAsync(StorageFile file, bool isAudio)
     {
+        var cached = await LoadThumbCacheAsync(file.Path);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
         try
         {
             using var thumbnail = await file.GetThumbnailAsync(
@@ -7786,9 +8255,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 ThumbnailOptions.ResizeThumbnail);
             if (thumbnail is not null && thumbnail.Size > 0 && thumbnail.Type == ThumbnailType.Image)
             {
-                var cached = new BitmapImage();
-                await cached.SetSourceAsync(thumbnail);
-                return cached;
+                return await BitmapFromStreamBytesAsync(file.Path, thumbnail);
             }
         }
         catch (Exception)
@@ -7823,9 +8290,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 return null;
             }
 
-            var bitmap = new BitmapImage();
-            await bitmap.SetSourceAsync(stream);
-            return bitmap;
+            return await BitmapFromStreamBytesAsync(file.Path, stream);
         }
         catch (Exception)
         {
@@ -8683,7 +9148,9 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         AudioCoverImage.Source = bitmap;
         AudioCoverImage.Visibility = bitmap is null ? Visibility.Collapsed : Visibility.Visible;
         RefreshNowPlayingPanel();
-        _ = ApplyImmersiveGradientAsync(file, bitmap);
+        var coverPath = _libraryData.Media.FirstOrDefault(record =>
+            string.Equals(record.Path, file.Path, StringComparison.OrdinalIgnoreCase))?.CoverPath;
+        _ = ApplyImmersiveGradientAsync(file, bitmap, coverPath);
     }
 
     /// <summary>Prepares a last.fm scrobble candidate for the file that just
@@ -8800,6 +9267,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
     {
         PositionPlaybackViewInLibraryPreview();
         UpdateBackToTopButton();
+        UpdateStickyHeaderTitle();
     }
 
     private void UpdateBackToTopButton()
@@ -9095,38 +9563,44 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         }
     }
 
+    private static Controls.FilledIcon MakeFilledIcon(string glyph, string variant, double size) =>
+        new() { Glyph = glyph, Variant = variant, IconSize = size };
+
     private void UpdatePlayButton()
     {
         var isPlaying = IsPlaybackPlaying;
-        var glyph = isPlaying ? "\uE39E" : "\uE3D0";
+        // Filled Fluent glyphs (the font's play/pause are outline-drawn).
+        // White where the button sits on the accent pill or the cover
+        // gradient; Auto (theme) on flat themed surfaces.
         var name = isPlaying ? "Pause" : "Play";
-        PlayButton.Content = glyph;
-        MiniPlayButton.Content = glyph;
-        CompactPlayButton.Content = glyph;
-        LibraryPlayPauseButton.Content = glyph;
+        var glyphName = isPlaying ? "pause" : "play";
+        PlayButton.Content = MakeFilledIcon(glyphName, "White", 20);
+        MiniPlayButton.Content = MakeFilledIcon(glyphName, "White", 20);
+        CompactPlayButton.Content = MakeFilledIcon(glyphName, "White", 20);
+        LibraryPlayPauseButton.Content = MakeFilledIcon(glyphName, "White", 20);
         if (ImmersivePlayButton is not null)
         {
-            ImmersivePlayButton.Content = glyph;
+            ImmersivePlayButton.Content = MakeFilledIcon(glyphName, "Auto", 34);
         }
 
         if (CompactMusicPlayButton is not null)
         {
-            CompactMusicPlayButton.Content = glyph;
+            CompactMusicPlayButton.Content = MakeFilledIcon(glyphName, "Auto", 20);
         }
 
         if (MusicPlayButton is not null)
         {
-            MusicPlayButton.Content = glyph;
+            MusicPlayButton.Content = MakeFilledIcon(glyphName, "Auto", 20);
         }
 
         if (CenteredPlayButton is not null)
         {
-            CenteredPlayButton.Content = glyph;
+            CenteredPlayButton.Content = MakeFilledIcon(glyphName, "White", 34);
         }
 
         if (AudioNowPlayingPlayButton is not null)
         {
-            AudioNowPlayingPlayButton.Content = glyph;
+            AudioNowPlayingPlayButton.Content = MakeFilledIcon(glyphName, "Auto", 24);
         }
         AutomationProperties.SetName(PlayButton, name);
         AutomationProperties.SetName(MiniPlayButton, name);
@@ -9434,6 +9908,15 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
     public string ActiveCategory => _activeCategory;
 
+    /// <summary>True when the in-page back stack has somewhere to go:
+    /// drilled below a root, or in a non-Home section/category reached from
+    /// the drawer. Drives the shell TitleBar back button (the same one that
+    /// leaves Settings), which Frame.CanGoBack alone never shows here
+    /// because section switches are in-page state, not frame navigations.</summary>
+    public bool CanNavigateBack => IsLibraryDrilledIn()
+        || _activeSection != "Home"
+        || _activeCategory != "Folders";
+
     public void SetLibraryCategory(string section, string category)
     {
         _activeSection = section switch
@@ -9443,10 +9926,10 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             _ => "Home"
         };
         _activeCategory = category;
-        _selectedFolderPath = null;
+        _selectedFolderPath = null; _folderPathStack.Clear();
         _selectedMetadataGroup = null;
         _selectedMetadataGroupType = null;
-        _selectedVideoShow = null;
+        _selectedVideoShow = null; _selectedVideoShowId = 0;
         _selectedVideoSeason = null;
         PageTitle.Text = _activeSection;
         MetadataGroupBackButton.Visibility = Visibility.Collapsed;
@@ -9454,37 +9937,17 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
     }
 
     /// <summary>
-    /// The Open button docks beside the topmost section heading, as drawn:
-    /// Smart Resume/Now Playing first, then Recents, then Library — or the
-    /// drilled-in header (folder/collection) when inside one.
+    /// The Refresh/Sort/Open actions and the status cluster dock into the
+    /// sticky header, which is pinned outside the scroller — reachable at
+    /// every scroll position, in roots and drilled views alike. (The old
+    /// in-scroll heading slots remain in XAML but stay empty/collapsed.)
     /// </summary>
     private void PlaceTopOpenButton()
     {
         try
         {
-            Border statusSlot;
-            Border buttonSlot;
-            if (_selectedFolderPath is not null || _selectedMetadataGroupType is not null
-                || _selectedVideoShow is not null)
-            {
-                statusSlot = HeaderStatusSlot;
-                buttonSlot = HeaderButtonSlot;
-            }
-            else if (LibraryNowPlayingBar.Visibility == Visibility.Visible)
-            {
-                statusSlot = NowPlayingStatusSlot;
-                buttonSlot = NowPlayingButtonSlot;
-            }
-            else if (RecentsSection.Visibility == Visibility.Visible)
-            {
-                statusSlot = RecentsStatusSlot;
-                buttonSlot = RecentsButtonSlot;
-            }
-            else
-            {
-                statusSlot = LibraryStatusSlot;
-                buttonSlot = LibraryButtonSlot;
-            }
+            Border statusSlot = HeaderStatusSlot;
+            Border buttonSlot = HeaderButtonSlot;
 
             if (ReferenceEquals(TopActionsPanel.Parent, buttonSlot)
                 && ReferenceEquals(StatusClusterPanel.Parent, statusSlot))
@@ -9660,7 +10123,14 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
         IEnumerable<MediaItem> categoryItems;
 
-        if (selectedFolder is not null)
+        if (selectedFolder is not null && string.IsNullOrEmpty(query))
+        {
+            // Browsing a folder: immediate subfolders + direct files only
+            // (File Explorer semantics). Search below falls back to the
+            // recursive flat list so deep files stay findable.
+            categoryItems = BuildFolderDrillItems(selectedFolder);
+        }
+        else if (selectedFolder is not null)
         {
             categoryItems = _libraryItems.Where(item =>
                 item.File is not null
@@ -9671,15 +10141,47 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                     "Music" => IsAudioItem(item),
                     _ => true
                 }));
+            if (_activeSection == "Music")
+            {
+                // Inside a music folder, tracks list by album sequencing.
+                categoryItems = categoryItems
+                    .OrderBy(item => item.Album, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(item => item.DiscNumber)
+                    .ThenBy(item => item.TrackNumber == 0 ? int.MaxValue : item.TrackNumber)
+                    .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase);
+            }
         }
         else if (_selectedMetadataGroupType is not null && _selectedMetadataGroup is not null)
         {
             // "Liked" is a synthetic group (heart toggles), not track metadata.
+            // "VideoGenre" groups videos by their fetched VideoGenres instead.
             var likedFilter = _selectedMetadataGroupType == "Liked" ? LoadLikedTracks() : null;
-            categoryItems = likedFilter is not null
-                ? audioItems.Where(item => item.File is not null && likedFilter.Contains(item.File.Path))
-                : audioItems.Where(item => GetMetadataValues(item, _selectedMetadataGroupType)
-                    .Contains(_selectedMetadataGroup, StringComparer.OrdinalIgnoreCase));
+            if (_selectedMetadataGroupType == "VideoGenre")
+            {
+                var inGenre = _libraryItems.Where(item => IsVideoItem(item)
+                    && item.File is not null
+                    && GetVideoGenreTokens(item).Contains(_selectedMetadataGroup, StringComparer.OrdinalIgnoreCase))
+                    .ToList();
+                categoryItems = OrderEpisodes(inGenre.Where(item => item.IsEpisodicVideo))
+                    .Concat(inGenre.Where(item => !item.IsEpisodicVideo)
+                        .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase));
+            }
+            else
+            {
+                categoryItems = likedFilter is not null
+                    ? audioItems.Where(item => item.File is not null && likedFilter.Contains(item.File.Path))
+                    : audioItems.Where(item => GetMetadataValues(item, _selectedMetadataGroupType)
+                        .Contains(_selectedMetadataGroup, StringComparer.OrdinalIgnoreCase));
+            }
+            if (_selectedMetadataGroupType is "Album" or "Liked")
+            {
+                // Album tracklists play in sequencing order (disc, track),
+                // not alphabetically; untagged tracks keep title order last.
+                categoryItems = categoryItems
+                    .OrderBy(item => item.DiscNumber)
+                    .ThenBy(item => item.TrackNumber == 0 ? int.MaxValue : item.TrackNumber)
+                    .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase);
+            }
         }
         else if (_selectedVideoShow is not null)
         {
@@ -9691,12 +10193,14 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             {
                 "Albums" => BuildMetadataGroups(audioItems, "Album"),
                 "Artists" => BuildMetadataGroups(audioItems, "Artist"),
-                "Genres" => BuildMetadataGroups(audioItems, "Genre"),
+                "Genres" => _activeSection == "Videos"
+                    ? BuildVideoGenreGroups()
+                    : BuildMetadataGroups(audioItems, "Genre"),
                 "Music" or "Songs" or "All music" => audioItems,
                 "Music folders" => BuildSmartMusicItems(),
                 "Shows" => BuildVideoShowGroups(_libraryItems.Where(item =>
                     IsVideoItem(item) && item.VideoKind == VideoClassification.Episode)),
-                "Films" => _libraryItems.Where(item => IsVideoItem(item) && item.IsMovieVideo)
+                "Movies" => _libraryItems.Where(item => IsVideoItem(item) && item.IsMovieVideo)
                     .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase),
                 "Anime" => BuildAnimeCategoryItems(),
                 "Videos" or "All videos" => _libraryItems.Where(IsVideoItem),
@@ -9735,7 +10239,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         _defaultMediaTileTemplate ??= MediaGrid.ItemTemplate;
         _defaultMediaPanel ??= MediaGrid.ItemsPanel;
         var filmsView = _activeSection == "Videos"
-            && _activeCategory == "Films"
+            && _activeCategory == "Movies"
             && _selectedFolderPath is null
             && _selectedMetadataGroupType is null
             && _selectedVideoShow is null;
@@ -9823,13 +10327,16 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        // The page title only appears when drilled into a folder or a
-        // metadata collection; at the roots the section headings lead, and
-        // the Open button docks beside the topmost one.
-        var drilledIn = _selectedFolderPath is not null || _selectedMetadataGroupType is not null
-            || _selectedVideoShow is not null;
-        HeaderBar.Visibility = drilledIn ? Visibility.Visible : Visibility.Collapsed;
-        LibraryHeadingRow.Visibility = drilledIn ? Visibility.Collapsed : Visibility.Visible;
+        // Sticky header: pinned outside the scroller at every library view.
+        // The in-scroll headings it replaces (Now Playing eyebrow, Recents,
+        // Library) stay collapsed so titles never duplicate; the pinned
+        // bar's title tracks the section at the viewport top instead (see
+        // UpdateStickyHeaderTitle, called below and on scroll), and the
+        // Open actions dock into the bar itself.
+        NowPlayingHeadingRow.Visibility = Visibility.Collapsed;
+        RecentsHeadingRow.Visibility = Visibility.Collapsed;
+        LibraryHeadingRow.Visibility = Visibility.Collapsed;
+        UpdateLibraryHeaderVisibility();
         LibraryHeading.Text = _activeSection switch
         {
             "Home" => "Library",
@@ -9838,8 +10345,9 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             "Videos" => _activeCategory switch
             {
                 "Shows" => "Shows",
-                "Films" => "Films",
+                "Movies" => "Movies",
                 "Anime" => "Anime",
+                "Genres" => "Genres",
                 "All videos" => "All videos",
                 _ => "Videos"
             },
@@ -9866,41 +10374,41 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 _ => "No folders yet"
             };
             EmptyStateDescription.Text = "Add a folder to keep it in your library.";
-            EmptyStateIcon.Glyph = "\uE24A";
+            EmptyStateIcon.Glyph = "\uE8B7";
         }
         else if (_selectedFolderPath is not null)
         {
             EmptyStateTitle.Text = "No media in this folder";
             EmptyStateDescription.Text = "This folder has no matching media in your library.";
-            EmptyStateIcon.Glyph = "\uE24A";
+            EmptyStateIcon.Glyph = "\uE8B7";
         }
         else if (_selectedVideoSeason is not null)
         {
             EmptyStateTitle.Text = "No episodes in this season";
             EmptyStateDescription.Text = "Episodes in this season will appear here.";
-            EmptyStateIcon.Glyph = "\uEA22";
+            EmptyStateIcon.Glyph = "\uE8B2";
         }
         else if (_selectedVideoShow is not null)
         {
             EmptyStateTitle.Text = "No episodes in this show";
             EmptyStateDescription.Text = "Episodes from this show will appear here.";
-            EmptyStateIcon.Glyph = "\uEA22";
+            EmptyStateIcon.Glyph = "\uE8B2";
         }
-        else if (_activeCategory is "Shows" or "Films" or "Anime")
+        else if (_activeCategory is "Shows" or "Movies" or "Anime")
         {
             EmptyStateTitle.Text = _activeCategory switch
             {
                 "Shows" => "No shows yet",
-                "Films" => "No films yet",
+                "Movies" => "No movies yet",
                 _ => "No anime yet"
             };
             EmptyStateDescription.Text = _activeCategory switch
             {
                 "Shows" => "TV episodes you add are grouped here by show and season.",
-                "Films" => "Feature-length movies you add will appear here.",
+                "Movies" => "Feature-length movies you add will appear here.",
                 _ => "Anime episodes and films you add will appear here."
             };
-            EmptyStateIcon.Glyph = _activeCategory == "Films" ? "\uEA22" : "\uE24A";
+            EmptyStateIcon.Glyph = _activeCategory == "Movies" ? "\uE8B2" : "\uE8B7";
         }
         else if (_activeCategory == "Recently watched" || _activeCategory == "Recent")
         {
@@ -9908,28 +10416,36 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             EmptyStateDescription.Text = SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
                 ? "Media you play will appear here."
                 : "Recently watched is disabled in Privacy settings.";
-            EmptyStateIcon.Glyph = "\uE1A0";
+            EmptyStateIcon.Glyph = "\uE81C";
         }
         else if (_activeCategory == "Unwatched")
         {
             EmptyStateTitle.Text = "You're all caught up";
             EmptyStateDescription.Text = "New media you haven't watched will appear here.";
-            EmptyStateIcon.Glyph = "\uE184";
+            EmptyStateIcon.Glyph = "\uED1A";
         }
         else
         {
             EmptyStateTitle.Text = _libraryItems.Count == 0
                 ? "Your library is empty"
                 : $"No {_activeCategory.ToLowerInvariant()} found";
-            EmptyStateDescription.Text = _activeCategory is "Albums" or "Artists" or "Genres"
+            EmptyStateDescription.Text = _activeCategory is "Albums" or "Artists"
+                    || (_activeCategory == "Genres" && _activeSection == "Music")
                 ? "Add tagged music files to build this collection."
-                : "Open a file, folder, or network stream to add media to this view.";
-            EmptyStateIcon.Glyph = _activeSection == "Music" ? "\uE33C" : "\uEA22";
+                : _activeCategory == "Genres"
+                    ? "Video genres appear here once online metadata has classified your videos."
+                    : "Open a file, folder, or network stream to add media to this view.";
+            EmptyStateIcon.Glyph = _activeSection == "Music" ? "\uEC4F" : "\uE8B2";
         }
 
         // Cards re-evaluate on every navigation: the video Smart Resume
         // card hides in Music, the audio card shows there.
         UpdateLibraryNowPlayingBar();
+        UpdateStickyHeaderTitle();
+        // Section offsets settle after layout; re-evaluate the pinned title
+        // once the new content has been measured.
+        DispatcherQueue.TryEnqueue(() => UpdateStickyHeaderTitle());
+        App.MainWindow?.UpdateTitleBarBackVisibility();
     }
 
     private List<LibraryFolderItem> BuildFolderItems(string query)
@@ -10016,14 +10532,119 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             return;
         }
 
+        // A tracked-folder root starts a fresh drill stack.
+        _folderPathStack.Clear();
         _selectedFolderPath = folder.Path;
         _selectedMetadataGroup = null;
         _selectedMetadataGroupType = null;
-        _selectedVideoShow = null;
+        _selectedVideoShow = null; _selectedVideoShowId = 0;
         _selectedVideoSeason = null;
         PageTitle.Text = folder.Title;
         MetadataGroupBackButton.Visibility = Visibility.Visible;
         RefreshMediaView();
+    }
+
+    /// <summary>Enters a physical subfolder, remembering the folder being
+    /// left (path + its header title) so the universal back button returns
+    /// level by level instead of jumping straight to the root.</summary>
+    private void DrillIntoFolder(string path, string title)
+    {
+        if (_selectedFolderPath is not null
+            && !string.Equals(_selectedFolderPath, path, StringComparison.OrdinalIgnoreCase))
+        {
+            _folderPathStack.Add((_selectedFolderPath, PageTitle.Text));
+        }
+
+        _selectedFolderPath = path;
+        _selectedMetadataGroup = null;
+        _selectedMetadataGroupType = null;
+        _selectedVideoShow = null; _selectedVideoShowId = 0;
+        _selectedVideoSeason = null;
+        PageTitle.Text = title;
+        MetadataGroupBackButton.Visibility = Visibility.Visible;
+        RefreshMediaView();
+    }
+
+    /// <summary>File-Explorer-style folder contents: immediate subfolders
+    /// first (as folder tiles carrying their descendant counts), then the
+    /// files directly inside the folder. Deeper descendants appear only
+    /// when their subfolder is opened — no more 120-deep endless lists.</summary>
+    private List<MediaItem> BuildFolderDrillItems(string selectedFolder)
+    {
+        var folder = selectedFolder.TrimEnd('\\', '/');
+        var prefix = folder + "\\";
+        var scoped = _libraryItems.Where(item =>
+            item.File is not null
+            && IsPathWithinFolder(item.File.Path, folder)
+            && (_activeSection switch
+            {
+                "Videos" => IsVideoItem(item),
+                "Music" => IsAudioItem(item),
+                _ => true
+            })).ToList();
+        var brushes = GetTileBrushes();
+        var subfolders = new Dictionary<string, List<MediaItem>>(StringComparer.OrdinalIgnoreCase);
+        var direct = new List<MediaItem>();
+        foreach (var item in scoped)
+        {
+            var relative = item.File!.Path[prefix.Length..];
+            var separator = relative.IndexOfAny(new[] { '\\', '/' });
+            if (separator < 0)
+            {
+                direct.Add(item);
+            }
+            else
+            {
+                var subPath = prefix + relative[..separator];
+                if (!subfolders.TryGetValue(subPath, out var list))
+                {
+                    list = new List<MediaItem>();
+                    subfolders[subPath] = list;
+                }
+
+                list.Add(item);
+            }
+        }
+
+        var tiles = subfolders
+            .OrderBy(entry => System.IO.Path.GetFileName(entry.Key.TrimEnd('\\', '/')),
+                StringComparer.OrdinalIgnoreCase)
+            .Select(entry =>
+            {
+                var name = System.IO.Path.GetFileName(entry.Key.TrimEnd('\\', '/'));
+                var tile = new MediaItem
+                {
+                    Title = name,
+                    IsFolder = true,
+                    FolderPath = entry.Key,
+                    FolderMetaText = _activeSection switch
+                    {
+                        "Videos" => $"{entry.Value.Count} {(entry.Value.Count == 1 ? "video" : "videos")}",
+                        "Music" => $"{entry.Value.Count} {(entry.Value.Count == 1 ? "track" : "tracks")}",
+                        _ => $"{entry.Value.Count} {(entry.Value.Count == 1 ? "item" : "items")}"
+                    },
+                    Foreground = brushes.Foreground,
+                    TitleBrush = brushes.Title,
+                    Accent = brushes.Accent
+                };
+                var thumbnail = entry.Value.Select(item => item.Thumbnail)
+                    .FirstOrDefault(preview => preview is not null);
+                if (thumbnail is not null)
+                {
+                    tile.SetThumbnail(thumbnail);
+                }
+
+                return (MediaItem)tile;
+            })
+            .ToList();
+        IEnumerable<MediaItem> orderedDirect = _activeSection == "Music"
+            ? direct
+                .OrderBy(item => item.Album, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(item => item.DiscNumber)
+                .ThenBy(item => item.TrackNumber == 0 ? int.MaxValue : item.TrackNumber)
+                .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
+            : direct.OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase);
+        return tiles.Concat(orderedDirect).ToList();
     }
 
     private static bool IsAudioItem(MediaItem item) => item.FileType.ToLowerInvariant() is
@@ -10092,6 +10713,61 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         }
 
         return new[] { likedTile }.Concat(albums).Concat(looseTracks);
+    }
+
+    /// <summary>Genre tokens for a video from its fetched VideoGenres.
+    /// TVMaze supplies clean tokens ("Action, Adventure, Fantasy"); the
+    /// Wikipedia fallback stores a prose description ("2012 film by Gary
+    /// Ross") which must never become a genre group.</summary>
+    private static List<string> GetVideoGenreTokens(MediaItem item)
+    {
+        if (string.IsNullOrWhiteSpace(item.VideoGenres))
+        {
+            return new List<string>();
+        }
+
+        return item.VideoGenres
+            .Split(new[] { ';', ',' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Where(token => token.Length >= 2
+                && !token.Contains("film directed", StringComparison.OrdinalIgnoreCase)
+                && !token.Contains("film by ", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    /// <summary>Videos grouped by fetched genre (the video counterpart of
+    /// Music's Genres): one tile per genre token, drilling into its
+    /// episodes (in episode order) and movies.</summary>
+    private IEnumerable<MediaItem> BuildVideoGenreGroups()
+    {
+        var videos = _libraryItems.Where(item => IsVideoItem(item) && item.File is not null);
+        return videos
+            .SelectMany(item => GetVideoGenreTokens(item).Select(token => (Item: item, Token: token)))
+            .GroupBy(entry => entry.Token, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase)
+            .Select(group =>
+            {
+                var brushes = GetTileBrushes();
+                var items = group.Select(entry => entry.Item).Distinct().ToList();
+                var tile = new MediaItem
+                {
+                    Title = $"{group.Key}  ·  {items.Count}",
+                    MetadataGroupType = "VideoGenre",
+                    MetadataGroupKey = group.Key,
+                    FolderMetaText = $"{items.Count} {(items.Count == 1 ? "video" : "videos")}",
+                    FileType = ".group",
+                    Accent = brushes.Accent,
+                    Foreground = brushes.Foreground,
+                    TitleBrush = brushes.Title
+                };
+                var representative = items.FirstOrDefault(item => item.Thumbnail is not null);
+                if (representative?.Thumbnail is not null)
+                {
+                    tile.SetThumbnail(representative.Thumbnail);
+                }
+
+                return tile;
+            })
+            .ToList();
     }
 
     private static IEnumerable<MediaItem> BuildMetadataGroups(IEnumerable<MediaItem> tracks, string field)
@@ -10197,7 +10873,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
     private static MediaItem CreateVideoGroupTile(
         string title, string metaText, string groupType, string showName, int? seasonNumber,
-        IEnumerable<MediaItem> episodes)
+        IEnumerable<MediaItem> episodes, long showId = 0)
     {
         var brushes = GetTileBrushes();
         var tile = new MediaItem
@@ -10207,6 +10883,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             FolderMetaText = metaText,
             VideoGroupType = groupType,
             VideoGroupShowName = showName,
+            VideoGroupShowId = showId,
             VideoGroupSeasonNumber = seasonNumber,
             // Wide folder-style preview (not the square music-group shape):
             // the representative episode still fills the band.
@@ -10234,18 +10911,48 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
     private static IEnumerable<MediaItem> BuildVideoShowGroups(IEnumerable<MediaItem> episodes)
     {
-        return episodes
-            .GroupBy(GetVideoShowName, StringComparer.OrdinalIgnoreCase)
-            .OrderBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase)
+        // Same-name shows stay distinct by TVMaze id once resolved
+        // (an animated series vs its live-action remake sharing a name). Episodes
+        // that never resolved an id (***REMOVED***
+e.g. episodes a series database does not list) fold into the one resolved group carrying their show
+        // name instead of spawning a duplicate tile; when two resolved
+        // shows share the name they keep their own unresolved group rather
+        // than guessing a production.
+        var list = episodes.ToList();
+        var resolvedIdsByName = list
+            .Where(item => item.OnlineShowId > 0)
+            .GroupBy(item => GetVideoShowName(item), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Select(item => item.OnlineShowId).Distinct().ToList(),
+                StringComparer.OrdinalIgnoreCase);
+        string GroupKey(MediaItem item)
+        {
+            if (item.OnlineShowId > 0)
+            {
+                return $"id|{item.OnlineShowId}";
+            }
+
+            var name = GetVideoShowName(item);
+            return resolvedIdsByName.TryGetValue(name, out var ids) && ids.Count == 1
+                ? $"id|{ids[0]}"
+                : $"name|{name}";
+        }
+
+        return list
+            .GroupBy(GroupKey, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => GetVideoShowName(group.First()), StringComparer.CurrentCultureIgnoreCase)
             .Select(group =>
             {
                 var ordered = OrderEpisodes(group);
+                var showName = GetVideoShowName(ordered.First());
+                var showId = ordered.Select(item => item.OnlineShowId).FirstOrDefault(id => id > 0);
                 var seasonCount = ordered.Select(NormalizedSeason).Distinct().Count();
                 var count = ordered.Count;
                 var metaText = seasonCount > 1
                     ? $"{seasonCount} seasons · {count} {Plural(count, "episode", "episodes")}"
                     : $"{count} {Plural(count, "episode", "episodes")}";
-                return CreateVideoGroupTile(group.Key, metaText, "Show", group.Key, null, ordered);
+                return CreateVideoGroupTile(showName, metaText, "Show", showName, null, ordered, showId);
             })
             .ToList();
     }
@@ -10260,13 +10967,15 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             {
                 var ordered = OrderEpisodes(group);
                 var metaText = $"{ordered.Count} {Plural(ordered.Count, "episode", "episodes")}";
+                var showId = ordered.Select(item => item.OnlineShowId).FirstOrDefault(id => id > 0);
                 return CreateVideoGroupTile(
                     FormatSeasonLabel(group.Key),
                     metaText,
                     "Season",
                     showName,
                     group.Key,
-                    ordered);
+                    ordered,
+                    showId);
             })
             .ToList();
     }
@@ -10282,6 +10991,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             IsVideoItem(item)
             && item.IsEpisodicVideo
             && string.Equals(GetVideoShowName(item), _selectedVideoShow, StringComparison.OrdinalIgnoreCase)
+            && (_selectedVideoShowId == 0 || item.OnlineShowId == 0 || item.OnlineShowId == _selectedVideoShowId)
             && (_activeCategory switch
             {
                 "Anime" => item.VideoKind == VideoClassification.AnimeEpisode,
@@ -10610,9 +11320,11 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             ? VideoClassification.Unknown
             : record.VideoKind;
         item.ShowName = record.ShowName ?? string.Empty;
+        item.VideoGenres = record.VideoGenres ?? string.Empty;
         item.SeasonNumber = record.SeasonNumber;
         item.EpisodeNumber = record.EpisodeNumber;
         item.EpisodeTitle = record.EpisodeTitle ?? string.Empty;
+        item.OnlineShowId = record.OnlineShowId;
         if (VideoClassification.IsMovieKind(record.VideoKind))
         {
             item.IsMoviePoster = record.IsMoviePoster;
@@ -10621,6 +11333,23 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         {
             item.IsMoviePoster = false;
         }
+    }
+
+    /// <summary>Leading "01 - Title" / "Disc 2 - 03 Title" file-name track
+    /// sequencing, used when embedded tags carry no track number.</summary>
+    private static (int Disc, int Track) ParseFileNameTrackNumber(string fileName)
+    {
+        var name = System.IO.Path.GetFileNameWithoutExtension(fileName);
+        var match = System.Text.RegularExpressions.Regex.Match(
+            name,
+            @"(?i)^\s*(?:Disc\s*(?<disc>\d{1,2})\s*[-._ ]\s*)?(?<track>\d{1,3})[\s._\-]");
+        if (!match.Success)
+        {
+            return (0, 0);
+        }
+
+        var disc = match.Groups["disc"].Success ? int.Parse(match.Groups["disc"].Value) : 0;
+        return (disc, int.Parse(match.Groups["track"].Value));
     }
 
     private static MediaItem ToMediaItem(LibraryMediaRecord record, StorageFile file)
@@ -10659,6 +11388,7 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 : isAudio
                     ? System.IO.Path.GetFileNameWithoutExtension(file.Name)
                     : string.IsNullOrWhiteSpace(record.Title) ? file.Name : record.Title;
+        var (fileDisc, fileTrack) = ParseFileNameTrackNumber(file.Name);
         return new MediaItem
         {
             Title = title,
@@ -10678,9 +11408,13 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 ? VideoClassification.Unknown
                 : record.VideoKind,
             ShowName = record.ShowName ?? string.Empty,
+            VideoGenres = record.VideoGenres ?? string.Empty,
             SeasonNumber = record.SeasonNumber,
             EpisodeNumber = record.EpisodeNumber,
             EpisodeTitle = record.EpisodeTitle ?? string.Empty,
+            TrackNumber = record.TrackNumber > 0 ? record.TrackNumber : fileTrack,
+            DiscNumber = record.DiscNumber > 0 ? record.DiscNumber : fileDisc,
+            OnlineShowId = record.OnlineShowId,
             LastPlayed = record.LastPlayed,
             HasBeenPlayed = record.HasBeenPlayed || record.LastPlayed is not null,
             Accent = brushes.Accent,
@@ -10732,6 +11466,24 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         }
 
         return tokens;
+    }
+
+    /// <summary>True when the record's file is gone but its folder remains
+    /// (renamed/deleted in place) — safe to prune. A missing parent folder
+    /// (unplugged drive, revoked access) keeps the record for a later launch.</summary>
+    private static bool IsStaleRecord(LibraryMediaRecord record)
+    {
+        try
+        {
+            var parent = System.IO.Path.GetDirectoryName(record.Path);
+            return !string.IsNullOrWhiteSpace(parent)
+                && System.IO.Directory.Exists(parent)
+                && !System.IO.File.Exists(record.Path);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private static async Task<StorageFile?> ResolveRecordFileAsync(LibraryMediaRecord record)
@@ -10817,12 +11569,60 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         // Resolve record files concurrently; item building below stays
         // sequential to preserve order and de-duplication.
         var resolvedFiles = await Task.WhenAll(_libraryData.Media.Select(ResolveRecordFileAsync));
+        var staleRecords = new List<LibraryMediaRecord>();
+        // A FutureAccessList token follows its file across renames, so a
+        // renamed file can resolve TWO records to the same path (the stale
+        // pre-rename record plus its replacement). First claim wins, except
+        // an exact-path record always beats a token-only twin.
+        var claimedByPath = new Dictionary<string, (LibraryMediaRecord Record, MediaItem Item)>(StringComparer.OrdinalIgnoreCase);
         for (var index = 0; index < _libraryData.Media.Count; index++)
         {
             var record = _libraryData.Media[index];
             var file = resolvedFiles[index];
             if (file is null)
             {
+                // Renamed/deleted files leave ghost records whose tiles and
+                // groupings haunt the library forever (***REMOVED***
+stale records left behind by renamed files).
+                // Prune only when the parent folder is still there — an
+                // unplugged drive keeps its records instead.
+                if (IsStaleRecord(record))
+                {
+                    staleRecords.Add(record);
+                }
+
+                continue;
+            }
+
+            if (claimedByPath.TryGetValue(file.Path, out var prior))
+            {
+                var thisIsReal = string.Equals(record.Path, file.Path, StringComparison.OrdinalIgnoreCase);
+                var priorWasReal = string.Equals(prior.Record.Path, file.Path, StringComparison.OrdinalIgnoreCase);
+                if (thisIsReal && !priorWasReal)
+                {
+                    // The exact-path record replaces the token twin's tile
+                    // identity (its stale classification must not survive).
+                    staleRecords.Add(prior.Record);
+                    var replacement = ToMediaItem(record, file);
+                    var libraryIndex = _libraryItems.IndexOf(prior.Item);
+                    if (libraryIndex >= 0)
+                    {
+                        _libraryItems[libraryIndex] = replacement;
+                    }
+
+                    var mediaIndex = _mediaItems.IndexOf(prior.Item);
+                    if (mediaIndex >= 0)
+                    {
+                        _mediaItems[mediaIndex] = replacement;
+                    }
+
+                    claimedByPath[file.Path] = (record, replacement);
+                }
+                else
+                {
+                    staleRecords.Add(record);
+                }
+
                 continue;
             }
 
@@ -10842,6 +11642,19 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             {
                 _mediaItems.Add(libraryItem);
             }
+
+            claimedByPath[file.Path] = (record, libraryItem);
+        }
+
+        if (staleRecords.Count > 0)
+        {
+            foreach (var stale in staleRecords)
+            {
+                _libraryData.Media.Remove(stale);
+            }
+
+            AppLogger.Log("Debug", $"Pruned {staleRecords.Count} library record(s) whose files no longer exist.");
+            await MediaLibraryStore.SaveAsync(_libraryData);
         }
 
         var trackedFolderPaths = _libraryData.Folders
@@ -10940,6 +11753,13 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
     }
 
     private void MetadataGroupBackButton_Click(object sender, RoutedEventArgs e)
+        => GoBackOneLevel();
+
+    /// <summary>Universal in-page back, shared by the sticky-header button
+    /// and the shell TitleBar back: season -> show, subfolder -> parent
+    /// folder, any drilled view -> its section root, and a section root
+    /// (Music/Movies/...) -> Home. No-op at the Home root.</summary>
+    public void GoBackOneLevel()
     {
         if (_selectedVideoSeason is not null && _selectedVideoShow is not null)
         {
@@ -10947,15 +11767,36 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             _selectedVideoSeason = null;
             PageTitle.Text = _selectedVideoShow;
         }
-        else
+        else if (_selectedFolderPath is not null && _folderPathStack.Count > 0)
         {
-            _selectedFolderPath = null;
+            // Subfolder -> back to the parent folder level (File Explorer
+            // semantics), restoring the title it had when we left it.
+            var parent = _folderPathStack[^1];
+            _folderPathStack.RemoveAt(_folderPathStack.Count - 1);
+            _selectedFolderPath = parent.Path;
+            PageTitle.Text = parent.Title;
+        }
+        else if (IsLibraryDrilledIn())
+        {
+            _selectedFolderPath = null; _folderPathStack.Clear();
             _selectedMetadataGroup = null;
             _selectedMetadataGroupType = null;
-            _selectedVideoShow = null;
+            _selectedVideoShow = null; _selectedVideoShowId = 0;
             _selectedVideoSeason = null;
             PageTitle.Text = _activeSection;
             MetadataGroupBackButton.Visibility = Visibility.Collapsed;
+        }
+        else if (_activeSection != "Home" || _activeCategory != "Folders")
+        {
+            // Section root (Music, Movies, Shows, ...) -> Home root. This
+            // is the escape hatch the TitleBar back arrow provides, so a
+            // drawer trip never becomes a one-way door.
+            SetLibraryCategory("Home", "Folders");
+            return;
+        }
+        else
+        {
+            return;
         }
 
         RefreshMediaView();
@@ -11399,10 +12240,28 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             return;
         }
 
+        // Stale instances from before an engine switch can still raise
+        // MediaFailed; only the current player's failures count.
+        if (!ReferenceEquals(sender, _windowsMediaPlayer))
+        {
+            return;
+        }
+
         var message = args.ErrorMessage;
         AppLogger.Log("Error", $"Windows media failed: {args.Error} {args.ErrorMessage}");
         DispatcherQueue.TryEnqueue(async () =>
         {
+            // Spurious failures are common on source switches: the failed
+            // event arrives for the PREVIOUS item while the new source is
+            // already playing happily (the "dialog over working playback"
+            // bug users hit after switching engines). If playback is
+            // progressing now, this failure was not for the current source.
+            if (IsPlaybackPlaying || CurrentPositionMs > 2000)
+            {
+                AppLogger.Log("Debug", "Windows media failed event ignored: playback is progressing on the current source.");
+                return;
+            }
+
             if (!_windowsEngineFailedForCurrentSource
                 && PlaybackEnginePreference.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
             {
@@ -12774,6 +13633,121 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
         await dialog.ShowAsync();
     }
 
+    /// <summary>Adds the Remove-from-Library item (once per flyout instance,
+    /// just above Properties) so every tile template gets it without
+    /// duplicating XAML in each copy of the menu.</summary>
+    private void EnsureRemoveMenuItem(MenuFlyout flyout)
+    {
+        if (flyout.Items.OfType<MenuFlyoutItem>().Any(item => item.Text == "Remove from Library"))
+        {
+            return;
+        }
+
+        var removeItem = new MenuFlyoutItem
+        {
+            Text = "Remove from Library",
+            Icon = new FontIcon { Glyph = "\uE74D", FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 16 }
+        };
+        if (Application.Current.Resources.TryGetValue("PlayCompactMenuFlyoutItemStyle", out var styleResource)
+            && styleResource is Style menuStyle)
+        {
+            removeItem.Style = menuStyle;
+        }
+
+        removeItem.Click += MediaContext_Click;
+        var propertiesIndex = -1;
+        for (var index = 0; index < flyout.Items.Count; index++)
+        {
+            if (flyout.Items[index] is MenuFlyoutItem existing && existing.Text == "Properties & Metadata")
+            {
+                propertiesIndex = index;
+                break;
+            }
+        }
+
+        if (propertiesIndex >= 0)
+        {
+            flyout.Items.Insert(propertiesIndex, removeItem);
+        }
+        else
+        {
+            flyout.Items.Add(removeItem);
+        }
+    }
+
+    /// <summary>Removes a file (or physical folder tile) from the library:
+    /// records and tiles go, the files on disk stay. Removing the playing
+    /// file stops playback first.</summary>
+    private async Task RemoveMediaFromLibraryAsync(MediaItem media)
+    {
+        if (media.IsFolder && !string.IsNullOrWhiteSpace(media.FolderPath))
+        {
+            await RemoveFolderFromLibraryAsync(media.FolderPath);
+            return;
+        }
+
+        var path = media.File?.Path;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        if (string.Equals(_currentFile?.Path, path, StringComparison.OrdinalIgnoreCase))
+        {
+            StopCurrentPlayback();
+        }
+
+        _libraryData.Media.RemoveAll(record =>
+            string.Equals(record.Path, path, StringComparison.OrdinalIgnoreCase));
+        var item = _libraryItems.FirstOrDefault(entry =>
+            string.Equals(entry.File?.Path, path, StringComparison.OrdinalIgnoreCase));
+        if (item is not null)
+        {
+            _libraryItems.Remove(item);
+        }
+
+        _thumbnailsRequested.Remove(path);
+        await MediaLibraryStore.SaveAsync(_libraryData);
+        RefreshMediaView();
+    }
+
+    /// <summary>Removes a tracked folder and everything under it (folder
+    /// records, media records, live tiles) from the library. Files stay on
+    /// disk and can be re-added by opening the folder again.</summary>
+    private async Task RemoveFolderFromLibraryAsync(string folderPath)
+    {
+        var folder = folderPath.TrimEnd('\\', '/');
+        bool AtOrUnder(string candidate) =>
+            string.Equals(candidate.TrimEnd('\\', '/'), folder, StringComparison.OrdinalIgnoreCase)
+            || IsPathWithinFolder(candidate, folder);
+
+        if (_currentFile is not null && AtOrUnder(_currentFile.Path))
+        {
+            StopCurrentPlayback();
+        }
+
+        _libraryData.Folders.RemoveAll(record => AtOrUnder(record.Path));
+        _libraryData.Media.RemoveAll(record => AtOrUnder(record.Path));
+        foreach (var item in _libraryItems.Where(entry => entry.File is not null && AtOrUnder(entry.File.Path)).ToList())
+        {
+            _libraryItems.Remove(item);
+            _thumbnailsRequested.Remove(item.File!.Path);
+        }
+
+        if (_selectedFolderPath is not null && AtOrUnder(_selectedFolderPath))
+        {
+            _selectedFolderPath = null; _folderPathStack.Clear();
+            _selectedMetadataGroup = null;
+            _selectedMetadataGroupType = null;
+            _selectedVideoShow = null; _selectedVideoShowId = 0;
+            _selectedVideoSeason = null;
+            PageTitle.Text = _activeSection;
+        }
+
+        await MediaLibraryStore.SaveAsync(_libraryData);
+        RefreshMediaView();
+    }
+
     private void MediaContextFlyout_Opening(object sender, object e)
     {
         if (sender is not MenuFlyout flyout)
@@ -12783,11 +13757,17 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
         var target = (flyout.Target as FrameworkElement)?.DataContext;
 
+        // Remove from Library is built here rather than in every XAML
+        // template copy: one insertion covers media tiles, folder tiles and
+        // the tracked-folder grid alike. Files stay on disk; only the
+        // library records go.
+        EnsureRemoveMenuItem(flyout);
+
         // Compact menus: only actions backed by real features are shown.
         // Deprecated stub actions (Favorite/Stream/Convert/Add Subtitle…)
         // stay hidden everywhere; folders/groups get Play/Queue/Explorer.
         static bool IsCoreAction(string text) =>
-            text is "Play" or "Add to Queue" or "Show in File Explorer" or "Properties & Metadata";
+            text is "Play" or "Add to Queue" or "Show in File Explorer" or "Properties & Metadata" or "Remove from Library";
 
         if (target is LibraryFolderItem folderItem)
         {
@@ -12822,6 +13802,12 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             item.Visibility = item.Text switch
             {
                 "Play" or "Add to Queue" or "Properties & Metadata" => Visibility.Visible,
+                // Removal applies to real files and physical folders only;
+                // virtual groups (albums/shows) have no single record to drop.
+                "Remove from Library" => (!media.IsVideoGroup && media.MetadataGroupType is null
+                    && (media.IsFolder || media.File is not null))
+                        ? Visibility.Visible
+                        : Visibility.Collapsed,
                 "Mark as Watched" or "Mark as Unwatched" or "Mark as Played" or "Mark as Unplayed" => folderLike ? Visibility.Collapsed : Visibility.Visible,
                 "Show in File Explorer" => !media.IsVideoGroup
                     && media.MetadataGroupType is null
@@ -12856,6 +13842,9 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 case "Properties & Metadata":
                     await ShowMediaPropertiesAsync(folderItem);
                     break;
+                case "Remove from Library":
+                    await RemoveFolderFromLibraryAsync(folderItem.Path);
+                    break;
             }
 
             return;
@@ -12888,6 +13877,9 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
                 break;
             case "Properties & Metadata":
                 await ShowMediaPropertiesAsync(media);
+                break;
+            case "Remove from Library":
+                await RemoveMediaFromLibraryAsync(media);
                 break;
             case "Show in File Explorer":
                 if (media.IsFolder && !media.IsVideoGroup && !string.IsNullOrWhiteSpace(media.FolderPath))

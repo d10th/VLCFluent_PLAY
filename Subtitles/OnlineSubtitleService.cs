@@ -183,7 +183,11 @@ public static class OnlineSubtitleService
         var language = ResolveLanguageCode(languagePreference);
         var url = $"{SearchRoot}/query-{Uri.EscapeDataString(cleaned)}/sublanguageid-{language}/limit-100";
         using var response = await Client.GetAsync(url, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException(
+                $"OpenSubtitles search failed (HTTP {(int)response.StatusCode}). Try again later.");
+        }
         var json = await response.Content.ReadAsStringAsync(cancellationToken);
 
         using var document = JsonDocument.Parse(json);
@@ -252,9 +256,35 @@ public static class OnlineSubtitleService
         OnlineSubtitle subtitle,
         CancellationToken cancellationToken = default)
     {
-        using var response = await Client.GetAsync(subtitle.DownloadLink, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        // The legacy download endpoint intermittently answers 401/403 to
+        // the first hit (rate/token behaviour); a Referer plus a couple of
+        // spaced retries succeeds in practice. Failures surface as a
+        // friendly message, never the raw HTTP status.
+        HttpResponseMessage? response = null;
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, subtitle.DownloadLink);
+            request.Headers.TryAddWithoutValidation("Referer", "https://www.opensubtitles.org/");
+            response = await Client.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                break;
+            }
+
+            var status = (int)response.StatusCode;
+            response.Dispose();
+            response = null;
+            if (attempt == 3 || (status != 401 && status != 403 && status != 429))
+            {
+                throw new InvalidOperationException(
+                    $"OpenSubtitles refused this download (HTTP {status}). Pick another result or try again later.");
+            }
+
+            await Task.Delay(800 * attempt, cancellationToken);
+        }
+
+        using var downloadResponse = response!;
+        var bytes = await downloadResponse.Content.ReadAsByteArrayAsync(cancellationToken);
         bytes = Unwrap(bytes);
 
         if (bytes.Length < 4096)

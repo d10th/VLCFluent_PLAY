@@ -12,8 +12,7 @@
         <Border
             x:Name="SettingsHeaderBorder"
             Padding="32,0,32,0"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-            BorderThickness="0,0,0,1">
+            Style="{StaticResource PlayStickyHeaderStyle}">
             <Grid x:Name="HeaderContentGrid">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />

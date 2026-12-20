@@ -62,7 +62,7 @@ public sealed partial class SettingsPage : Page
         public required StorageFile Media { get; init; }
         public required List<StorageFile> Subtitles { get; init; }
         public bool Include { get; set; } = true;
-        public string Display => $"{Media.Name}  ←  {string.Join(", ", Subtitles.Select(file => file.Name))}";
+        public string Display => $"{Media.Name}  â†  {string.Join(", ", Subtitles.Select(file => file.Name))}";
     }
 
     private sealed record SettingsCategory(
@@ -483,19 +483,19 @@ public sealed partial class SettingsPage : Page
 
     private static readonly IReadOnlyDictionary<string, string> CategoryGlyphs = new Dictionary<string, string>
     {
-        ["general"] = "\uE270",
-        ["interface"] = "\uE5DA",
-        ["privacy"] = "\uE2FA",
-        ["controls"] = "\uE2D8",
-        ["playback"] = "\uE3D0",
-        ["video"] = "\uE2CA",
-        ["audio"] = "\uE33C",
-        ["subtitles"] = "\uE1A8",
-        ["library"] = "\uE24A",
-        ["network"] = "\uE288",
-        ["performance"] = "\uE628",
-        ["recording"] = "\uE3EE",
-        ["about"] = "\uE2CE"
+        ["general"] = "\uE713",
+        ["interface"] = "\uE790",
+        ["privacy"] = "\uEA18",
+        ["controls"] = "\uEDA7",
+        ["playback"] = "\uE768",
+        ["video"] = "\uE714",
+        ["audio"] = "\uEC4F",
+        ["subtitles"] = "\uED1E",
+        ["library"] = "\uE8F1",
+        ["network"] = "\uE968",
+        ["performance"] = "\uEC49",
+        ["recording"] = "\uE7C8",
+        ["about"] = "\uE946"
     };
 
     // Natural-language style settings search: query tokens are expanded
@@ -1690,20 +1690,52 @@ public sealed partial class SettingsPage : Page
             AppLogger.Log("Warning", $"Engine-change restart request failed: {exception.Message}");
         }
 
+        // Relaunch fallback: starting our own exe directly dies without
+        // package identity in an MSIX install (the process just vanishes),
+        // which read as "restart just closes the app". Activate the package
+        // properly through the AppsFolder shell instead; only exit once a
+        // relaunch actually started.
+        var relaunched = false;
         try
         {
-            var exe = Environment.ProcessPath;
-            if (!string.IsNullOrWhiteSpace(exe))
-            {
-                System.Diagnostics.Process.Start(exe);
-            }
+            var familyName = Windows.ApplicationModel.Package.Current.Id.FamilyName;
+            var startInfo = new System.Diagnostics.ProcessStartInfo(
+                "explorer.exe", $"shell:AppsFolder\\{familyName}!App")
+            { UseShellExecute = true };
+            System.Diagnostics.Process.Start(startInfo);
+            relaunched = true;
         }
         catch (Exception exception)
         {
-            AppLogger.Log("Warning", $"Engine-change relaunch failed: {exception.Message}");
+            AppLogger.Log("Warning", $"Engine-change AppsFolder relaunch failed: {exception.Message}");
         }
 
-        Application.Current.Exit();
+        if (!relaunched)
+        {
+            try
+            {
+                var exe = Environment.ProcessPath;
+                if (!string.IsNullOrWhiteSpace(exe))
+                {
+                    System.Diagnostics.Process.Start(exe);
+                    relaunched = true;
+                }
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Log("Warning", $"Engine-change relaunch failed: {exception.Message}");
+            }
+        }
+
+        if (relaunched)
+        {
+            await Task.Delay(800);
+            Application.Current.Exit();
+        }
+        else
+        {
+            AppLogger.Log("Error", "Engine-change restart could not relaunch PLAY; staying open.");
+        }
     }
 
     private async void SettingAction_Click(object sender, RoutedEventArgs e)

@@ -1,4 +1,4 @@
-﻿<Page
+<Page
     x:Class="VLCFluent.Pages.PlaylistPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -32,7 +32,7 @@
                       SelectionMode="None" Visibility="Collapsed" DisplayMemberPath="Name" />
             <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center"
                         Spacing="12" MaxWidth="480">
-                <FontIcon x:Name="EmptyStateIcon" Glyph="&#xE6AA;" FontSize="56" HorizontalAlignment="Center"
+                <FontIcon x:Name="EmptyStateIcon" Glyph="&#xEA37;" FontSize="56" HorizontalAlignment="Center"
                           Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
                 <TextBlock x:Name="EmptyStateTitle" Text="You don't have any playlists" FontSize="24" FontWeight="SemiBold"
                            TextAlignment="Center" TextWrapping="Wrap" />

@@ -29,11 +29,14 @@ public static class VideoClassification
         RegexOptions.Compiled);
 
     private static readonly Regex SeasonFolderPattern = new(
-        @"^(?:Season|Series)\s*(?<season>\d{1,2}|Specials?)$",
+        @"^(?:Season|Series|Book)\s*(?<season>\d{1,2}|Specials?)(?:\s*[-–—].*)?$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    // Leading episode number, with or without an "Ep."/"E" prefix. The
+    // lookahead (not a consuming rest group) keeps Match.Length at the end
+    // of the number so the caller can slice the title that follows.
     private static readonly Regex EpisodeNumberPattern = new(
-        @"^\s*(?:E|Episode\s*)?(?<episode>\d{1,3})(?:[\s._\-].*)?$",
+        @"^\s*(?:Episodes?|Ep|E)?\.?\s*(?<episode>\d{1,3})(?=[\s._\-]|$)",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static readonly Regex YearPattern = new(
@@ -245,15 +248,20 @@ public static class VideoClassification
             }
         }
 
-        // A bare "Episode 12" name inside a show folder still belongs to
-        // that show, even without a season folder.
-        var bareMatch = Regex.Match(fileName, @"(?i)^Episode\s*(?<episode>\d{1,3})(?:[\s._\-].*)?$");
+        // A bare "Episode 12" / "Ep. 12 - Title" name inside a show folder
+        // still belongs to that show, even without a season folder. The
+        // number may be absolute (whole-series numbering across books);
+        // online title matching resolves the true season/episode.
+        var bareMatch = Regex.Match(fileName, @"(?i)^(?:Ep\.?|Episode)\s*(?<episode>\d{1,3})(?:[\s._\-](?<rest>.*))?$");
         if (bareMatch.Success && segments.Length > 0)
         {
             episode = int.Parse(bareMatch.Groups["episode"].Value);
             showName = InferShowFromFolders(segments);
             if (!string.IsNullOrWhiteSpace(showName))
             {
+                episodeTitle = bareMatch.Groups["rest"].Success
+                    ? CleanEpisodeTitle(bareMatch.Groups["rest"].Value)
+                    : string.Empty;
                 return true;
             }
         }
