@@ -183,6 +183,8 @@ public static class SettingsService
     public const string LibraryShowHidden = "Library.ShowHiddenFiles";
     public const string LibraryFetchArtwork = "Library.FetchArtwork";
     public const string LibrarySortOrder = "Library.SortOrder";
+    // Recents section mode: "Played" (by last played) or "Added" (by date added).
+    public const string LibraryRecentsMode = "Library.RecentsMode";
 
     public const string NetworkHttpProxy = "Network.HttpProxy";
     public const string NetworkHttpProxyAddress = "Network.HttpProxyAddress";

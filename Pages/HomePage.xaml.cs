@@ -1342,6 +1342,7 @@ public sealed partial class HomePage : Page
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(propertyName));
 
         public DateTimeOffset? LastPlayed { get; set; }
+        public DateTimeOffset DateAdded { get; set; }
         public bool HasBeenPlayed { get; set; }
         public Brush Accent { get; set; } = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         public Brush Foreground { get; set; } = new SolidColorBrush(ParseColor("#CFCFCF"));
@@ -9846,7 +9847,8 @@ a track whose embedded album tag names a different project)
             {
                 Path = file.Path,
                 FileType = file.FileType,
-                Title = file.Name
+                Title = file.Name,
+                DateAdded = file.DateCreated
             };
             try
             {
@@ -10328,12 +10330,21 @@ a track whose embedded album tag names a different project)
         // to fill the width); Show more expands it in place (up to 30) and
         // becomes Show less. The section never scrolls itself: the page
         // scroller owns the wheel, so scrolling works over the row too.
-        var allRecents = SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
+        var recentsAddedMode = string.Equals(
+            SettingsService.Get(SettingsService.LibraryRecentsMode, "Played"),
+            "Added",
+            StringComparison.OrdinalIgnoreCase);
+        var allRecents = recentsAddedMode
             ? _libraryItems
-                .Where(item => item.LastPlayed is not null)
-                .OrderByDescending(item => item.LastPlayed)
+                .Where(item => item.File is not null)
+                .OrderByDescending(item => item.DateAdded)
                 .ToList()
-            : new List<MediaItem>();
+            : SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
+                ? _libraryItems
+                    .Where(item => item.LastPlayed is not null)
+                    .OrderByDescending(item => item.LastPlayed)
+                    .ToList()
+                : new List<MediaItem>();
         // Recents live on Home only (categorized like the Library:
         // Movies/Shows/Anime/Music/Other). The Videos/Music roots and
         // every drilled-in view show their own content without it.
@@ -10355,7 +10366,11 @@ a track whose embedded album tag names a different project)
         // UpdateStickyHeaderTitle, called below and on scroll), and the
         // Open actions dock into the bar itself.
         NowPlayingHeadingRow.Visibility = Visibility.Collapsed;
-        RecentsHeadingRow.Visibility = Visibility.Collapsed;
+        // The Recents heading row stays visible for its mode switch (the
+        // "Recents" title text itself is collapsed — the sticky header
+        // carries the title).
+        RecentsHeadingRow.Visibility = Visibility.Visible;
+        RefreshRecentsModeSwitch();
         LibraryHeadingRow.Visibility = Visibility.Collapsed;
         UpdateLibraryHeaderVisibility();
         LibraryHeading.Text = _activeSection switch
@@ -10525,6 +10540,50 @@ a track whose embedded album tag names a different project)
             System.IO.Path.DirectorySeparatorChar,
             System.IO.Path.AltDirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
         return filePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Recents mode switch: "Played" orders by last played;
+    /// "Added" orders by when each file joined the library. Persisted.</summary>
+    private void RecentsMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string mode })
+        {
+            SettingsService.Set(SettingsService.LibraryRecentsMode, mode);
+            RefreshMediaView();
+        }
+    }
+
+    private void RefreshRecentsModeSwitch()
+    {
+        var added = string.Equals(
+            SettingsService.Get(SettingsService.LibraryRecentsMode, "Played"),
+            "Added",
+            StringComparison.OrdinalIgnoreCase);
+        StyleRecentsModeButton(RecentsPlayedButton, !added);
+        StyleRecentsModeButton(RecentsAddedButton, added);
+    }
+
+    private void StyleRecentsModeButton(Button? button, bool selected)
+    {
+        if (button is null)
+        {
+            return;
+        }
+
+        button.CornerRadius = new CornerRadius(6);
+        if (selected)
+        {
+            button.Background = GetBrandAccentBrush();
+            button.Foreground = new SolidColorBrush(Microsoft.UI.Colors.White);
+            button.BorderThickness = new Thickness(0);
+        }
+        else
+        {
+            button.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            button.Foreground = ResolveThemeBrush("TextFillColorSecondaryBrush") ?? button.Foreground;
+            button.BorderBrush = ResolveThemeBrush("CardStrokeColorDefaultBrush");
+            button.BorderThickness = new Thickness(1);
+        }
     }
 
     private void RecentsCategoryShowMore_Click(object sender, RoutedEventArgs e)
@@ -11266,7 +11325,14 @@ e.g. episodes a series database does not list) fold into the one resolved group 
                 .Concat(_libraryItems.Where(item => GetItemCategory(item) == category
                     && !recentKeys.Contains(item.File?.Path ?? item.Title)))
                 .ToList();
-            if (_librarySort != "Default")
+            // The persisted library sort reorders inside Recents categories
+            // in Played mode; in Added mode the date-added order IS the
+            // point of the switch, so it stands.
+            var recentsAddedMode = string.Equals(
+                SettingsService.Get(SettingsService.LibraryRecentsMode, "Played"),
+                "Added",
+                StringComparison.OrdinalIgnoreCase);
+            if (!recentsAddedMode && _librarySort != "Default")
             {
                 allCategoryItems = ApplyLibrarySort(allCategoryItems).ToList();
             }
@@ -11342,6 +11408,7 @@ e.g. episodes a series database does not list) fold into the one resolved group 
             : record.VideoKind;
         item.ShowName = record.ShowName ?? string.Empty;
         item.VideoGenres = record.VideoGenres ?? string.Empty;
+        item.DateAdded = record.DateAdded;
         item.SeasonNumber = record.SeasonNumber;
         item.EpisodeNumber = record.EpisodeNumber;
         item.EpisodeTitle = record.EpisodeTitle ?? string.Empty;
@@ -11430,6 +11497,7 @@ e.g. episodes a series database does not list) fold into the one resolved group 
                 : record.VideoKind,
             ShowName = record.ShowName ?? string.Empty,
             VideoGenres = record.VideoGenres ?? string.Empty,
+            DateAdded = record.DateAdded,
             SeasonNumber = record.SeasonNumber,
             EpisodeNumber = record.EpisodeNumber,
             EpisodeTitle = record.EpisodeTitle ?? string.Empty,
@@ -11591,6 +11659,7 @@ e.g. episodes a series database does not list) fold into the one resolved group 
         // sequential to preserve order and de-duplication.
         var resolvedFiles = await Task.WhenAll(_libraryData.Media.Select(ResolveRecordFileAsync));
         var staleRecords = new List<LibraryMediaRecord>();
+        var addedDatesBackfilled = false;
         // A FutureAccessList token follows its file across renames, so a
         // renamed file can resolve TWO records to the same path (the stale
         // pre-rename record plus its replacement). First claim wins, except
@@ -11613,6 +11682,14 @@ stale records left behind by renamed files).
                 }
 
                 continue;
+            }
+
+            // Backfill the added-date once for records predating it, from the
+            // file's own creation date (drives Recents "Recently added").
+            if (record.DateAdded == default && file.DateCreated > DateTimeOffset.MinValue)
+            {
+                record.DateAdded = file.DateCreated;
+                addedDatesBackfilled = true;
             }
 
             if (claimedByPath.TryGetValue(file.Path, out var prior))
@@ -11667,14 +11744,18 @@ stale records left behind by renamed files).
             claimedByPath[file.Path] = (record, libraryItem);
         }
 
-        if (staleRecords.Count > 0)
+        if (staleRecords.Count > 0 || addedDatesBackfilled)
         {
             foreach (var stale in staleRecords)
             {
                 _libraryData.Media.Remove(stale);
             }
 
-            AppLogger.Log("Debug", $"Pruned {staleRecords.Count} library record(s) whose files no longer exist.");
+            if (staleRecords.Count > 0)
+            {
+                AppLogger.Log("Debug", $"Pruned {staleRecords.Count} library record(s) whose files no longer exist.");
+            }
+
             await MediaLibraryStore.SaveAsync(_libraryData);
         }
 

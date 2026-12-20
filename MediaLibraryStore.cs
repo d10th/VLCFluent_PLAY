@@ -55,6 +55,9 @@ public sealed class LibraryMediaRecord
     public string VideoGenres { get; set; } = string.Empty;
     public bool VideoClassificationAttempted { get; set; }
     public DateTimeOffset? LastPlayed { get; set; }
+    // When the file first entered the library (drives Recents "Recently
+    // added"); backfilled from the file's creation date for older records.
+    public DateTimeOffset DateAdded { get; set; }
     public bool HasBeenPlayed { get; set; }
     public long PositionMs { get; set; }
     public long DurationMs { get; set; }

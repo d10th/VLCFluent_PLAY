@@ -776,8 +776,8 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="Recents" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"
-                               MaxLines="1" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="RecentsHeadingText" Text="Recents" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"
+                               MaxLines="1" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
                     <StackPanel x:Name="RecentsOpenHost" Grid.Column="1" Orientation="Horizontal" Spacing="16" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Border x:Name="RecentsStatusSlot" VerticalAlignment="Center">
                             <StackPanel x:Name="StatusClusterPanel" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
@@ -813,6 +813,17 @@
                             </StackPanel>
                         </Border>
                         <Border x:Name="RecentsButtonSlot" />
+                        <!-- Recents mode switch: recently played vs recently
+                             added. The heading text itself stays collapsed;
+                             the sticky header carries the "Recents" title. -->
+                        <StackPanel x:Name="RecentsModeSwitch" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,8,0">
+                            <Button x:Name="RecentsPlayedButton" Content="Recently played" Tag="Played"
+                                    Click="RecentsMode_Click" Padding="10,5"
+                                    AutomationProperties.Name="Recents mode: recently played" />
+                            <Button x:Name="RecentsAddedButton" Content="Recently added" Tag="Added"
+                                    Click="RecentsMode_Click" Padding="10,5"
+                                    AutomationProperties.Name="Recents mode: recently added" />
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
                 <!-- Categorized Recents: one subsection per media category
@@ -1121,6 +1132,19 @@
         </Grid>
         </Grid>
         </ScrollViewer>
+
+        <!-- Drop shadow under the sticky header: invisible at scroll top
+             (one smooth canvas), fades in as content scrolls beneath the
+             header so the pinned bar reads as elevated, not blurred. -->
+        <Border x:Name="HeaderShadow" Grid.Row="1" Canvas.ZIndex="14" Height="14"
+                VerticalAlignment="Top" IsHitTestVisible="False" Opacity="0" Visibility="Collapsed">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Offset="0" Color="#40000000" />
+                    <GradientStop Offset="1" Color="#00000000" />
+                </LinearGradientBrush>
+            </Border.Background>
+        </Border>
 
         <Grid
             x:Name="PlaybackView"
