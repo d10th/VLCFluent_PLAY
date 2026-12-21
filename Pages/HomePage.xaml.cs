@@ -5756,9 +5756,37 @@ public sealed partial class HomePage : Page
         window.Activate();
     }
 
+    /// <summary>The one display-title resolver for every playback surface:
+    /// the library item's classified/resolved title when available,
+    /// otherwise the filename without extension (never ".mkv" suffixes).</summary>
+    private string ResolvePlaybackDisplayTitle(StorageFile? file, MediaItem? item)
+    {
+        if (!string.IsNullOrWhiteSpace(item?.Title))
+        {
+            return item.Title;
+        }
+
+        if (!string.IsNullOrWhiteSpace(NowPlayingTitle.Text)
+            && _currentFile is not null
+            && file is not null
+            && string.Equals(_currentFile.Path, file.Path, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(NowPlayingTitle.Text, file.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            return NowPlayingTitle.Text;
+        }
+
+        return file is not null
+            ? System.IO.Path.GetFileNameWithoutExtension(file.Name)
+            : _currentNetworkUri?.Host ?? "PLAY";
+    }
+
     private void CompactTopBar_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (_pictureInPictureWindow is null || e.OriginalSource is Button)
+        // The drag handle is itself a Button (so it can be grabbed), so
+        // "ignore presses on buttons" must exempt it — otherwise grabbing
+        // the grip did nothing.
+        if (_pictureInPictureWindow is null
+            || (e.OriginalSource is Button button && button != CompactDragHandle))
         {
             return;
         }
@@ -8970,7 +8998,7 @@ a track whose embedded album tag names a different project)
     private void ShowFullPlayer()
     {
         TransportRow.Height = new GridLength(0);
-        App.MainWindow?.SetPlaybackTitle(_currentFile?.Name ?? _currentNetworkUri?.Host ?? NowPlayingTitle.Text);
+        App.MainWindow?.SetPlaybackTitle(ResolvePlaybackDisplayTitle(_currentFile, null));
         LibraryView.Visibility = Visibility.Collapsed;
         LibraryNowPlayingBar.Visibility = Visibility.Collapsed;
         SetImmersivePlayer(true);
@@ -12319,13 +12347,17 @@ stale records left behind by renamed files).
         NowPlayingInfo.Visibility = _isAudioPlayback ? Visibility.Visible : Visibility.Collapsed;
         SelectedTitle.Text = file.Name;
         SelectedLocation.Text = file.Path;
-        PlaybackTitle.Text = file.Name;
-        App.MainWindow?.SetPlaybackTitle(file.Name);
+        // Every surface (immersive centre, window title) uses the resolved
+        // display title like compact does — never the raw filename when a
+        // classified title exists.
+        var displayTitle = ResolvePlaybackDisplayTitle(file, item);
+        PlaybackTitle.Text = displayTitle;
+        App.MainWindow?.SetPlaybackTitle(displayTitle);
         var audioItem = item;
-        NowPlayingTitle.Text = audioItem?.Title ?? file.Name;
+        NowPlayingTitle.Text = displayTitle;
         NowPlayingDetails.Text = string.IsNullOrWhiteSpace(audioItem?.Artist) ? "Unknown artist" : audioItem.Artist;
         AudioHeaderTitle.Text = audioItem?.Album is { Length: > 0 } album ? album : "Now playing";
-        AudioTrackTitle.Text = audioItem?.Title ?? file.Name;
+        AudioTrackTitle.Text = displayTitle;
         AudioTrackArtist.Text = string.IsNullOrWhiteSpace(audioItem?.Artist) ? "Unknown artist" : audioItem.Artist;
         AudioTrackAlbum.Text = string.IsNullOrWhiteSpace(audioItem?.Album) ? "Unknown album" : audioItem.Album;
         UpdateLikeVisuals();
@@ -12335,7 +12367,7 @@ stale records left behind by renamed files).
             !string.IsNullOrWhiteSpace(_selectedMetadataGroup) ? _selectedMetadataGroup :
             !string.IsNullOrWhiteSpace(_selectedFolderPath) ? System.IO.Path.GetFileName(_selectedFolderPath.TrimEnd('\\', '/')) :
             !string.IsNullOrWhiteSpace(audioItem?.Album) ? audioItem.Album : "Library";
-        MiniTrackTitle.Text = audioItem?.Title ?? file.Name;
+        MiniTrackTitle.Text = displayTitle;
         MiniTrackSubtitle.Text = string.IsNullOrWhiteSpace(audioItem?.Artist) ? "" : audioItem.Artist;
         UpdateLibraryNowPlayingBar();
         UpdatePictureInPictureTitle();
