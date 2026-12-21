@@ -6105,19 +6105,16 @@ public sealed partial class HomePage : Page
             }
 
             // No filled background on transport toggles: the active state
-            // is the cover-accent glyph colour (the fill read as a stray
-            // coloured block next to the flat controls).
+            // is the accent glyph (the fill read as a stray coloured block
+            // next to the flat controls). The quote is a filled SVG, so
+            // "on" swaps it to the brand-accent variant instead of tinting.
             button.ClearValue(Control.BackgroundProperty);
-            if (_lyricsShown)
+            button.ClearValue(Control.ForegroundProperty);
+            if (button.Content is Controls.FilledIcon lyricsIcon)
             {
-                button.Foreground = _artworkAccentBrush
-                    ?? (Application.Current.Resources.TryGetValue("BrandAccentBrush", out var resource) && resource is Brush accent
-                        ? accent
-                        : new SolidColorBrush(Microsoft.UI.Colors.White));
-            }
-            else
-            {
-                button.ClearValue(Control.ForegroundProperty);
+                lyricsIcon.Variant = _lyricsShown
+                    ? "Accent"
+                    : button == CenteredLyricsButton ? "White" : "Auto";
             }
 
             AutomationProperties.SetName(button, _lyricsShown ? "Lyrics on" : "Lyrics");
@@ -6835,13 +6832,12 @@ public sealed partial class HomePage : Page
 
             button.Opacity = liked ? 1 : 0.45;
             AutomationProperties.SetName(button, liked ? "Unlike" : "Like");
-            if (liked && _artworkAccentBrush is not null)
+            button.ClearValue(Control.ForegroundProperty);
+            if (button.Content is Controls.FilledIcon heartIcon)
             {
-                button.Foreground = _artworkAccentBrush;
-            }
-            else
-            {
-                button.ClearValue(Control.ForegroundProperty);
+                heartIcon.Variant = liked
+                    ? "Accent"
+                    : button == CenteredLikeButton ? "White" : "Auto";
             }
         }
     }

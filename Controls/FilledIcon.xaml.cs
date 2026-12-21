@@ -38,7 +38,8 @@ public sealed partial class FilledIcon : UserControl
     }
 
     /// <summary>"Auto" (theme: dark glyphs in Light, white in Dark),
-    /// "White" or "Dark" (forced, e.g. over video/cover gradients).</summary>
+    /// "White" or "Dark" (forced, e.g. over video/cover gradients), or
+    /// "Accent" (brand-orange glyphs, e.g. liked/lyrics-on states).</summary>
     public string Variant
     {
         get => (string)GetValue(VariantProperty);
@@ -75,11 +76,15 @@ public sealed partial class FilledIcon : UserControl
             return;
         }
 
-        var dark = string.Equals(Variant, "Dark", StringComparison.OrdinalIgnoreCase)
-            || (!string.Equals(Variant, "White", StringComparison.OrdinalIgnoreCase)
-                && ActualTheme == ElementTheme.Light);
+        var folder = string.Equals(Variant, "Accent", StringComparison.OrdinalIgnoreCase)
+            ? "accent"
+            : string.Equals(Variant, "Dark", StringComparison.OrdinalIgnoreCase)
+                || (!string.Equals(Variant, "White", StringComparison.OrdinalIgnoreCase)
+                    && ActualTheme == ElementTheme.Light)
+                ? "dark"
+                : "white";
         IconImage.Source = new SvgImageSource(
-            new System.Uri($"ms-appx:///Assets/Icons/{(dark ? "dark" : "white")}/{Glyph}.svg"));
+            new System.Uri($"ms-appx:///Assets/Icons/{folder}/{Glyph}.svg"));
         IconImage.Width = IconSize;
         IconImage.Height = IconSize;
     }

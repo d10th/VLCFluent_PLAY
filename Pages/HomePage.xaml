@@ -767,13 +767,13 @@
                         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                             <Button x:Name="AudioNowPlayingLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="LikeButton_Click" AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
-                                <TextBlock Text="&#x2665;" FontFamily="Segoe UI Symbol" FontSize="17" />
+                                <controls:FilledIcon Glyph="heart" Variant="Auto" IconSize="20" />
                             </Button>
                             <Button x:Name="AudioNowPlayingQueueButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xEA37;"
                                     Click="QueueButton_Click" AutomationProperties.Name="Queue" ToolTipService.ToolTip="Queue" />
                             <Button x:Name="AudioNowPlayingLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="MusicLyricsButton_Click" AutomationProperties.Name="Lyrics" ToolTipService.ToolTip="Lyrics">
-                                <FontIcon Glyph="&#xE9B2;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                                <controls:FilledIcon Glyph="text-quote" Variant="Auto" IconSize="22" />
                             </Button>
                             <Button x:Name="AudioNowPlayingOutputButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device" ToolTipService.ToolTip="Audio output device">
@@ -1302,7 +1302,7 @@
                             <Button x:Name="CenteredLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="LikeButton_Click"
                                     AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
-                                <TextBlock Text="&#x2665;" FontFamily="Segoe UI Symbol" FontSize="17" />
+                                <controls:FilledIcon Glyph="heart" Variant="White" IconSize="20" />
                             </Button>
                             <Button x:Name="CenteredQueueButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Content="&#xEA37;" Click="QueueButton_Click"
@@ -1310,7 +1310,7 @@
                             <Button x:Name="CenteredLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="MusicLyricsButton_Click" AutomationProperties.Name="Lyrics"
                                     ToolTipService.ToolTip="Lyrics">
-                                <FontIcon Glyph="&#xE9B2;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                                <controls:FilledIcon Glyph="text-quote" Variant="White" IconSize="22" />
                             </Button>
                             <Button x:Name="CenteredOutputButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device"
@@ -1469,7 +1469,7 @@
                             <Button x:Name="ImmersiveLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="LikeButton_Click" AutomationProperties.Name="Like"
                                     ToolTipService.ToolTip="Like">
-                                <TextBlock Text="&#x2665;" FontFamily="Segoe UI Symbol" FontSize="17" />
+                                <controls:FilledIcon Glyph="heart" Variant="Auto" IconSize="20" />
                             </Button>
                             <Button x:Name="ImmersiveQueueButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xEA37;"
                                     Click="QueueButton_Click" AutomationProperties.Name="Queue"
@@ -1477,7 +1477,7 @@
                             <Button x:Name="ImmersiveLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="ImmersiveLyricsButton_Click" AutomationProperties.Name="Lyrics"
                                     ToolTipService.ToolTip="Lyrics">
-                                <FontIcon Glyph="&#xE9B2;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                                <controls:FilledIcon Glyph="text-quote" Variant="Auto" IconSize="22" />
                             </Button>
                             <Button x:Name="ImmersiveOutputButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device"
@@ -1917,7 +1917,7 @@
                         <Button x:Name="MusicLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
                                 Click="MusicLyricsButton_Click" AutomationProperties.Name="Lyrics"
                                 ToolTipService.ToolTip="Lyrics">
-                            <FontIcon Glyph="&#xE9B2;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                            <controls:FilledIcon Glyph="text-quote" Variant="Auto" IconSize="22" />
                         </Button>
                         <Button x:Name="MusicQueueButton" Style="{StaticResource PlayerIconButtonStyle}"
                                 Content="&#xEA37;" Click="QueueButton_Click"
