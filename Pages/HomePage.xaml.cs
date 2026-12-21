@@ -174,12 +174,23 @@ public sealed partial class HomePage : Page
     private readonly List<double> _centeredWaveformBaseHeights = new();
     private readonly List<Rectangle> _audioNowPlayingWaveformBars = new();
     private readonly List<double> _audioNowPlayingWaveformBaseHeights = new();
+    private readonly List<Rectangle> _compactMusicWaveformBars = new();
+    private readonly List<double> _compactMusicWaveformBaseHeights = new();
+    private readonly List<Rectangle> _compactArtWaveformBars = new();
+    private readonly List<double> _compactArtWaveformBaseHeights = new();
+    private readonly List<Rectangle> _compactStripWaveformBars = new();
+    private readonly List<double> _compactStripWaveformBaseHeights = new();
+    private string _compactMode = "Standard";
+    private bool _compactArtPointerOver;
     private Brush? _artworkAccentBrush;
     private Brush? _immersiveGradientBrush;
 
     private double _lastImmersiveWaveformWidth = -1;
     private double _lastCenteredWaveformWidth = -1;
     private double _lastAudioNowPlayingWaveformWidth = -1;
+    private double _lastCompactMusicWaveformWidth = -1;
+    private double _lastCompactArtWaveformWidth = -1;
+    private double _lastCompactStripWaveformWidth = -1;
 
     private float[]? _waveformBuckets;
     private double _waveformBpm;
@@ -331,7 +342,23 @@ public sealed partial class HomePage : Page
             BuildBarsInto(AudioNowPlayingWaveformTrack, AudioNowPlayingWaveformBars, _audioNowPlayingWaveformBars, _audioNowPlayingWaveformBaseHeights, ref _lastAudioNowPlayingWaveformWidth);
         }
 
-        // No compact waveform: video PiP seeks with CompactTimelineSlider.
+        if (CompactMusicWaveformTrack is not null)
+        {
+            BuildBarsInto(CompactMusicWaveformTrack, CompactMusicWaveformBars, _compactMusicWaveformBars, _compactMusicWaveformBaseHeights, ref _lastCompactMusicWaveformWidth);
+        }
+
+        if (CompactArtWaveformTrack is not null)
+        {
+            BuildBarsInto(CompactArtWaveformTrack, CompactArtWaveformBars, _compactArtWaveformBars, _compactArtWaveformBaseHeights, ref _lastCompactArtWaveformWidth);
+        }
+
+        if (CompactStripWaveformTrack is not null)
+        {
+            BuildBarsInto(CompactStripWaveformTrack, CompactStripWaveformBars, _compactStripWaveformBars, _compactStripWaveformBaseHeights, ref _lastCompactStripWaveformWidth);
+        }
+
+        // Video PiP seeks with CompactTimelineSlider; music compact uses
+        // the waveform strip above like every other music surface.
     }
 
     private void BuildBarsInto(Grid track, StackPanel barsPanel, List<Rectangle> bars, List<double> baseHeights, ref double lastWidth)
@@ -405,6 +432,9 @@ public sealed partial class HomePage : Page
         ApplyWaveformPulse(_immersiveWaveformBars, _immersiveWaveformBaseHeights, pulse);
         ApplyWaveformPulse(_centeredWaveformBars, _centeredWaveformBaseHeights, pulse);
         ApplyWaveformPulse(_audioNowPlayingWaveformBars, _audioNowPlayingWaveformBaseHeights, pulse);
+        ApplyWaveformPulse(_compactMusicWaveformBars, _compactMusicWaveformBaseHeights, pulse);
+        ApplyWaveformPulse(_compactArtWaveformBars, _compactArtWaveformBaseHeights, pulse);
+        ApplyWaveformPulse(_compactStripWaveformBars, _compactStripWaveformBaseHeights, pulse);
 
     }
 
@@ -430,6 +460,9 @@ public sealed partial class HomePage : Page
         PositionPlayhead(ImmersivePlayhead, ImmersiveWaveformTrack, ratio);
         PositionPlayhead(CenteredPlayhead, CenteredWaveformTrack, ratio);
         PositionPlayhead(AudioNowPlayingPlayhead, AudioNowPlayingWaveformTrack, ratio);
+        PositionPlayhead(CompactMusicPlayhead, CompactMusicWaveformTrack, ratio);
+        PositionPlayhead(CompactArtPlayhead, CompactArtWaveformTrack, ratio);
+        PositionPlayhead(CompactStripPlayhead, CompactStripWaveformTrack, ratio);
 
     }
 
@@ -724,6 +757,33 @@ public sealed partial class HomePage : Page
         UpdateWaveform(GetPlaybackRatio());
     }
 
+    private void CompactMusicWaveformTrack_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (Math.Abs(e.NewSize.Width - _lastCompactMusicWaveformWidth) > 8)
+        {
+            BuildWaveform();
+        }
+        UpdateWaveform(GetPlaybackRatio());
+    }
+
+    private void CompactArtWaveformTrack_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (Math.Abs(e.NewSize.Width - _lastCompactArtWaveformWidth) > 8)
+        {
+            BuildWaveform();
+        }
+        UpdateWaveform(GetPlaybackRatio());
+    }
+
+    private void CompactStripWaveformTrack_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (Math.Abs(e.NewSize.Width - _lastCompactStripWaveformWidth) > 8)
+        {
+            BuildWaveform();
+        }
+        UpdateWaveform(GetPlaybackRatio());
+    }
+
     private void CompactTimelineSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
         if (_isUpdatingTimeline || _isSeeking)
@@ -758,6 +818,9 @@ public sealed partial class HomePage : Page
             Windows.UI.Color.FromArgb(89, 255, 255, 255));
         ColorWaveformBars(_waveformBars, ratio, themePlayed, WaveformIdleBrush);
         ColorWaveformBars(_audioNowPlayingWaveformBars, ratio, themePlayed, WaveformIdleBrush);
+        ColorWaveformBars(_compactMusicWaveformBars, ratio, themePlayed, WaveformIdleBrush);
+        ColorWaveformBars(_compactArtWaveformBars, ratio, immersivePlayed, immersiveIdle);
+        ColorWaveformBars(_compactStripWaveformBars, ratio, themePlayed, WaveformIdleBrush);
         ColorWaveformBars(_immersiveWaveformBars, ratio, immersivePlayed, immersiveIdle);
         ColorWaveformBars(_centeredWaveformBars, ratio, immersivePlayed, immersiveIdle);
     }
@@ -1654,6 +1717,11 @@ public sealed partial class HomePage : Page
             AudioNowPlayingMuteButton.Content = MakeFilledIcon(glyphName, "Auto", 20);
         }
 
+        if (CompactArtMuteButton is not null)
+        {
+            CompactArtMuteButton.Content = MakeFilledIcon(glyphName, "White", 20);
+        }
+
         AutomationProperties.SetName(MuteButton, name);
         AutomationProperties.SetName(CompactMuteButton, name);
         if (ImmersiveMuteButton is not null)
@@ -1674,6 +1742,11 @@ public sealed partial class HomePage : Page
         if (AudioNowPlayingMuteButton is not null)
         {
             AutomationProperties.SetName(AudioNowPlayingMuteButton, name);
+        }
+
+        if (CompactArtMuteButton is not null)
+        {
+            AutomationProperties.SetName(CompactArtMuteButton, name);
         }
     }
 
@@ -4954,6 +5027,7 @@ public sealed partial class HomePage : Page
         if (_isAudioPlayback)
         {
             CompactChrome.Visibility = Visibility.Collapsed;
+            UpdateCompactArtControlsVisibility();
             return;
         }
 
@@ -5642,8 +5716,10 @@ public sealed partial class HomePage : Page
             presenter.IsMinimizable = false;
             // Music compact is a small strip (cover + title + trio), so it
             // is allowed to shrink well below the video PiP minimum.
-            presenter.PreferredMinimumWidth = _isAudioPlayback ? 420 : 640;
-            presenter.PreferredMinimumHeight = _isAudioPlayback ? 180 : 260;
+            // Music compact adapts down to a slim strip (Spotify-style),
+            // so its minimum is far smaller than the video PiP minimum.
+            presenter.PreferredMinimumWidth = _isAudioPlayback ? 340 : 640;
+            presenter.PreferredMinimumHeight = _isAudioPlayback ? 80 : 260;
             window.AppWindow.SetPresenter(presenter);
         }
         catch
@@ -5936,7 +6012,162 @@ public sealed partial class HomePage : Page
             CompactMusicArtist.Text = AudioTrackArtist.Text;
             CompactMusicCoverImage.Source = AudioCoverImage.Source;
             CompactMusicCoverImage.Visibility = AudioCoverImage.Visibility;
+            if (CompactArtTitle is not null)
+            {
+                CompactArtTitle.Text = AudioTrackTitle.Text;
+                CompactArtArtist.Text = AudioTrackArtist.Text;
+                CompactArtCoverImage.Source = AudioCoverImage.Source;
+                CompactArtCoverImage.Visibility = AudioCoverImage.Visibility;
+                CompactArtAmbientImage.Source = AudioCoverImage.Source;
+                CompactArtAmbientImage.Visibility = AudioCoverImage.Visibility;
+            }
+
+            if (CompactStripTitle is not null)
+            {
+                CompactStripTitle.Text = AudioTrackTitle.Text;
+                CompactStripArtist.Text = AudioTrackArtist.Text;
+                CompactStripCoverImage.Source = AudioCoverImage.Source;
+                CompactStripCoverImage.Visibility = AudioCoverImage.Visibility;
+            }
+
+            ApplyCompactMode(CompactMusicPanel.ActualWidth, CompactMusicPanel.ActualHeight);
         }
+    }
+
+    /// <summary>Adaptive compact layout (Spotify-style): tall windows show
+    /// the artwork mode, short/wide windows collapse to the strip, and
+    /// medium heights use the standard miniplayer. Very narrow strips
+    /// additionally drop the like/lyrics actions.</summary>
+    private void CompactMusicPanel_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        ApplyCompactMode(e.NewSize.Width, e.NewSize.Height);
+
+    /// <summary>Strip sub-layout: a separate centred transport row only
+    /// when the strip is tall enough for it; below that the transport
+    /// stays inline so play/prev/next never disappear.</summary>
+    private void ApplyStripLayout(double height)
+    {
+        if (CompactStripTransportRow is null || CompactStripInlineTransport is null)
+        {
+            return;
+        }
+
+        var separateRow = height >= 170;
+        CompactStripTransportRow.Visibility = separateRow ? Visibility.Visible : Visibility.Collapsed;
+        CompactStripInlineTransport.Visibility = separateRow ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ApplyCompactMode(double width, double height)
+    {
+        if (CompactStandardMode is null || CompactArtworkMode is null || CompactStripMode is null)
+        {
+            return;
+        }
+
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        var mode = height < 150 ? "Strip" : height >= 240 ? "Artwork" : "Standard";
+        _compactMode = mode;
+        ApplyStripLayout(height);
+        CompactStandardMode.Visibility = mode == "Standard" ? Visibility.Visible : Visibility.Collapsed;
+        CompactArtworkMode.Visibility = mode == "Artwork" ? Visibility.Visible : Visibility.Collapsed;
+        CompactStripMode.Visibility = mode == "Strip" ? Visibility.Visible : Visibility.Collapsed;
+        if (CompactStripLikeButton is not null)
+        {
+            var narrow = width < 430;
+            CompactStripLikeButton.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+            CompactStripLyricsButton.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        if (mode == "Artwork" && CompactArtCoverBorder is not null && CompactArtArea is not null)
+        {
+            var side = Math.Max(120, Math.Min(CompactArtArea.ActualWidth, CompactArtArea.ActualHeight) * 0.62);
+            CompactArtCoverBorder.Width = side;
+            CompactArtCoverBorder.Height = side;
+            if (CompactArtArtwork is not null)
+            {
+                CompactArtArtwork.Width = side;
+                CompactArtArtwork.Height = side;
+            }
+        }
+
+        UpdateCompactArtControlsVisibility();
+        UpdateCompactLyricsOverlay();
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            BuildWaveform();
+            UpdateWaveform(GetPlaybackRatio());
+            PositionPlayheads(
+                TimeSpan.FromMilliseconds(CurrentPositionMs),
+                TimeSpan.FromMilliseconds(CurrentDurationMs));
+        });
+    }
+
+    private void UpdateCompactArtControlsVisibility()
+    {
+        if (CompactArtControls is null)
+        {
+            return;
+        }
+
+        var show = _compactMode == "Artwork"
+            && (_compactArtPointerOver || !IsPlaybackPlaying || _isSeeking);
+        CompactArtControls.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void CompactArtArea_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        _compactArtPointerOver = true;
+        UpdateCompactArtControlsVisibility();
+    }
+
+    private void CompactArtArea_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        _compactArtPointerOver = false;
+        UpdateCompactArtControlsVisibility();
+    }
+
+    /// <summary>Artwork-mode lyrics toggle: shows/hides the compact lyrics
+    /// overlay (current + next lines over the artwork) in place.</summary>
+    private void CompactArtLyricsButton_Click(object sender, RoutedEventArgs e)
+    {
+        _lyricsShown = !_lyricsShown;
+        UpdateLyricsToggleVisual();
+        UpdateCompactLyricsOverlay();
+    }
+
+    private void UpdateCompactLyricsOverlay()
+    {
+        if (CompactLyricsOverlay is null)
+        {
+            return;
+        }
+
+        var show = _lyricsShown && _compactMode == "Artwork";
+        CompactLyricsOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (CompactArtCoverBorder is not null)
+        {
+            CompactArtCoverBorder.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        }
+        if (!show || CompactLyricsNow is null || CompactLyricsNext is null)
+        {
+            return;
+        }
+
+        if (_currentLyrics is null || _currentLyrics.Count == 0)
+        {
+            CompactLyricsNow.Text = _lyricsNotFound ? "No lyrics found" : "Loading lyrics…";
+            CompactLyricsNext.Text = string.Empty;
+            return;
+        }
+
+        var index = Math.Clamp(_currentLyricsLineIndex, 0, _currentLyrics.Count - 1);
+        CompactLyricsNow.Text = _currentLyrics[index].Text;
+        CompactLyricsNext.Text = index + 1 < _currentLyrics.Count
+            ? _currentLyrics[index + 1].Text
+            : string.Empty;
     }
 
     private void UpdatePanelTransportStates()
@@ -6012,6 +6243,52 @@ public sealed partial class HomePage : Page
                 _ => "Repeat off"
             });
         }
+
+        if (CompactMusicShuffleButton is not null)
+        {
+            CompactMusicShuffleButton.Opacity = _shuffleEnabled ? 1 : 0.65;
+            AutomationProperties.SetName(CompactMusicShuffleButton, _shuffleEnabled ? "Shuffle on" : "Shuffle off");
+        }
+
+        if (CompactMusicRepeatButton is not null)
+        {
+            CompactMusicRepeatButton.Opacity = _repeatMode == 0 ? 0.65 : 1;
+            CompactMusicRepeatBadge.Visibility = _repeatMode == 2 ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(CompactMusicRepeatButton, _repeatMode switch
+            {
+                1 => "Repeat all",
+                2 => "Repeat one",
+                _ => "Repeat off"
+            });
+        }
+
+        if (CompactArtShuffleButton is not null)
+        {
+            CompactArtShuffleButton.Opacity = _shuffleEnabled ? 1 : 0.65;
+            AutomationProperties.SetName(CompactArtShuffleButton, _shuffleEnabled ? "Shuffle on" : "Shuffle off");
+        }
+
+        if (CompactArtRepeatButton is not null)
+        {
+            CompactArtRepeatButton.Opacity = _repeatMode == 0 ? 0.65 : 1;
+            CompactArtRepeatBadge.Visibility = _repeatMode == 2 ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetName(CompactArtRepeatButton, _repeatMode switch
+            {
+                1 => "Repeat all",
+                2 => "Repeat one",
+                _ => "Repeat off"
+            });
+        }
+    }
+
+    /// <summary>Compact lyrics button: expand back to the full player with
+    /// the lyrics surface showing (the compact window stays too small for
+    /// permanent lyrics, like Spotify's miniplayer lyrics button).</summary>
+    private void CompactMusicLyricsButton_Click(object sender, RoutedEventArgs e)
+    {
+        _lyricsShown = true;
+        UpdateLyricsToggleVisual();
+        ClosePictureInPicture(showFullPlayer: true);
     }
 
 
@@ -6097,7 +6374,7 @@ public sealed partial class HomePage : Page
 
     private void UpdateLyricsToggleVisual()
     {
-        foreach (var button in new[] { MusicLyricsButton, CenteredLyricsButton, ImmersiveLyricsButton, AudioNowPlayingLyricsButton })
+        foreach (var button in new[] { MusicLyricsButton, CenteredLyricsButton, ImmersiveLyricsButton, AudioNowPlayingLyricsButton, CompactMusicLyricsButton, CompactArtLyricsButton, CompactArtLyricsInfoButton, CompactStripLyricsButton })
         {
             if (button is null)
             {
@@ -6114,7 +6391,7 @@ public sealed partial class HomePage : Page
             {
                 lyricsIcon.Variant = _lyricsShown
                     ? "Accent"
-                    : button == CenteredLyricsButton ? "White" : "Auto";
+                    : button == CenteredLyricsButton || button == CompactArtLyricsButton || button == CompactArtLyricsInfoButton ? "White" : "Auto";
             }
 
             AutomationProperties.SetName(button, _lyricsShown ? "Lyrics on" : "Lyrics");
@@ -6392,7 +6669,7 @@ public sealed partial class HomePage : Page
 
         _artworkAccentBrush = brush;
 
-        foreach (var playhead in new[] { MusicPlayhead, ImmersivePlayhead, CenteredPlayhead, AudioNowPlayingPlayhead })
+        foreach (var playhead in new[] { MusicPlayhead, ImmersivePlayhead, CenteredPlayhead, AudioNowPlayingPlayhead, CompactMusicPlayhead, CompactArtPlayhead, CompactStripPlayhead })
         {
             if (playhead is not null)
             {
@@ -6823,21 +7100,24 @@ public sealed partial class HomePage : Page
     private void UpdateLikeVisuals()
     {
         var liked = _currentFile is not null && LoadLikedTracks().Contains(_currentFile.Path);
-        foreach (var button in new[] { CenteredLikeButton, ImmersiveLikeButton, AudioNowPlayingLikeButton })
+        foreach (var button in new[] { CenteredLikeButton, ImmersiveLikeButton, AudioNowPlayingLikeButton, CompactMusicLikeButton, CompactArtLikeButton, CompactStripLikeButton })
         {
             if (button is null)
             {
                 continue;
             }
 
-            button.Opacity = liked ? 1 : 0.45;
+            // Unliked = outlined heart at full strength; liked = filled
+            // heart in the system accent.
+            button.Opacity = 1;
             AutomationProperties.SetName(button, liked ? "Unlike" : "Like");
             button.ClearValue(Control.ForegroundProperty);
             if (button.Content is Controls.FilledIcon heartIcon)
             {
+                heartIcon.Glyph = liked ? "heart" : "heart-outline";
                 heartIcon.Variant = liked
                     ? "Accent"
-                    : button == CenteredLikeButton ? "White" : "Auto";
+                    : button == CenteredLikeButton || button == CompactArtLikeButton ? "White" : "Auto";
             }
         }
     }
@@ -6926,6 +7206,7 @@ public sealed partial class HomePage : Page
 
         UpdateImmersiveLyricsSurface();
         UpdateLyricsHighlight(TimeSpan.FromMilliseconds(CurrentPositionMs));
+        UpdateCompactLyricsOverlay();
     }
 
     /// <summary>Synced lyric lines are tappable: clicking seeks the song to
@@ -7000,6 +7281,7 @@ public sealed partial class HomePage : Page
         }
 
         _currentLyricsLineIndex = index;
+        UpdateCompactLyricsOverlay();
         RestyleLyricsBlocks(_immersiveLyricsBlocks, index, heavyActive: true);
         if (index >= 0)
         {
@@ -9549,6 +9831,26 @@ a track whose embedded album tag names a different project)
         {
             AudioNowPlayingDurationText.Text = duration;
         }
+
+        if (CompactMusicPositionText is not null)
+        {
+            CompactMusicPositionText.Text = position;
+        }
+
+        if (CompactMusicDurationText is not null)
+        {
+            CompactMusicDurationText.Text = duration;
+        }
+
+        if (CompactArtPositionText is not null)
+        {
+            CompactArtPositionText.Text = position;
+        }
+
+        if (CompactArtDurationText is not null)
+        {
+            CompactArtDurationText.Text = duration;
+        }
     }
 
     private void TimelineSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
@@ -9594,14 +9896,28 @@ a track whose embedded album tag names a different project)
     private static Controls.FilledIcon MakeFilledIcon(string glyph, string variant, double size) =>
         new() { Glyph = glyph, Variant = variant, IconSize = size };
 
+    private string? _lastPlayGlyphName;
+
     private void UpdatePlayButton()
     {
         var isPlaying = IsPlaybackPlaying;
+        // UpdatePlaybackTimeline runs on the ~250ms playback timer and
+        // calls this every tick. Reassigning Button.Content with a fresh
+        // FilledIcon every tick made every play/pause glyph (main window,
+        // video player and compact alike) blink: the new SvgImageSource
+        // paints blank for a frame while it loads. Only swap on an actual
+        // play-state change.
+        var glyphName = isPlaying ? "pause" : "play";
+        if (string.Equals(_lastPlayGlyphName, glyphName, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastPlayGlyphName = glyphName;
         // Filled Fluent glyphs (the font's play/pause are outline-drawn).
         // White where the button sits on the accent pill or the cover
         // gradient; Auto (theme) on flat themed surfaces.
         var name = isPlaying ? "Pause" : "Play";
-        var glyphName = isPlaying ? "pause" : "play";
         PlayButton.Content = MakeFilledIcon(glyphName, "White", 20);
         MiniPlayButton.Content = MakeFilledIcon(glyphName, "White", 20);
         CompactPlayButton.Content = MakeFilledIcon(glyphName, "White", 20);
@@ -9613,7 +9929,22 @@ a track whose embedded album tag names a different project)
 
         if (CompactMusicPlayButton is not null)
         {
-            CompactMusicPlayButton.Content = MakeFilledIcon(glyphName, "Auto", 20);
+            CompactMusicPlayButton.Content = MakeFilledIcon(glyphName, "Auto", 28);
+        }
+
+        if (CompactArtPlayButton is not null)
+        {
+            CompactArtPlayButton.Content = MakeFilledIcon(glyphName, "White", 36);
+        }
+
+        if (CompactStripPlayButton is not null)
+        {
+            CompactStripPlayButton.Content = MakeFilledIcon(glyphName, "Auto", 28);
+        }
+
+        if (CompactStripInlinePlayButton is not null)
+        {
+            CompactStripInlinePlayButton.Content = MakeFilledIcon(glyphName, "Auto", 28);
         }
 
         if (MusicPlayButton is not null)
@@ -9642,6 +9973,21 @@ a track whose embedded album tag names a different project)
         if (CompactMusicPlayButton is not null)
         {
             AutomationProperties.SetName(CompactMusicPlayButton, name);
+        }
+
+        if (CompactArtPlayButton is not null)
+        {
+            AutomationProperties.SetName(CompactArtPlayButton, name);
+        }
+
+        if (CompactStripPlayButton is not null)
+        {
+            AutomationProperties.SetName(CompactStripPlayButton, name);
+        }
+
+        if (CompactStripInlinePlayButton is not null)
+        {
+            AutomationProperties.SetName(CompactStripInlinePlayButton, name);
         }
 
         if (MusicPlayButton is not null)
@@ -13019,6 +13365,36 @@ stale records left behind by renamed files).
             CompactMusicNextButton.IsEnabled = NextButton.IsEnabled;
         }
 
+        if (CompactArtPrevButton is not null)
+        {
+            CompactArtPrevButton.IsEnabled = PreviousButton.IsEnabled;
+        }
+
+        if (CompactArtNextButton is not null)
+        {
+            CompactArtNextButton.IsEnabled = NextButton.IsEnabled;
+        }
+
+        if (CompactStripPrevButton is not null)
+        {
+            CompactStripPrevButton.IsEnabled = PreviousButton.IsEnabled;
+        }
+
+        if (CompactStripNextButton is not null)
+        {
+            CompactStripNextButton.IsEnabled = NextButton.IsEnabled;
+        }
+
+        if (CompactStripInlinePrevButton is not null)
+        {
+            CompactStripInlinePrevButton.IsEnabled = PreviousButton.IsEnabled;
+        }
+
+        if (CompactStripInlineNextButton is not null)
+        {
+            CompactStripInlineNextButton.IsEnabled = NextButton.IsEnabled;
+        }
+
         if (MusicPreviousButton is not null)
         {
             MusicPreviousButton.IsEnabled = PreviousButton.IsEnabled;
@@ -13076,6 +13452,21 @@ stale records left behind by renamed files).
         if (CompactMusicPlayButton is not null)
         {
             CompactMusicPlayButton.IsEnabled = hasSource;
+        }
+
+        if (CompactArtPlayButton is not null)
+        {
+            CompactArtPlayButton.IsEnabled = hasSource;
+        }
+
+        if (CompactStripPlayButton is not null)
+        {
+            CompactStripPlayButton.IsEnabled = hasSource;
+        }
+
+        if (CompactStripInlinePlayButton is not null)
+        {
+            CompactStripInlinePlayButton.IsEnabled = hasSource;
         }
         TimelineSlider.IsEnabled = hasSource;
         FullScreenButton.IsEnabled = hasSource;

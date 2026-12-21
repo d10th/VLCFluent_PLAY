@@ -78,13 +78,28 @@
                 Grid.Column="1"
                 Padding="32,0,32,32"
                 HorizontalContentAlignment="Left"
-                HorizontalScrollBarVisibility="Disabled">
+                HorizontalScrollBarVisibility="Disabled"
+                ViewChanged="SettingsScrollViewer_ViewChanged">
                 <StackPanel
                     x:Name="SettingsContentHost"
                     MaxWidth="1200"
                     HorizontalAlignment="Left"
                     Spacing="{StaticResource SettingsCardSpacing}" />
             </ScrollViewer>
+
+            <!-- Drop shadow under the sticky settings header (same smooth-
+                 canvas treatment as the library): fades in on scroll. -->
+            <Border x:Name="SettingsHeaderShadow" Grid.Column="1" Canvas.ZIndex="2" Height="14"
+                    VerticalAlignment="Top" IsHitTestVisible="False" Opacity="0">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <!-- Near-invisible: just enough to separate the pinned
+                             header from content sliding under it. -->
+                        <GradientStop Offset="0" Color="#14000000" />
+                        <GradientStop Offset="1" Color="#00000000" />
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
         </Grid>
     </Grid>
 </Page>

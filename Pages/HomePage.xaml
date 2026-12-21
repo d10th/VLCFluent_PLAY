@@ -1153,7 +1153,9 @@
                 VerticalAlignment="Top" IsHitTestVisible="False" Opacity="0" Visibility="Collapsed">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Offset="0" Color="#40000000" />
+                    <!-- Near-invisible: just enough to separate the pinned
+                         header from content sliding under it. -->
+                    <GradientStop Offset="0" Color="#14000000" />
                     <GradientStop Offset="1" Color="#00000000" />
                 </LinearGradientBrush>
             </Border.Background>
@@ -1494,47 +1496,350 @@
                     </Grid>
                 </StackPanel>
             </Grid>
-            <!-- Compact music player: the Now Playing panel in miniature
-                 (cover left, title/artist and prev/play/next beside it, app
-                 icon returns to the main window). The auto-hiding compact
-                 chrome (seek/volume/close) still overlays it. -->
+            <!-- Compact music player (Spotify miniplayer layout, in PLAY's
+                 design language): small cover + title/artist with
+                 like/lyrics/queue/expand/close actions on top, centred
+                 transport (shuffle/prev/play/next/repeat) below, and the
+                 waveform seek strip along the bottom with elapsed/total
+                 times. The top row drags the window. -->
             <Border x:Name="CompactMusicPanel" Grid.RowSpan="2" Visibility="Collapsed"
-                    Margin="12" Padding="12" CornerRadius="16"
+                    Margin="12,12,12,0" Padding="0" CornerRadius="16"
+                    SizeChanged="CompactMusicPanel_SizeChanged"
                     Style="{StaticResource PlayTransportStyle}" Background="{ThemeResource CompactPanelTintBrush}">
-                <Grid ColumnSpacing="16">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Border x:Name="CompactMusicCoverBorder" Width="154" Height="154" CornerRadius="12" VerticalAlignment="Center"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                            Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                <!-- Standard miniplayer layout (medium heights). The
+                     Artwork and Strip modes below are siblings shown by
+                     CompactMusicPanel_SizeChanged instead (adaptive,
+                     like Spotify's compact view). -->
+                <Grid>
+                <!-- Drag handle: the small grip at the top centre (like
+                     Spotify's compact view). It's a real drag surface
+                     (same handlers as the top rows) dressed as a pill,
+                     so grabbing the grip itself moves the window. -->
+                <Button x:Name="CompactDragHandle" Width="36" Height="18" Padding="0" BorderThickness="0"
+                        Background="Transparent" CornerRadius="9"
+                        HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,2,0,0"
+                        Canvas.ZIndex="5"
+                        PointerPressed="CompactTopBar_PointerPressed" PointerMoved="CompactTopBar_PointerMoved"
+                        PointerReleased="CompactTopBar_PointerReleased" PointerCanceled="CompactTopBar_PointerReleased"
+                        AutomationProperties.Name="Drag to move compact view">
+                    <Border Width="36" Height="5" CornerRadius="3" IsHitTestVisible="False">
+                        <Border.Background>
+                            <SolidColorBrush Color="#80FFFFFF" />
+                        </Border.Background>
+                    </Border>
+                </Button>
+                <Grid x:Name="CompactStandardMode" Margin="16,18,16,14">
+                <Grid RowSpacing="10">
+                    <!-- Middle row stretches so the transport centres in
+                         taller windows instead of packing at the top. -->
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid ColumnSpacing="12" VerticalAlignment="Center"
+                            PointerPressed="CompactTopBar_PointerPressed"
+                            PointerMoved="CompactTopBar_PointerMoved"
+                            PointerReleased="CompactTopBar_PointerReleased"
+                            PointerCanceled="CompactTopBar_PointerReleased">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="CompactMusicCoverBorder" Width="56" Height="56" CornerRadius="8" VerticalAlignment="Center"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                            <Grid>
+                                <controls:PlayerArtwork x:Name="CompactMusicArtwork" Width="56" Height="56" />
+                                <Image x:Name="CompactMusicCoverImage" Stretch="UniformToFill" Visibility="Collapsed" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock x:Name="CompactMusicTitle" Text="Track title" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="CompactMusicArtist" Text="Unknown artist" FontSize="13"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                            <Button x:Name="CompactMusicLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="LikeButton_Click" AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
+                                <controls:FilledIcon Glyph="heart-outline" Variant="Auto" IconSize="20" />
+                            </Button>
+                            <Button x:Name="CompactMusicLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="CompactMusicLyricsButton_Click" AutomationProperties.Name="Lyrics" ToolTipService.ToolTip="Lyrics">
+                                <controls:FilledIcon Glyph="text-quote" Variant="Auto" IconSize="22" />
+                            </Button>
+                            <Button x:Name="CompactMusicQueueButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xEA37;"
+                                    Click="QueueButton_Click" AutomationProperties.Name="Queue" ToolTipService.ToolTip="Queue" />
+                            <Button x:Name="CompactMusicExpandButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="RestorePlayerButton_Click" AutomationProperties.Name="Expand player" ToolTipService.ToolTip="Expand player">
+                                <controls:FilledIcon Glyph="full-screen-maximize" Variant="Auto" IconSize="18" />
+                            </Button>
+                            <Button x:Name="CompactMusicCloseButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE711;"
+                                    Click="ClosePictureInPictureButton_Click" AutomationProperties.Name="Close compact view" ToolTipService.ToolTip="Close compact view" />
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Button x:Name="CompactMusicShuffleButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Click="PanelShuffleButton_Click" AutomationProperties.Name="Shuffle off" ToolTipService.ToolTip="Shuffle">
+                            <controls:FilledIcon Glyph="arrow-shuffle" Variant="Auto" IconSize="16" />
+                        </Button>
+                        <Button x:Name="CompactMusicPrevButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                IsEnabled="False" Click="PreviousButton_Click" AutomationProperties.Name="Previous">
+<controls:FilledIcon Glyph="previous" Variant="Auto" IconSize="20" /></Button>
+                        <Button x:Name="CompactMusicPlayButton" Style="{StaticResource PlayerIconButtonStyle}" Width="54" Height="48" FontSize="28" Content="&#xE768;"
+                                IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
+                        <Button x:Name="CompactMusicNextButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next">
+<controls:FilledIcon Glyph="next" Variant="Auto" IconSize="20" /></Button>
                         <Grid>
-                            <controls:PlayerArtwork x:Name="CompactMusicArtwork" Width="154" Height="154" />
-                            <Image x:Name="CompactMusicCoverImage" Stretch="UniformToFill" Visibility="Collapsed" IsHitTestVisible="False" />
+                            <Button x:Name="CompactMusicRepeatButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="PanelRepeatButton_Click" AutomationProperties.Name="Repeat off" ToolTipService.ToolTip="Repeat">
+                                <controls:FilledIcon Glyph="arrow-repeat-all" Variant="Auto" IconSize="16" />
+                            </Button>
+                            <TextBlock x:Name="CompactMusicRepeatBadge" Text="1" FontSize="10" FontWeight="SemiBold"
+                                       HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,3,0"
+                                       Foreground="{ThemeResource BrandAccentBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
+                        </Grid>
+                    </StackPanel>
+                    <Grid Grid.Row="2" ColumnSpacing="8" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="CompactMusicPositionText" Text="00:00" FontSize="11" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <Grid x:Name="CompactMusicWaveformTrack" Grid.Column="1" Height="28" VerticalAlignment="Center"
+                              SizeChanged="CompactMusicWaveformTrack_SizeChanged"
+                              PointerPressed="WaveformTrack_PointerPressed" PointerMoved="WaveformTrack_PointerMoved"
+                              PointerReleased="WaveformTrack_PointerReleased" PointerCaptureLost="WaveformTrack_PointerCaptureLost">
+                            <Border Height="22" CornerRadius="4" IsHitTestVisible="False" />
+                            <StackPanel x:Name="CompactMusicWaveformBars" Orientation="Horizontal" Spacing="2"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                            <Border x:Name="CompactMusicPlayhead" Width="4" Height="26" CornerRadius="2"
+                                    Background="{ThemeResource BrandAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    IsHitTestVisible="False" />
+                        </Grid>
+                        <TextBlock x:Name="CompactMusicDurationText" Grid.Column="2" Text="00:00" FontSize="11" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </Grid>
+                </Grid>
+                </Grid>
+                <!-- Artwork mode (taller windows, Spotify-style): ambient
+                     cover backdrop, centred artwork, hover transport
+                     cluster over it, waveform + times at its bottom, and
+                     a black title/info bar. PLAY adds what Spotify's
+                     compact view lacks: a lyrics overlay (current + next
+                     lines) over the artwork via the quote buttons. -->
+                <Grid x:Name="CompactArtworkMode" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid x:Name="CompactArtArea"
+                          PointerEntered="CompactArtArea_PointerEntered" PointerExited="CompactArtArea_PointerExited">
+                        <Image x:Name="CompactArtAmbientImage" Stretch="UniformToFill" Opacity="0.5" IsHitTestVisible="False" />
+                        <Border IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Offset="0" Color="#40000000" />
+                                    <GradientStop Offset="1" Color="#B3000000" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <Border x:Name="CompactArtCoverBorder" Width="220" Height="220" CornerRadius="12"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                            <Grid>
+                                <controls:PlayerArtwork x:Name="CompactArtArtwork" Width="220" Height="220" />
+                                <Image x:Name="CompactArtCoverImage" Stretch="UniformToFill" Visibility="Collapsed" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <StackPanel x:Name="CompactLyricsOverlay" Visibility="Collapsed"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center" Margin="36,0" Spacing="12">
+                            <TextBlock x:Name="CompactLyricsNow" FontSize="27" FontWeight="Black" Foreground="White"
+                                       TextAlignment="Center" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="CompactLyricsNext" FontSize="15" Foreground="#B3FFFFFF"
+                                       TextAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Grid x:Name="CompactArtControls">
+                            <Grid Margin="8" VerticalAlignment="Top" ColumnSpacing="8"
+                                    PointerPressed="CompactTopBar_PointerPressed" PointerMoved="CompactTopBar_PointerMoved"
+                                    PointerReleased="CompactTopBar_PointerReleased" PointerCanceled="CompactTopBar_PointerReleased">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="CompactArtExpandButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        Click="RestorePlayerButton_Click" AutomationProperties.Name="Expand player" ToolTipService.ToolTip="Expand player">
+                                    <controls:FilledIcon Glyph="full-screen-maximize" Variant="White" IconSize="18" />
+                                </Button>
+                                <TextBlock Grid.Column="1" Text="• • •" FontSize="14" Foreground="#99FFFFFF"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                <Button x:Name="CompactArtCloseButton" Grid.Column="2" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE711;"
+                                        Click="ClosePictureInPictureButton_Click" AutomationProperties.Name="Close compact view" ToolTipService.ToolTip="Close compact view" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Button x:Name="CompactArtMuteButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE767;"
+                                        Click="MuteButton_Click" AutomationProperties.Name="Mute" ToolTipService.ToolTip="Mute" />
+                                <Button x:Name="CompactArtShuffleButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        Click="PanelShuffleButton_Click" AutomationProperties.Name="Shuffle off" ToolTipService.ToolTip="Shuffle">
+                                    <controls:FilledIcon Glyph="arrow-shuffle" Variant="White" IconSize="19" />
+                                </Button>
+                                <Button x:Name="CompactArtPrevButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        IsEnabled="False" Click="PreviousButton_Click" AutomationProperties.Name="Previous">
+<controls:FilledIcon Glyph="previous" Variant="White" IconSize="24" /></Button>
+                                <Button x:Name="CompactArtPlayButton" Style="{StaticResource PlayerIconButtonStyle}" Width="56" Height="56" FontSize="36" Content="&#xE768;"
+                                        IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
+                                <Button x:Name="CompactArtNextButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next">
+<controls:FilledIcon Glyph="next" Variant="White" IconSize="24" /></Button>
+                                <Grid>
+                                    <Button x:Name="CompactArtRepeatButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                            Click="PanelRepeatButton_Click" AutomationProperties.Name="Repeat off" ToolTipService.ToolTip="Repeat">
+                                        <controls:FilledIcon Glyph="arrow-repeat-all" Variant="White" IconSize="19" />
+                                    </Button>
+                                    <TextBlock x:Name="CompactArtRepeatBadge" Text="1" FontSize="10" FontWeight="SemiBold"
+                                               HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,3,0"
+                                               Foreground="{ThemeResource BrandAccentBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
+                                </Grid>
+                                <Button x:Name="CompactArtQueueButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xEA37;"
+                                        Click="QueueButton_Click" AutomationProperties.Name="Queue" ToolTipService.ToolTip="Queue" />
+                                <Button x:Name="CompactArtLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        Click="CompactArtLyricsButton_Click" AutomationProperties.Name="Lyrics" ToolTipService.ToolTip="Lyrics">
+                                    <controls:FilledIcon Glyph="text-quote" Variant="White" IconSize="24" />
+                                </Button>
+                            </StackPanel>
+                            <Grid Margin="16,0,16,12" VerticalAlignment="Bottom" RowSpacing="2">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid ColumnSpacing="8">
+                                    <TextBlock x:Name="CompactArtPositionText" Text="00:00" FontSize="11" Foreground="White" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="CompactArtDurationText" Grid.Column="1" Text="00:00" FontSize="11" Foreground="White" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                </Grid>
+                                <Grid x:Name="CompactArtWaveformTrack" Grid.Row="1" Height="24" VerticalAlignment="Center"
+                                      SizeChanged="CompactArtWaveformTrack_SizeChanged"
+                                      PointerPressed="WaveformTrack_PointerPressed" PointerMoved="WaveformTrack_PointerMoved"
+                                      PointerReleased="WaveformTrack_PointerReleased" PointerCaptureLost="WaveformTrack_PointerCaptureLost">
+                                    <StackPanel x:Name="CompactArtWaveformBars" Orientation="Horizontal" Spacing="2"
+                                                HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                    <Border x:Name="CompactArtPlayhead" Width="4" Height="24" CornerRadius="2"
+                                            Background="{ThemeResource BrandAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                            IsHitTestVisible="False" />
+                                </Grid>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                    <Border Grid.Row="1" Background="Black">
+                        <Grid Margin="16,10" ColumnSpacing="12" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Spacing="1">
+                                <TextBlock x:Name="CompactArtTitle" Text="Track title" FontSize="15" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="CompactArtArtist" Text="Unknown artist" FontSize="12" Foreground="#B3FFFFFF" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                <Button x:Name="CompactArtLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        Click="LikeButton_Click" AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
+                                    <controls:FilledIcon Glyph="heart-outline" Variant="White" IconSize="20" />
+                                </Button>
+                                <Button x:Name="CompactArtLyricsInfoButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        Click="CompactArtLyricsButton_Click" AutomationProperties.Name="Lyrics" ToolTipService.ToolTip="Lyrics">
+                                    <controls:FilledIcon Glyph="text-quote" Variant="White" IconSize="22" />
+                                </Button>
+                            </StackPanel>
                         </Grid>
                     </Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
-                        <TextBlock x:Name="CompactMusicTitle" Text="Track title" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                        <TextBlock x:Name="CompactMusicArtist" Text="Unknown artist" FontSize="14"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
-                            <Button x:Name="CompactMusicPrevButton" Style="{StaticResource PlayerIconButtonStyle}" 
-                                    IsEnabled="False" Click="PreviousButton_Click" AutomationProperties.Name="Previous">
-<controls:FilledIcon Glyph="previous" Variant="Auto" IconSize="20" /></Button>
-                            <Button x:Name="CompactMusicPlayButton" Style="{StaticResource PlayerIconButtonStyle}" Width="54" Height="34" FontSize="20" Content="&#xE768;"
-                                    IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
-                            <Button x:Name="CompactMusicNextButton" Style="{StaticResource PlayerIconButtonStyle}" 
-                                    IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next">
-<controls:FilledIcon Glyph="next" Variant="Auto" IconSize="20" /></Button>
+                </Grid>
+                <!-- Strip mode (short/wide windows): thumb + title + like/
+                     lyrics/expand/close, waveform strip underneath. When
+                     the window is tall enough the transport gets its own
+                     centred bottom row (CompactStripTransportRow);
+                     thinner windows keep prev/play/next inline in the
+                     top row (CompactStripInlineTransport), like Spotify's
+                     thinnest strip. Narrower widths drop like/lyrics. -->
+                <Grid x:Name="CompactStripMode" Visibility="Collapsed" Margin="12,16,12,10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid ColumnSpacing="12" VerticalAlignment="Center"
+                            PointerPressed="CompactTopBar_PointerPressed" PointerMoved="CompactTopBar_PointerMoved"
+                            PointerReleased="CompactTopBar_PointerReleased" PointerCanceled="CompactTopBar_PointerReleased">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="CompactStripCoverBorder" Width="56" Height="56" CornerRadius="8" VerticalAlignment="Center"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                            <Grid>
+                                <controls:PlayerArtwork x:Name="CompactStripArtwork" Width="56" Height="56" />
+                                <Image x:Name="CompactStripCoverImage" Stretch="UniformToFill" Visibility="Collapsed" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock x:Name="CompactStripTitle" Text="Track title" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="CompactStripArtist" Text="Unknown artist" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                            <Button x:Name="CompactStripLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="LikeButton_Click" AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
+                                <controls:FilledIcon Glyph="heart-outline" Variant="Auto" IconSize="20" />
+                            </Button>
+                            <StackPanel x:Name="CompactStripInlineTransport" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Visibility="Collapsed">
+                                <Button x:Name="CompactStripInlinePrevButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        IsEnabled="False" Click="PreviousButton_Click" AutomationProperties.Name="Previous">
+<controls:FilledIcon Glyph="previous" Variant="Auto" IconSize="20" /></Button>
+                                <Button x:Name="CompactStripInlinePlayButton" Style="{StaticResource PlayerIconButtonStyle}" Width="54" Height="48" FontSize="28" Content="&#xE768;"
+                                        IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
+                                <Button x:Name="CompactStripInlineNextButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next">
+<controls:FilledIcon Glyph="next" Variant="Auto" IconSize="20" /></Button>
+                            </StackPanel>
+                            <Button x:Name="CompactStripLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="CompactMusicLyricsButton_Click" AutomationProperties.Name="Lyrics" ToolTipService.ToolTip="Lyrics">
+                                <controls:FilledIcon Glyph="text-quote" Variant="Auto" IconSize="22" />
+                            </Button>
+                            <Button x:Name="CompactStripExpandButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    Click="RestorePlayerButton_Click" AutomationProperties.Name="Expand player" ToolTipService.ToolTip="Expand player">
+                                <controls:FilledIcon Glyph="full-screen-maximize" Variant="Auto" IconSize="18" />
+                            </Button>
+                            <Button x:Name="CompactStripCloseButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE711;"
+                                    Click="ClosePictureInPictureButton_Click" AutomationProperties.Name="Close compact view" ToolTipService.ToolTip="Close compact view" />
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel x:Name="CompactStripTransportRow" Grid.Row="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,8,0,0">
+                        <Button x:Name="CompactStripPrevButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                IsEnabled="False" Click="PreviousButton_Click" AutomationProperties.Name="Previous">
+<controls:FilledIcon Glyph="previous" Variant="Auto" IconSize="20" /></Button>
+                        <Button x:Name="CompactStripPlayButton" Style="{StaticResource PlayerIconButtonStyle}" Width="54" Height="48" FontSize="28" Content="&#xE768;"
+                                IsEnabled="False" Click="PlayButton_Click" AutomationProperties.Name="Play" />
+                        <Button x:Name="CompactStripNextButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next">
+<controls:FilledIcon Glyph="next" Variant="Auto" IconSize="20" /></Button>
                     </StackPanel>
-                    <Button x:Name="CompactMusicRestoreButton" Grid.Column="2" Style="{StaticResource PlayerIconButtonStyle}" VerticalAlignment="Center"
-                            Click="RestorePlayerButton_Click" AutomationProperties.Name="Return to PLAY"
-                            ToolTipService.ToolTip="Return to PLAY">
-                        <Image Source="ms-appx:///Assets/AppIcon.png" Width="22" Height="22" Stretch="Uniform" />
-                    </Button>
+                    <Grid x:Name="CompactStripWaveformTrack" Grid.Row="2" Height="18" Margin="0,6,0,0" VerticalAlignment="Center"
+                          SizeChanged="CompactStripWaveformTrack_SizeChanged"
+                          PointerPressed="WaveformTrack_PointerPressed" PointerMoved="WaveformTrack_PointerMoved"
+                          PointerReleased="WaveformTrack_PointerReleased" PointerCaptureLost="WaveformTrack_PointerCaptureLost">
+                        <StackPanel x:Name="CompactStripWaveformBars" Orientation="Horizontal" Spacing="2"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        <Border x:Name="CompactStripPlayhead" Width="4" Height="18" CornerRadius="2"
+                                Background="{ThemeResource BrandAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                IsHitTestVisible="False" />
+                    </Grid>
+                </Grid>
                 </Grid>
             </Border>
             <!-- Compact view chrome mirrors the immersive/fullscreen player:
