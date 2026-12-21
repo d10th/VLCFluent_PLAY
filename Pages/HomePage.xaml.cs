@@ -1517,6 +1517,7 @@ public sealed partial class HomePage : Page
 
             if (_playbackQueue[previousQueueIndex].File is { } previousFile)
             {
+                ResetCurrentPosition();
                 PlayMediaFile(previousFile);
             }
 
@@ -1528,6 +1529,12 @@ public sealed partial class HomePage : Page
         {
             previousIndex = _mediaItems.Count - 1;
         }
+
+        if (previousIndex >= 0)
+        {
+            ResetCurrentPosition();
+        }
+
         PlayMediaAtIndex(previousIndex);
     }
 
@@ -1568,6 +1575,7 @@ public sealed partial class HomePage : Page
 
             if (_playbackQueue[nextIndex].File is { } nextFile)
             {
+                ResetCurrentPosition();
                 PlayMediaFile(nextFile);
             }
 
@@ -1601,6 +1609,7 @@ public sealed partial class HomePage : Page
                 index = playable[0];
             }
         }
+        ResetCurrentPosition();
         PlayMediaAtIndex(index);
     }
 
@@ -4233,6 +4242,7 @@ public sealed partial class HomePage : Page
     private void HandlePlaybackFinished()
     {
         MarkCurrentSmartResume(false);
+        ResetCurrentPosition();
         if (SettingsService.IsOn(SettingsService.PlaybackStopAfterEach))
         {
             StopCurrentPlayback();
@@ -4276,7 +4286,7 @@ public sealed partial class HomePage : Page
         }
     }
 
-    private async Task SavePlaybackHistoryAsync(bool? smartResume = null, bool refreshView = false)
+    private async Task SavePlaybackHistoryAsync(bool? smartResume = null, bool refreshView = false, bool savePosition = true)
     {
         var file = _currentFile;
         if (file is null || SettingsService.MatchesNeverRemember(file.Path))
@@ -4303,17 +4313,21 @@ public sealed partial class HomePage : Page
             record.LastPlayed = SettingsService.IsOn(SettingsService.PrivacySaveRecents, true)
                 ? DateTimeOffset.Now
                 : null;
-            if (rememberPosition)
+            // savePosition=false at track start: CurrentPositionMs still
+            // reports the PREVIOUS track then, and writing it into the new
+            // track's record made the next song "resume" at the skip point.
+            if (rememberPosition && savePosition)
             {
                 record.PositionMs = CurrentPositionMs;
                 if (CurrentDurationMs > 0)
                 {
                     record.DurationMs = CurrentDurationMs;
                 }
-                if (smartResume.HasValue)
-                {
-                    record.SmartResume = smartResume.Value;
-                }
+            }
+
+            if (rememberPosition && smartResume.HasValue)
+            {
+                record.SmartResume = smartResume.Value;
             }
 
             data.Media.Add(record);
@@ -6731,37 +6745,22 @@ public sealed partial class HomePage : Page
         if (lyricsMode)
         {
             // No cover tint in lyrics view (it read as a weird orange wash
-            // over the text): plain card surface. Edge fades are built from
-            // the card colour itself (same RGB, alpha 1→0), so the bands
-            // blend invisibly into the surface — only lyric lines fade,
-            // with no visible tinted rectangle or hard side edges.
+            // over the text): plain card surface only. The former edge-fade
+            // rectangles are kept collapsed — their colour never matched
+            // the material-composited surface, so they showed as tinted
+            // bands (verified by pixel sampling). Lines distance-fade by
+            // opacity instead and clip at the host edges.
             ImmersiveMusicGrid.Background = null;
-            if (cardBrush is SolidColorBrush cardSolid
-                && ImmersiveLyricsTopFade is not null
-                && ImmersiveLyricsBottomFade is not null)
+            if (ImmersiveLyricsTopFade is not null)
             {
-                var cardColor = cardSolid.Color;
-                var clear = Windows.UI.Color.FromArgb(0, cardColor.R, cardColor.G, cardColor.B);
-                ImmersiveLyricsTopFade.Background = new LinearGradientBrush
-                {
-                    StartPoint = new Windows.Foundation.Point(0.5, 0),
-                    EndPoint = new Windows.Foundation.Point(0.5, 1),
-                    GradientStops =
-                    {
-                        new GradientStop { Offset = 0, Color = cardColor },
-                        new GradientStop { Offset = 1, Color = clear }
-                    }
-                };
-                ImmersiveLyricsBottomFade.Background = new LinearGradientBrush
-                {
-                    StartPoint = new Windows.Foundation.Point(0.5, 0),
-                    EndPoint = new Windows.Foundation.Point(0.5, 1),
-                    GradientStops =
-                    {
-                        new GradientStop { Offset = 0, Color = clear },
-                        new GradientStop { Offset = 1, Color = cardColor }
-                    }
-                };
+                ImmersiveLyricsTopFade.Visibility = Visibility.Collapsed;
+                ImmersiveLyricsTopFade.Background = null;
+            }
+
+            if (ImmersiveLyricsBottomFade is not null)
+            {
+                ImmersiveLyricsBottomFade.Visibility = Visibility.Collapsed;
+                ImmersiveLyricsBottomFade.Background = null;
             }
         }
         if (AudioImmersiveSurfaceActive())
@@ -8369,6 +8368,29 @@ a track whose embedded album tag names a different project)
         {
             AppLogger.Log("Warning", $"Smart Resume preview could not be saved: {exception.Message}");
         }
+    }
+
+    /// <summary>Clears the current track's saved resume point (manual skip
+    /// or natural finish): replaying it later starts from the beginning
+    /// instead of the position where it was skipped or finished.</summary>
+    private void ResetCurrentPosition()
+    {
+        var file = _currentFile;
+        if (file is null)
+        {
+            return;
+        }
+
+        var record = _libraryData.Media.FirstOrDefault(entry =>
+            string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+        if (record is null || (record.PositionMs == 0 && !record.SmartResume))
+        {
+            return;
+        }
+
+        record.PositionMs = 0;
+        record.SmartResume = false;
+        _ = PersistLibraryAsync();
     }
 
     private void MarkCurrentSmartResume(bool smartResume)
@@ -12006,7 +12028,7 @@ stale records left behind by renamed files).
         {
             await StartWindowsPlaybackAsync(file, null, _resumePosition);
             FinalizeMediaStart(file);
-            await SavePlaybackHistoryAsync(refreshView: true);
+            await SavePlaybackHistoryAsync(refreshView: true, savePosition: false);
             return;
         }
 
@@ -12025,7 +12047,7 @@ stale records left behind by renamed files).
         }
 
         FinalizeMediaStart(file);
-        await SavePlaybackHistoryAsync(refreshView: true);
+        await SavePlaybackHistoryAsync(refreshView: true, savePosition: false);
     }
 
     private void PlayNetworkUri(Uri uri, string title)

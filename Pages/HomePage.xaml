@@ -1385,12 +1385,16 @@
                                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="ImmersiveLyricsLines" Spacing="26" Padding="0,24,24,24" />
                         </ScrollViewer>
+                        <!-- No fade rectangles: they read as tinted bands
+                             whose colour never exactly matches the rendered
+                             surface. Lyric lines distance-fade by opacity
+                             instead; lines simply clip at the host edges. -->
                         <Border x:Name="ImmersiveLyricsTopFade" Height="56" VerticalAlignment="Top"
-                                IsHitTestVisible="False" Canvas.ZIndex="2"
-                                Background="{ThemeResource LyricsFadeTopBrush}" />
+                                IsHitTestVisible="False" Canvas.ZIndex="2" Visibility="Collapsed"
+                                Background="Transparent" />
                         <Border x:Name="ImmersiveLyricsBottomFade" Height="56" VerticalAlignment="Bottom"
-                                IsHitTestVisible="False" Canvas.ZIndex="2"
-                                Background="{ThemeResource LyricsFadeBottomBrush}" />
+                                IsHitTestVisible="False" Canvas.ZIndex="2" Visibility="Collapsed"
+                                Background="Transparent" />
                     </Grid>
                 </Grid>
                 <!-- Full-width bottom deck, identical in shape to the
