@@ -77,7 +77,7 @@
                                 AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
                                 Background="{ThemeResource BrandAccentBrush}" Foreground="{ThemeResource BrandObsidianBrush}" BorderThickness="0"
                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
-                            <FontIcon Glyph="&#xE768;" FontFamily="Segoe Fluent Icons" FontSize="20" />
+                            <controls:FilledIcon Glyph="play" Variant="Dark" IconSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -152,7 +152,7 @@
                                 AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
                                 Background="{ThemeResource BrandAccentBrush}" Foreground="{ThemeResource BrandObsidianBrush}" BorderThickness="0"
                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
-                            <FontIcon Glyph="&#xE768;" FontFamily="Segoe Fluent Icons" FontSize="20" />
+                            <controls:FilledIcon Glyph="play" Variant="Dark" IconSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -225,7 +225,7 @@
                                 AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
                                 Background="{ThemeResource BrandAccentBrush}" Foreground="{ThemeResource BrandObsidianBrush}" BorderThickness="0"
                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
-                            <FontIcon Glyph="&#xE768;" FontFamily="Segoe Fluent Icons" FontSize="20" />
+                            <controls:FilledIcon Glyph="play" Variant="Dark" IconSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -313,7 +313,7 @@
                                 AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
                                 Background="{ThemeResource BrandAccentBrush}" Foreground="{ThemeResource BrandObsidianBrush}" BorderThickness="0"
                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
-                            <FontIcon Glyph="&#xE768;" FontFamily="Segoe Fluent Icons" FontSize="20" />
+                            <controls:FilledIcon Glyph="play" Variant="Dark" IconSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -389,7 +389,7 @@
                                 AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
                                 Background="{ThemeResource BrandAccentBrush}" Foreground="{ThemeResource BrandObsidianBrush}" BorderThickness="0"
                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
-                            <FontIcon Glyph="&#xE768;" FontFamily="Segoe Fluent Icons" FontSize="20" />
+                            <controls:FilledIcon Glyph="play" Variant="Dark" IconSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -1750,10 +1750,6 @@
                                         Click="LikeButton_Click" AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
                                     <controls:FilledIcon Glyph="heart-outline" Variant="White" IconSize="20" />
                                 </Button>
-                                <Button x:Name="CompactArtLyricsInfoButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                        Click="CompactArtLyricsButton_Click" AutomationProperties.Name="Lyrics" ToolTipService.ToolTip="Lyrics">
-                                    <controls:FilledIcon Glyph="text-quote" Variant="White" IconSize="22" />
-                                </Button>
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -2263,7 +2259,7 @@
             </Grid>
         </Border>
 
-        <Button x:Name="BackToTopButton" Canvas.ZIndex="11"
+        <Button x:Name="BackToTopButton" Grid.Row="1" Grid.RowSpan="2" Canvas.ZIndex="13"
                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,24"
                 Padding="12,8" CornerRadius="20" Visibility="Collapsed"
                 Click="BackToTopButton_Click" AutomationProperties.Name="Back to top">

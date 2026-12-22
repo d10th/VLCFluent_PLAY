@@ -202,6 +202,8 @@ public sealed partial class HomePage : Page
 
     private static bool IsDarkTheme => PlayGlass.CurrentTheme == ElementTheme.Dark;
 
+    private bool PageIsDarkTheme => ResolvedPageTheme == ElementTheme.Dark;
+
     // Media tile brushes resolved for the current theme. The placeholder
     // glyph and border sit on SubtleFillColorSecondaryBrush, and the title
     // uses the primary text colour in both themes (like folder tiles).
@@ -216,6 +218,16 @@ public sealed partial class HomePage : Page
     private static Brush GetPlayingGlyphBrush() =>
         new SolidColorBrush(ParseColor(IsDarkTheme ? "#FFFFFF" : "#1B1B1B"));
 
+    /// <summary>The theme this page is actually rendering in. Prefers the
+    /// window's resolved theme; PlayGlass.CurrentTheme is only a fallback
+    /// (it stays ElementTheme.Default until the first PreviewTheme, and
+    /// "Default" resolves the DARK dictionary — trusting it made every
+    /// code-set foreground white on a light surface).</summary>
+    private ElementTheme ResolvedPageTheme =>
+        ActualTheme == ElementTheme.Light || ActualTheme == ElementTheme.Dark
+            ? ActualTheme
+            : PlayGlass.CurrentTheme == ElementTheme.Light ? ElementTheme.Light : ElementTheme.Dark;
+
     /// <summary>Resolves a brush from the active theme dictionary.
     /// Application.Current.Resources lookup
     /// returns the Default (dark) dictionary's brush even in Light mode —
@@ -228,7 +240,7 @@ public sealed partial class HomePage : Page
         // dictionary's brush. Search theme dictionaries explicitly by the
         // resolved app theme (our own dictionaries first, then merged
         // XamlControlsResources for the system TextFill keys).
-        var themeKey = PlayGlass.CurrentTheme == ElementTheme.Light ? "Light" : "Default";
+        var themeKey = ResolvedPageTheme == ElementTheme.Light ? "Light" : "Default";
         try
         {
             // ThemeDictionaries values surface as object in this projection;
@@ -259,9 +271,9 @@ public sealed partial class HomePage : Page
 
         return key switch
         {
-            "TextFillColorPrimaryBrush" => new SolidColorBrush(ParseColor(IsDarkTheme ? "#FFFFFF" : "#1B1B1B")),
-            "TextFillColorSecondaryBrush" => new SolidColorBrush(ParseColor(IsDarkTheme ? "#C8C8C8" : "#605E5C")),
-            "CardBackgroundFillColorDefaultBrush" => new SolidColorBrush(ParseColor(IsDarkTheme ? "#2C2C2C" : "#FFFFFF")),
+            "TextFillColorPrimaryBrush" => new SolidColorBrush(ParseColor(PageIsDarkTheme ? "#FFFFFF" : "#1B1B1B")),
+            "TextFillColorSecondaryBrush" => new SolidColorBrush(ParseColor(PageIsDarkTheme ? "#C8C8C8" : "#605E5C")),
+            "CardBackgroundFillColorDefaultBrush" => new SolidColorBrush(ParseColor(PageIsDarkTheme ? "#2C2C2C" : "#FFFFFF")),
             _ => Application.Current.Resources.TryGetValue(key, out var resource) && resource is Brush fallback
                 ? fallback
                 : null
@@ -1580,7 +1592,7 @@ public sealed partial class HomePage : Page
 
             if (_playbackQueue[previousQueueIndex].File is { } previousFile)
             {
-                ResetCurrentPosition();
+                SaveCurrentPositionBeforeSkip();
                 PlayMediaFile(previousFile);
             }
 
@@ -1595,7 +1607,7 @@ public sealed partial class HomePage : Page
 
         if (previousIndex >= 0)
         {
-            ResetCurrentPosition();
+            SaveCurrentPositionBeforeSkip();
         }
 
         PlayMediaAtIndex(previousIndex);
@@ -1638,7 +1650,7 @@ public sealed partial class HomePage : Page
 
             if (_playbackQueue[nextIndex].File is { } nextFile)
             {
-                ResetCurrentPosition();
+                SaveCurrentPositionBeforeSkip();
                 PlayMediaFile(nextFile);
             }
 
@@ -1672,7 +1684,7 @@ public sealed partial class HomePage : Page
                 index = playable[0];
             }
         }
-        ResetCurrentPosition();
+        SaveCurrentPositionBeforeSkip();
         PlayMediaAtIndex(index);
     }
 
@@ -4398,7 +4410,11 @@ public sealed partial class HomePage : Page
                 }
             }
 
-            if (rememberPosition && smartResume.HasValue)
+            // At track start (savePosition=false) do not touch the new
+            // record's resume point at all: the in-memory record still
+            // holds the outgoing track's saved position at that moment,
+            // and copying it here overwrote a legitimate saved point.
+            if (rememberPosition && smartResume.HasValue && savePosition)
             {
                 record.SmartResume = smartResume.Value;
             }
@@ -4417,7 +4433,7 @@ public sealed partial class HomePage : Page
                 libraryRecord.Title = record.Title;
                 libraryRecord.LastPlayed = record.LastPlayed;
                 libraryRecord.HasBeenPlayed = record.HasBeenPlayed;
-                if (rememberPosition)
+                if (rememberPosition && savePosition)
                 {
                     libraryRecord.PositionMs = record.PositionMs;
                     libraryRecord.DurationMs = record.DurationMs;
@@ -5782,19 +5798,41 @@ public sealed partial class HomePage : Page
 
     private void CompactTopBar_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        // The drag handle is itself a Button (so it can be grabbed), so
-        // "ignore presses on buttons" must exempt it — otherwise grabbing
-        // the grip did nothing.
-        if (_pictureInPictureWindow is null
-            || (e.OriginalSource is Button button && button != CompactDragHandle))
+        // Walk up from the press target: the drag handle is a Button whose
+        // content is a Border, so OriginalSource is that Border — a plain
+        // "is Button" check on the source missed real buttons, while a
+        // sender-based check would reject the handle itself. Ancestor
+        // walk: drag starts anywhere except on a real button other than
+        // the handle.
+        if (_pictureInPictureWindow is null)
         {
             return;
+        }
+
+        for (var node = e.OriginalSource as DependencyObject; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is Button pressedButton && pressedButton != CompactDragHandle)
+            {
+                return;
+            }
+
+            if (node == CompactDragHandle)
+            {
+                break;
+            }
         }
 
         _isDraggingCompact = true;
         _compactDragStart = e.GetCurrentPoint(null).Position;
         _compactWindowStart = _pictureInPictureWindow.AppWindow.Position;
+        // Capture on the handle itself too: Button's own template press
+        // handling can swallow the sender-captured move events when the
+        // press lands on the handle (its content is hit-test-disabled, so
+        // the Button receives the press). Capturing on the handle keeps
+        // moves flowing to this handler.
+        CompactDragHandle?.CapturePointer(e.Pointer);
         (sender as UIElement)?.CapturePointer(e.Pointer);
+        e.Handled = true;
     }
 
     private void CompactTopBar_PointerMoved(object sender, PointerRoutedEventArgs e)
@@ -5819,6 +5857,7 @@ public sealed partial class HomePage : Page
 
         _isDraggingCompact = false;
         (sender as UIElement)?.ReleasePointerCapture(e.Pointer);
+        CompactDragHandle?.ReleasePointerCapture(e.Pointer);
     }
 
     private void PictureInPictureWindow_Closed(object sender, WindowEventArgs args)
@@ -6080,6 +6119,10 @@ public sealed partial class HomePage : Page
         }
 
         var separateRow = height >= 170;
+        if (CompactDragHandle is not null)
+        {
+            CompactDragHandle.Visibility = height >= 120 ? Visibility.Visible : Visibility.Collapsed;
+        }
         CompactStripTransportRow.Visibility = separateRow ? Visibility.Visible : Visibility.Collapsed;
         CompactStripInlineTransport.Visibility = separateRow ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -6402,7 +6445,7 @@ public sealed partial class HomePage : Page
 
     private void UpdateLyricsToggleVisual()
     {
-        foreach (var button in new[] { MusicLyricsButton, CenteredLyricsButton, ImmersiveLyricsButton, AudioNowPlayingLyricsButton, CompactMusicLyricsButton, CompactArtLyricsButton, CompactArtLyricsInfoButton, CompactStripLyricsButton })
+        foreach (var button in new[] { MusicLyricsButton, CenteredLyricsButton, ImmersiveLyricsButton, AudioNowPlayingLyricsButton, CompactMusicLyricsButton, CompactArtLyricsButton, CompactStripLyricsButton })
         {
             if (button is null)
             {
@@ -6419,7 +6462,7 @@ public sealed partial class HomePage : Page
             {
                 lyricsIcon.Variant = _lyricsShown
                     ? "Accent"
-                    : button == CenteredLyricsButton || button == CompactArtLyricsButton || button == CompactArtLyricsInfoButton ? "White" : "Auto";
+                    : button == CenteredLyricsButton || button == CompactArtLyricsButton ? "White" : "Auto";
             }
 
             AutomationProperties.SetName(button, _lyricsShown ? "Lyrics on" : "Lyrics");
@@ -8679,6 +8722,38 @@ a track whose embedded album tag names a different project)
     /// <summary>Clears the current track's saved resume point (manual skip
     /// or natural finish): replaying it later starts from the beginning
     /// instead of the position where it was skipped or finished.</summary>
+    /// <summary>Persists the outgoing track's current position before a
+    /// manual skip, so coming back to it (via Next/Previous or direct
+    /// play) resumes where it was left — the same record direct play
+    /// reads. Natural finish still clears via ResetCurrentPosition.</summary>
+    private void SaveCurrentPositionBeforeSkip()
+    {
+        var file = _currentFile;
+        if (file is null || !HasPlaybackSource || CurrentPositionMs <= 0
+            || !SettingsService.IsOn(SettingsService.PrivacyRememberPosition, true)
+            || SettingsService.MatchesNeverRemember(file.Path))
+        {
+            return;
+        }
+
+        var record = _libraryData.Media.FirstOrDefault(entry =>
+            string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+        if (record is not null)
+        {
+            record.PositionMs = CurrentPositionMs;
+            if (CurrentDurationMs > 0)
+            {
+                record.DurationMs = CurrentDurationMs;
+            }
+
+            // Interrupted mid-playback counts for Smart Resume too, not
+            // only clean shutdown (which the freeze kept interrupting).
+            record.SmartResume = true;
+
+            _ = PersistLibraryAsync();
+        }
+    }
+
     private void ResetCurrentPosition()
     {
         var file = _currentFile;
@@ -8993,6 +9068,16 @@ a track whose embedded album tag names a different project)
         SetPlaybackChromeVisible(false);
         SetFloatingTransport();
         UpdateLibraryNowPlayingBar();
+        // Re-place the live video preview inside its card now that the
+        // library is shown again. Deferred one layout pass: the sizes
+        // PositionPlaybackViewInLibraryPreview reads aren't valid yet
+        // after the visibility flips above (it left the preview floating
+        // over the library top before).
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            await Task.Yield();
+            PositionPlaybackViewInLibraryPreview();
+        });
     }
 
     private void ShowFullPlayer()
@@ -9658,6 +9743,19 @@ a track whose embedded album tag names a different project)
                 // player. Rebind now; this also resumes playback.
                 AttachPlaybackViewToContentGrid();
             }
+            else if (PlaybackView.Parent == _pictureInPictureHost && _pictureInPictureHost is not null)
+            {
+                // Returning from PiP: the host Grid is about to be closed.
+                // Reparent WITHOUT AttachPlaybackViewToContentGrid's
+                // StretchPlaybackView (which un-sizes the surface and
+                // invalidates the origins read below — that left the
+                // preview floating over the header after PiP close).
+                _pictureInPictureHost.Children.Remove(PlaybackView);
+                Grid.SetRow(PlaybackView, 1);
+                Grid.SetRowSpan(PlaybackView, 1);
+                ContentGrid.Children.Add(PlaybackView);
+                RebindVideoSurfaces(IsPlaybackPlaying, CurrentPositionMs);
+            }
             else if (PlaybackView.Parent != ContentGrid)
             {
                 AttachPlaybackViewToContentGrid();
@@ -9674,7 +9772,12 @@ a track whose embedded album tag names a different project)
             // scroll so it tracks the card, and hide when scrolled away.
             var relativeY = previewOrigin.Y - libraryOrigin.Y - LibraryScrollViewer.VerticalOffset;
             var viewportHeight = ContentGrid.RowDefinitions[1].ActualHeight;
-            if (relativeY + LibraryPreviewHost.ActualHeight <= 0 || relativeY >= viewportHeight)
+            // Hide when the card is fully above or below the viewport, and
+            // also when the computed slot is stale (preview origin above
+            // the library origin with no scroll to explain it) — a stale
+            // read left the live surface floating over the header.
+            if (relativeY + LibraryPreviewHost.ActualHeight <= 0 || relativeY >= viewportHeight
+                || (LibraryScrollViewer.VerticalOffset <= 0 && relativeY < -LibraryPreviewHost.ActualHeight))
             {
                 PlaybackView.Visibility = Visibility.Collapsed;
                 return;
@@ -9705,6 +9808,10 @@ a track whose embedded album tag names a different project)
             PlaybackView.UpdateLayout();
             _previewPlayer?.UpdateLayout();
             _windowsPlayerElement?.UpdateLayout();
+            // NOTE: no self-requeue here — a previous version enqueued a
+            // second pass unconditionally, which re-queued forever on the
+            // dispatcher and froze the UI. Callers that need a settled
+            // second read (ShowLibraryPreview) already defer once.
         }
         finally
         {
@@ -9942,6 +10049,11 @@ a track whose embedded album tag names a different project)
         }
 
         _lastPlayGlyphName = glyphName;
+        // NOTE: do NOT call RefreshThemeBrushes here — this runs on the
+        // ~250ms playback timer and reassigning brushes on every library
+        // item every tick invalidated layout continuously (UI freeze +
+        // ballooning memory while playing). Theme changes already call
+        // RefreshThemeBrushes from MainWindow.
         // Filled Fluent glyphs (the font's play/pause are outline-drawn).
         // White where the button sits on the accent pill or the cover
         // gradient; Auto (theme) on flat themed surfaces.
