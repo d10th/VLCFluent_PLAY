@@ -379,8 +379,14 @@
             </Style>
 
             <Style TargetType="ToolTip" BasedOn="{StaticResource DefaultToolTipStyle}">
-                <Setter Property="Background" Value="Transparent" />
-                <Setter Property="local:PlayGlass.Backdrop" Value="Acrylic" />
+                <!-- Opaque card surface everywhere (incl. the compact
+                     window's XamlRoot, where PlayGlass acrylic doesn't
+                     reliably composite) — consistent, never bare text. -->
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="Padding" Value="10,6" />
             </Style>
 
             <Style x:Key="PlayMenuFlyoutItemStyle" TargetType="MenuFlyoutItem">

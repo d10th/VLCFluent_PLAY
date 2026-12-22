@@ -16,6 +16,7 @@ public static class ShortcutService
 {
     public static readonly IReadOnlyList<ShortcutDefinition> Defaults = new[]
     {
+        new ShortcutDefinition("open-file", "Basic", "Open file(s)", VirtualKey.O, VirtualKeyModifiers.Control),
         new ShortcutDefinition("fullscreen", "Basic", "Toggle fullscreen", VirtualKey.F, VirtualKeyModifiers.None),
         new ShortcutDefinition("exit-fullscreen", "Basic", "Exit fullscreen / immersive view", VirtualKey.Escape, VirtualKeyModifiers.None),
         new ShortcutDefinition("toggle-controls", "Basic", "Show / hide controls", VirtualKey.I, VirtualKeyModifiers.None),

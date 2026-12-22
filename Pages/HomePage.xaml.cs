@@ -1206,6 +1206,11 @@ public sealed partial class HomePage : Page
 
     public bool IsPlayingFile => HasPlaybackSource && IsPlaybackPlaying && _currentFile is not null;
 
+    /// <summary>True while a source is loaded (drives playback-shortcut
+    /// gating in MainWindow so F/Space/etc. never act — or badge — on the
+    /// library screens).</summary>
+    public bool HasPlaybackSourceForShortcuts => HasPlaybackSource;
+
     private long CurrentPositionMs => _activeEngine switch
     {
         PlaybackEngineKind.Windows => (long)Math.Max(0, (_windowsMediaPlayer?.Position ?? TimeSpan.Zero).TotalMilliseconds),        _ => Math.Max(0, _mediaPlayer?.Time ?? 0)

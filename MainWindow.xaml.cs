@@ -190,6 +190,22 @@ public sealed partial class MainWindow : Window
 
     private void InvokeShortcut(string id, VirtualKey key, KeyboardAcceleratorInvokedEventArgs args)
     {
+        // Playback-only shortcuts (fullscreen included) must never badge
+        // or fire outside the player: the "F" key-tip that lingered on
+        // library buttons came from these WindowRoot accelerators being
+        // registered while no media was playing.
+        var isPlaybackShortcut = id is "fullscreen" or "toggle-controls" or "play-pause" or "stop"
+            or "next" or "previous" or "snapshot"
+            or "skip-very-short-left" or "skip-very-short-right" or "skip-short-left" or "skip-short-right"
+            or "skip-medium-left" or "skip-medium-right" or "skip-long-left" or "skip-long-right"
+            or "volume-up" or "volume-down";
+        if (isPlaybackShortcut
+            && NavFrame.Content is HomePage playbackPage
+            && !playbackPage.HasPlaybackSourceForShortcuts)
+        {
+            return;
+        }
+
         if (!ShortcutsAllowed())
         {
             return;
@@ -208,6 +224,12 @@ public sealed partial class MainWindow : Window
 
         switch (id)
         {
+            case "open-file":
+                if (NavFrame.Content is HomePage homePageForOpen)
+                {
+                    _ = homePageForOpen.OpenFilesAsync();
+                }
+                break;
             case "fullscreen":
                 homePage.ToggleFullscreenFromShortcut();
                 break;
@@ -260,9 +282,8 @@ public sealed partial class MainWindow : Window
     }
 
     private static bool ShortcutsAllowed()
-        => FocusManager.GetFocusedElement() is not (TextBox or AutoSuggestBox or Button
-            or HyperlinkButton or ComboBox or ToggleSwitch or ListViewItem or GridViewItem
-            or NavigationViewItem);
+        => FocusManager.GetFocusedElement() is not (TextBox or AutoSuggestBox
+            or ComboBox or ToggleSwitch or PasswordBox);
 
     private void TitleBar_PaneToggleRequested(TitleBar sender, object args)
     {
