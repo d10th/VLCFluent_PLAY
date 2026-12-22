@@ -670,20 +670,17 @@
                  above, but with the full audio control set (waveform seek,
                  transport, volume, like/queue/lyrics/output/options). -->
             <Border x:Name="AudioNowPlayingCard" Padding="16" Style="{StaticResource PlayContainerStyle}" Visibility="Collapsed">
-                <Grid RowSpacing="8">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <!-- Top row (user screenshots): cover left; title block;
-                         waveform stretching under the title to the right
-                         edge. -->
-                    <Grid ColumnSpacing="16" VerticalAlignment="Center">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                    <Border Width="140" Height="140" CornerRadius="12"
+                <!-- Sketch layout: tall preview/cover on the left; right
+                     panel = Now Playing/Title/Artist at top-left with the
+                     icon cluster top-right, waveform across the full
+                     right width, then transport bottom-left and volume
+                     bottom-right on the same row. -->
+                <Grid ColumnSpacing="24">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="168" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="168" Height="168" CornerRadius="12" VerticalAlignment="Center"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                         <Grid>
@@ -693,22 +690,53 @@
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </Grid>
                     </Border>
-                    <Grid Grid.Column="1" RowSpacing="4" VerticalAlignment="Center">
+                    <Grid Grid.Column="1" RowSpacing="8" VerticalAlignment="Center">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <TextBlock Text="Now Playing" FontSize="13" FontWeight="SemiBold"
-                                   Foreground="{ThemeResource BrandAccentBrush}" />
-                        <TextBlock x:Name="AudioNowPlayingTitle" Grid.Row="1" Text="Track title"
-                                   FontWeight="SemiBold" FontSize="26" MaxLines="1"
-                                   TextTrimming="CharacterEllipsis" />
-                        <TextBlock x:Name="AudioNowPlayingSubtitle" Grid.Row="2" Text=""
-                                   Style="{StaticResource PlayerSecondaryTextStyle}"
-                                   TextTrimming="CharacterEllipsis" />
-                        <Grid Grid.Row="3" ColumnSpacing="8" VerticalAlignment="Center" Margin="0,4,0,0">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="Now Playing" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{ThemeResource BrandAccentBrush}" />
+                                <TextBlock x:Name="AudioNowPlayingTitle" Text="Track title"
+                                           FontWeight="SemiBold" FontSize="26" MaxLines="1"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="AudioNowPlayingSubtitle" Text=""
+                                           Style="{StaticResource PlayerSecondaryTextStyle}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                <Button x:Name="AudioNowPlayingLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        Click="LikeButton_Click" AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
+                                    <controls:FilledIcon Glyph="heart" Variant="Auto" IconSize="20" />
+                                </Button>
+                                <Button x:Name="AudioNowPlayingQueueButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xEA37;"
+                                        Click="QueueButton_Click" AutomationProperties.Name="Queue" ToolTipService.ToolTip="Queue" />
+                                <Button x:Name="AudioNowPlayingLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        Click="MusicLyricsButton_Click" AutomationProperties.Name="Lyrics" ToolTipService.ToolTip="Lyrics">
+                                    <controls:FilledIcon Glyph="text-quote" Variant="Auto" IconSize="22" />
+                                </Button>
+                                <Button x:Name="AudioNowPlayingOutputButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                        Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device" ToolTipService.ToolTip="Audio output device">
+                                    <FontIcon Glyph="&#xE772;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                                </Button>
+                                <Button x:Name="AudioNowPlayingOptionsButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE713;"
+                                        Click="PlayerOptionsButton_Click" AutomationProperties.Name="Audio options" ToolTipService.ToolTip="Audio options" />
+                                <Button x:Name="AudioNowPlayingCompactButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE93A;"
+                                        Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view"
+                                        ToolTipService.ToolTip="Compact view" />
+                                <Button x:Name="AudioNowPlayingReturnButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE740;"
+                                        Click="RestorePlayerButton_Click" AutomationProperties.Name="Return to player"
+                                        ToolTipService.ToolTip="Return to player" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnSpacing="8" VerticalAlignment="Center" Margin="0,4,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -730,12 +758,9 @@
                             <TextBlock x:Name="AudioNowPlayingDurationText" Grid.Column="2" Text="00:00" FontSize="11" VerticalAlignment="Center"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </Grid>
-                    </Grid>
-                    </Grid>
-                    <!-- Bottom row: transport beside the cover (left of
-                         centre); on the right, volume on top with the
-                         like/queue/etc icon buttons directly below it. -->
-                    <Grid Grid.Row="1" ColumnSpacing="16" VerticalAlignment="Center">
+                    <!-- Bottom row of the right panel: transport bottom-left,
+                         volume bottom-right (sketch). -->
+                    <Grid Grid.Row="2" ColumnSpacing="16" VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -772,42 +797,13 @@
                                            Foreground="{ThemeResource BrandAccentBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
                             </Grid>
                         </StackPanel>
-                    <Grid Grid.Column="2" RowSpacing="6" VerticalAlignment="Center">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <Button x:Name="AudioNowPlayingMuteButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE767;"
-                                    Click="MuteButton_Click" AutomationProperties.Name="Mute" />
-                            <Slider x:Name="AudioNowPlayingVolumeSlider" Width="140" Minimum="0" Maximum="100" Value="65"
-                                    VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged"
-                                    AutomationProperties.Name="Volume level" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <Button x:Name="AudioNowPlayingLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                    Click="LikeButton_Click" AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
-                                <controls:FilledIcon Glyph="heart" Variant="Auto" IconSize="20" />
-                            </Button>
-                            <Button x:Name="AudioNowPlayingQueueButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xEA37;"
-                                    Click="QueueButton_Click" AutomationProperties.Name="Queue" ToolTipService.ToolTip="Queue" />
-                            <Button x:Name="AudioNowPlayingLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                    Click="MusicLyricsButton_Click" AutomationProperties.Name="Lyrics" ToolTipService.ToolTip="Lyrics">
-                                <controls:FilledIcon Glyph="text-quote" Variant="Auto" IconSize="22" />
-                            </Button>
-                            <Button x:Name="AudioNowPlayingOutputButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                    Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device" ToolTipService.ToolTip="Audio output device">
-                                <FontIcon Glyph="&#xE772;" FontFamily="Segoe Fluent Icons" FontSize="16" />
-                            </Button>
-                            <Button x:Name="AudioNowPlayingOptionsButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE713;"
-                                    Click="PlayerOptionsButton_Click" AutomationProperties.Name="Audio options" ToolTipService.ToolTip="Audio options" />
-                            <Button x:Name="AudioNowPlayingCompactButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE93A;"
-                                    Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view"
-                                    ToolTipService.ToolTip="Compact view" />
-                            <Button x:Name="AudioNowPlayingReturnButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE740;"
-                                    Click="RestorePlayerButton_Click" AutomationProperties.Name="Return to player"
-                                    ToolTipService.ToolTip="Return to player" />
-                        </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button x:Name="AudioNowPlayingMuteButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE767;"
+                                Click="MuteButton_Click" AutomationProperties.Name="Mute" />
+                        <Slider x:Name="AudioNowPlayingVolumeSlider" Width="140" Minimum="0" Maximum="100" Value="65"
+                                VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged"
+                                AutomationProperties.Name="Volume level" />
+                    </StackPanel>
                     </Grid>
                     </Grid>
                 </Grid>
