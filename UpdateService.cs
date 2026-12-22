@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Net.Http;
 using System.Reflection;
 using System.Xml.Linq;
 using Windows.ApplicationModel;
+using Windows.Storage;
 
 namespace VLCFluent;
 
@@ -16,6 +18,90 @@ public static class UpdateService
 {
     public const string FeedUrl =
         "https://github.com/d10th/VLCFluent_PLAY/releases/latest/download/PLAY.appinstaller";
+
+    /// <summary>Public test-signing certificate published with each release.
+    /// PLAY is signed with it; machines that don't trust it yet get the
+    /// "publisher could not be verified" (0x800B010A) installer screen.</summary>
+    public const string CertificateUrl =
+        "https://github.com/d10th/VLCFluent_PLAY/releases/latest/download/PLAY-Test-Signing.cer";
+
+    /// <summary>Thumbprint of the published signing certificate. Pinned so
+    /// the one-click trust step only ever installs this exact certificate.</summary>
+    public const string SigningThumbprint = "1D1EA52B7A38A3EDBEA1BC05C7A28DC915EB8DFB";
+
+    /// <summary>True when the published signing certificate is already in
+    /// this machine's Trusted People store (Local Machine or Current User).</summary>
+    public static bool IsSigningCertificateTrusted()
+    {
+        foreach (var location in new[]
+        {
+            System.Security.Cryptography.X509Certificates.StoreLocation.LocalMachine,
+            System.Security.Cryptography.X509Certificates.StoreLocation.CurrentUser
+        })
+        {
+            using var store = new System.Security.Cryptography.X509Certificates.X509Store(
+                System.Security.Cryptography.X509Certificates.StoreName.TrustedPeople, location);
+            try
+            {
+                store.Open(System.Security.Cryptography.X509Certificates.OpenFlags.ReadOnly);
+                if (store.Certificates.Find(System.Security.Cryptography.X509Certificates.X509FindType.FindByThumbprint, SigningThumbprint, false).Count > 0)
+                {
+                    return true;
+                }
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Log("Warning", $"Certificate trust check ({location}) failed: {exception.Message}");
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Downloads the published certificate, verifies its
+    /// thumbprint, and imports it into Local Machine Trusted People via an
+    /// elevated PowerShell (one UAC prompt). Returns true on success.</summary>
+    public static async Task<bool> TrustSigningCertificateAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var bytes = await Client.GetByteArrayAsync(CertificateUrl, cancellationToken);
+            using var cert = new System.Security.Cryptography.X509Certificates.X509Certificate2(bytes);
+            if (!string.Equals(cert.Thumbprint, SigningThumbprint, StringComparison.OrdinalIgnoreCase))
+            {
+                AppLogger.Log("Warning", $"Downloaded certificate thumbprint mismatch: {cert.Thumbprint}");
+                return false;
+            }
+
+            var folder = await ApplicationData.Current.TemporaryFolder.CreateFolderAsync(
+                "PlayTrust", CreationCollisionOption.OpenIfExists);
+            var certFile = await folder.CreateFileAsync("PLAY-Test-Signing.cer", CreationCollisionOption.ReplaceExisting);
+            await FileIO.WriteBytesAsync(certFile, bytes);
+
+            var script = $"Import-Certificate -FilePath '{certFile.Path}' -CertStoreLocation Cert:\\LocalMachine\\TrustedPeople | Out-Null";
+            var psi = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"{script.Replace("\"", "\\\"")}\"",
+                UseShellExecute = true,
+                Verb = "runas",
+                CreateNoWindow = true
+            };
+            using var process = Process.Start(psi);
+            if (process is null)
+            {
+                return false;
+            }
+
+            await process.WaitForExitAsync(cancellationToken);
+            return process.ExitCode == 0 && IsSigningCertificateTrusted();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Trusting the signing certificate failed: {exception.Message}");
+            return false;
+        }
+    }
 
     private static readonly HttpClient Client = CreateClient();
 

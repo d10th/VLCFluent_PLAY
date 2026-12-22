@@ -1381,12 +1381,29 @@ public sealed partial class MainWindow : Window
 
             if (info.IsNewer)
             {
+                var trusted = UpdateService.IsSigningCertificateTrusted();
                 var result = await ShowUpdateDialogAsync(
                     "Update available",
-                    $"PLAY {info.Latest} is available. You are running {info.Current}.",
-                    primaryText: "Install update");
+                    $"PLAY {info.Latest} is available. You are running {info.Current}."
+                    + (trusted
+                        ? string.Empty
+                        : "\n\nPLAY is signed with a development certificate your PC doesn't trust yet. Install update will ask Windows for permission (UAC) to trust the publisher first, then open the installer."),
+                    primaryText: trusted ? "Install update" : "Trust publisher & install");
                 if (result == ContentDialogResult.Primary)
                 {
+                    if (!trusted)
+                    {
+                        var trustedNow = await UpdateService.TrustSigningCertificateAsync();
+                        if (!trustedNow)
+                        {
+                            await ShowUpdateDialogAsync(
+                                "Couldn't trust the publisher",
+                                "PLAY couldn't add its signing certificate (the UAC prompt may have been declined). You can install manually: trust PLAY-Test-Signing.cer from the release page (Local Machine → Trusted People), then open PLAY.appinstaller.",
+                                primaryText: null);
+                            return;
+                        }
+                    }
+
                     await Launcher.LaunchUriAsync(new Uri(UpdateService.FeedUrl));
                 }
             }
