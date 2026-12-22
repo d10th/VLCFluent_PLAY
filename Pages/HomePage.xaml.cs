@@ -1762,6 +1762,85 @@ public sealed partial class HomePage : Page
         }
     }
 
+    /// <summary>Removes one entry from the live playback queue. The
+    /// currently playing item is never removed (it anchors next/previous
+    /// and the session); use Clear (keeps current) to empty the rest.</summary>
+    private void RemoveFromPlaybackQueue(MediaItem item)
+    {
+        if (item.File is null
+            || string.Equals(item.File.Path, _currentFile?.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _playbackQueue.RemoveAll(entry => string.Equals(entry.File?.Path, item.File.Path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void ClearPlaybackQueueExceptCurrent()
+    {
+        _playbackQueue.RemoveAll(entry => !string.Equals(entry.File?.Path, _currentFile?.Path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Builds the editable queue list used by both dialogs:
+    /// click plays, selected item can be removed, Clear empties the rest.</summary>
+    private (StackPanel Panel, ListView List) BuildQueuePanel(List<MediaItem> items)
+    {
+        var list = new ListView
+        {
+            ItemsSource = items,
+            DisplayMemberPath = nameof(MediaItem.Title),
+            IsItemClickEnabled = true,
+            SelectionMode = ListViewSelectionMode.Single,
+            MinHeight = 220,
+            MaxHeight = 340
+        };
+        var removeButton = new Button { Content = "Remove selected", IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Left };
+        var clearButton = new Button { Content = "Clear queue", HorizontalAlignment = HorizontalAlignment.Left };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        actions.Children.Add(removeButton);
+        actions.Children.Add(clearButton);
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(actions);
+        panel.Children.Add(list);
+
+        void RefreshButtons()
+        {
+            var selected = list.SelectedItem as MediaItem;
+            removeButton.IsEnabled = selected?.File is not null
+                && !string.Equals(selected.File.Path, _currentFile?.Path, StringComparison.OrdinalIgnoreCase);
+            clearButton.IsEnabled = _playbackQueue.Any(entry =>
+                !string.Equals(entry.File?.Path, _currentFile?.Path, StringComparison.OrdinalIgnoreCase));
+        }
+
+        list.SelectionChanged += (_, _) => RefreshButtons();
+        removeButton.Click += (_, _) =>
+        {
+            if (list.SelectedItem is MediaItem selected)
+            {
+                RemoveFromPlaybackQueue(selected);
+                items.Remove(selected);
+                list.ItemsSource = null;
+                list.ItemsSource = items;
+                RefreshButtons();
+            }
+        };
+        clearButton.Click += (_, _) =>
+        {
+            ClearPlaybackQueueExceptCurrent();
+            _playbackQueue.Where(entry => string.Equals(entry.File?.Path, _currentFile?.Path, StringComparison.OrdinalIgnoreCase))
+                .ToList()
+                .ForEach(entry => { if (!items.Contains(entry)) items.Insert(0, entry); });
+            var keep = _currentFile is null ? new List<MediaItem>() : items.Where(entry => string.Equals(entry.File?.Path, _currentFile.Path, StringComparison.OrdinalIgnoreCase)).ToList();
+            items.Clear();
+            items.AddRange(keep);
+            list.ItemsSource = null;
+            list.ItemsSource = items;
+            RefreshButtons();
+        };
+        RefreshButtons();
+        return (panel, list);
+    }
+
     private async void QueueButton_Click(object sender, RoutedEventArgs e)
     {
         if (_isAudioPlayback)
@@ -1772,17 +1851,11 @@ public sealed partial class HomePage : Page
                 ? _playbackQueue.ToList()
                 : _mediaItems.Where(item => item.File is not null).ToList();
             var currentIndex = queueItems.FindIndex(item => item.File?.Path == _currentFile?.Path);
-            var queueList = new ListView
-            {
-                ItemsSource = queueItems,
-                DisplayMemberPath = nameof(MediaItem.Title),
-                IsItemClickEnabled = true,
-                SelectionMode = ListViewSelectionMode.Single
-            };
+            var (queuePanel, queueList) = BuildQueuePanel(queueItems);
             var queueDialog = new ContentDialog
             {
                 Title = "Queue",
-                Content = queueList,
+                Content = queuePanel,
                 CloseButtonText = "Close",
                 XamlRoot = XamlRoot
             };
@@ -1812,12 +1885,7 @@ public sealed partial class HomePage : Page
         var videoQueueItems = _playbackQueue.Count > 0
             ? _playbackQueue.Where(item => item.File is not null && IsVideoItem(item)).ToList()
             : _mediaItems.Where(item => item.File is not null && IsVideoItem(item)).ToList();
-        var queue = new ListView
-        {
-            ItemsSource = videoQueueItems,
-            DisplayMemberPath = nameof(MediaItem.Title),
-            IsItemClickEnabled = true
-        };
+        var (videoQueuePanel, queue) = BuildQueuePanel(videoQueueItems);
         queue.ItemClick += (_, args) =>
         {
             if (args.ClickedItem is MediaItem { File: not null } item)
@@ -1825,7 +1893,7 @@ public sealed partial class HomePage : Page
                 PlayMediaFile(item.File);
             }
         };
-        tabs.TabItems.Add(new TabViewItem { Header = "Queue", Content = queue });
+        tabs.TabItems.Add(new TabViewItem { Header = "Queue", Content = videoQueuePanel });
 
         var bookmarks = new ListView { ItemsSource = _bookmarks, DisplayMemberPath = nameof(PlaybackBookmark.DisplayName), IsItemClickEnabled = true };
         bookmarks.ItemClick += (_, args) =>
@@ -4266,7 +4334,22 @@ public sealed partial class HomePage : Page
 
         var record = _libraryData.Media.FirstOrDefault(entry =>
             string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
-        return record is not null && record.PositionMs > 0
+        if (record is null || record.PositionMs <= 0)
+        {
+            return null;
+        }
+
+        // A saved position is only honoured when this record is the most
+        // recently active one overall. Once any other media has been
+        // played since, the position is stale and direct play starts
+        // from the beginning (except explicit Resume choices elsewhere).
+        var latestActivity = _libraryData.Media
+            .Select(entry => entry.PositionSavedAt ?? entry.LastPlayed)
+            .Where(value => value is not null)
+            .Max();
+        var thisActivity = record.PositionSavedAt ?? record.LastPlayed;
+        return latestActivity is not null && thisActivity is not null
+               && thisActivity.Value >= latestActivity.Value
             ? TimeSpan.FromMilliseconds(record.PositionMs)
             : null;
     }
@@ -4408,6 +4491,8 @@ public sealed partial class HomePage : Page
                 {
                     record.DurationMs = CurrentDurationMs;
                 }
+
+                record.PositionSavedAt = DateTimeOffset.Now;
             }
 
             // At track start (savePosition=false) do not touch the new
@@ -4437,6 +4522,7 @@ public sealed partial class HomePage : Page
                 {
                     libraryRecord.PositionMs = record.PositionMs;
                     libraryRecord.DurationMs = record.DurationMs;
+                    libraryRecord.PositionSavedAt = record.PositionSavedAt;
                     libraryRecord.SmartResume = record.SmartResume;
                 }
             }
@@ -8739,6 +8825,7 @@ a track whose embedded album tag names a different project)
         }
 
         record.PositionMs = 0;
+        record.PositionSavedAt = null;
         record.SmartResume = false;
         _ = PersistLibraryAsync();
     }
@@ -9704,69 +9791,26 @@ a track whose embedded album tag names a different project)
             ContentGrid.UpdateLayout();
             LibraryView.UpdateLayout();
 
-            if (_libVlcPausedByUnload)
+            // Structural placement (no transform/margin math): the live
+            // surface becomes the preview host's child, stretched to the
+            // host. Scroll, header rows and DPI then cannot misplace it.
+            if (PlaybackView.Parent != LibraryPreviewHost)
             {
-                // Returning from another page (e.g. Settings) destroyed the
-                // libVLC surface without reparenting PlaybackView, so the
-                // preview would show the dead surface until Return to
-                // player. Rebind now; this also resumes playback.
-                AttachPlaybackViewToContentGrid();
-            }
-            else if (PlaybackView.Parent == _pictureInPictureHost && _pictureInPictureHost is not null)
-            {
-                // Returning from PiP: the host Grid is about to be closed.
-                // Reparent WITHOUT AttachPlaybackViewToContentGrid's
-                // StretchPlaybackView (which un-sizes the surface and
-                // invalidates the origins read below — that left the
-                // preview floating over the header after PiP close).
-                _pictureInPictureHost.Children.Remove(PlaybackView);
-                Grid.SetRow(PlaybackView, 1);
-                Grid.SetRowSpan(PlaybackView, 1);
-                ContentGrid.Children.Add(PlaybackView);
-                RebindVideoSurfaces(IsPlaybackPlaying, CurrentPositionMs);
-            }
-            else if (PlaybackView.Parent != ContentGrid)
-            {
-                AttachPlaybackViewToContentGrid();
+                var wasPlaying = IsPlaybackPlaying;
+                var positionMs = CurrentPositionMs;
+                DetachPlaybackView();
+                LibraryPreviewHost.Child = PlaybackView;
+                StretchPlaybackView(new Thickness(0));
+                PlaybackView.IsHitTestVisible = false;
+                PlaybackView.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                EnsureLibVlcCoreInitialized();
+                var previewPlayer = EnsurePreviewPlayer();
+                PlaybackView.UpdateLayout();
+                previewPlayer.UpdateLayout();
+                RebindVideoSurfaces(wasPlaying, positionMs);
             }
 
-            var previewOrigin = LibraryPreviewHost
-                .TransformToVisual(ContentGrid)
-                .TransformPoint(new Windows.Foundation.Point(0, 0));
-            var libraryOrigin = LibraryView
-                .TransformToVisual(ContentGrid)
-                .TransformPoint(new Windows.Foundation.Point(0, 0));
-
-            // The preview overlays the scrolling host: offset by the page
-            // scroll so it tracks the card, and hide when scrolled away.
-            var relativeY = previewOrigin.Y - libraryOrigin.Y - LibraryScrollViewer.VerticalOffset;
-            var viewportHeight = ContentGrid.RowDefinitions[1].ActualHeight;
-            // Hide when the card is fully above or below the viewport, and
-            // also when the computed slot is stale (preview origin above
-            // the library origin with no scroll to explain it) — a stale
-            // read left the live surface floating over the header.
-            if (relativeY + LibraryPreviewHost.ActualHeight <= 0 || relativeY >= viewportHeight
-                || (LibraryScrollViewer.VerticalOffset <= 0 && relativeY < -LibraryPreviewHost.ActualHeight))
-            {
-                PlaybackView.Visibility = Visibility.Collapsed;
-                return;
-            }
-
-            Grid.SetRow(PlaybackView, 1);
-            Grid.SetRowSpan(PlaybackView, 1);
-            PlaybackView.Margin = new Thickness(
-                previewOrigin.X - libraryOrigin.X,
-                relativeY,
-                0,
-                0);
-            PlaybackView.Width = LibraryPreviewHost.ActualWidth;
-            PlaybackView.Height = LibraryPreviewHost.ActualHeight;
-            PlaybackView.HorizontalAlignment = HorizontalAlignment.Left;
-            PlaybackView.VerticalAlignment = VerticalAlignment.Top;
-            PlaybackView.IsHitTestVisible = false;
             PlaybackView.Visibility = Visibility.Visible;
-            PlaybackView.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            Canvas.SetZIndex(PlaybackView, 5);
             PlaybackHeaderBar.Visibility = Visibility.Collapsed;
             MiniControls.Visibility = Visibility.Collapsed;
             CompactChrome.Visibility = Visibility.Collapsed;
@@ -9790,11 +9834,17 @@ a track whose embedded album tag names a different project)
 
     private void HidePlaybackViewInLibraryPreview()
     {
-        if (PlaybackView.Parent != ContentGrid || _isPictureInPicture)
+        if (PlaybackView.Parent != LibraryPreviewHost || _isPictureInPicture)
         {
             return;
         }
 
+        // Back to the content grid (stretched, collapsed) so immersive/
+        // fullscreen attach paths find it in the expected parent.
+        DetachPlaybackView();
+        Grid.SetRow(PlaybackView, 1);
+        Grid.SetRowSpan(PlaybackView, 1);
+        ContentGrid.Children.Add(PlaybackView);
         PlaybackView.Visibility = Visibility.Collapsed;
         PlaybackView.IsHitTestVisible = true;
         PlaybackView.Margin = new Thickness(0);
@@ -14551,6 +14601,7 @@ stale records left behind by renamed files).
             if (!watched)
             {
                 record.PositionMs = 0;
+                record.PositionSavedAt = null;
                 record.SmartResume = false;
             }
 

@@ -756,40 +756,34 @@
                             </Grid>
                         </StackPanel>
                     </Grid>
-                    <StackPanel Grid.Column="2" Spacing="10" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Button x:Name="AudioNowPlayingMuteButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE767;"
-                                    Click="MuteButton_Click" AutomationProperties.Name="Mute" />
-                            <Slider x:Name="AudioNowPlayingVolumeSlider" Width="110" Minimum="0" Maximum="100" Value="65"
-                                    VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged"
-                                    AutomationProperties.Name="Volume level" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Button x:Name="AudioNowPlayingLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                    Click="LikeButton_Click" AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
-                                <controls:FilledIcon Glyph="heart" Variant="Auto" IconSize="20" />
-                            </Button>
-                            <Button x:Name="AudioNowPlayingQueueButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xEA37;"
-                                    Click="QueueButton_Click" AutomationProperties.Name="Queue" ToolTipService.ToolTip="Queue" />
-                            <Button x:Name="AudioNowPlayingLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                    Click="MusicLyricsButton_Click" AutomationProperties.Name="Lyrics" ToolTipService.ToolTip="Lyrics">
-                                <controls:FilledIcon Glyph="text-quote" Variant="Auto" IconSize="22" />
-                            </Button>
-                            <Button x:Name="AudioNowPlayingOutputButton" Style="{StaticResource PlayerIconButtonStyle}"
-                                    Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device" ToolTipService.ToolTip="Audio output device">
-                                <FontIcon Glyph="&#xE772;" FontFamily="Segoe Fluent Icons" FontSize="16" />
-                            </Button>
-                            <Button x:Name="AudioNowPlayingOptionsButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE713;"
-                                    Click="PlayerOptionsButton_Click" AutomationProperties.Name="Audio options" ToolTipService.ToolTip="Audio options" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Button x:Name="AudioNowPlayingCompactButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE93A;"
-                                    Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view"
-                                    ToolTipService.ToolTip="Compact view" />
-                            <Button x:Name="AudioNowPlayingReturnButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE740;"
-                                    Click="RestorePlayerButton_Click" AutomationProperties.Name="Return to player"
-                                    ToolTipService.ToolTip="Return to player" />
-                        </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button x:Name="AudioNowPlayingMuteButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE767;"
+                                Click="MuteButton_Click" AutomationProperties.Name="Mute" />
+                        <Slider x:Name="AudioNowPlayingVolumeSlider" Width="110" Minimum="0" Maximum="100" Value="65"
+                                VerticalAlignment="Center" ValueChanged="VolumeSlider_ValueChanged"
+                                AutomationProperties.Name="Volume level" />
+                        <Button x:Name="AudioNowPlayingLikeButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Click="LikeButton_Click" AutomationProperties.Name="Like" ToolTipService.ToolTip="Like">
+                            <controls:FilledIcon Glyph="heart" Variant="Auto" IconSize="20" />
+                        </Button>
+                        <Button x:Name="AudioNowPlayingQueueButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xEA37;"
+                                Click="QueueButton_Click" AutomationProperties.Name="Queue" ToolTipService.ToolTip="Queue" />
+                        <Button x:Name="AudioNowPlayingLyricsButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Click="MusicLyricsButton_Click" AutomationProperties.Name="Lyrics" ToolTipService.ToolTip="Lyrics">
+                            <controls:FilledIcon Glyph="text-quote" Variant="Auto" IconSize="22" />
+                        </Button>
+                        <Button x:Name="AudioNowPlayingOutputButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Click="PanelOutputButton_Click" AutomationProperties.Name="Audio output device" ToolTipService.ToolTip="Audio output device">
+                            <FontIcon Glyph="&#xE772;" FontFamily="Segoe Fluent Icons" FontSize="16" />
+                        </Button>
+                        <Button x:Name="AudioNowPlayingOptionsButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE713;"
+                                Click="PlayerOptionsButton_Click" AutomationProperties.Name="Audio options" ToolTipService.ToolTip="Audio options" />
+                        <Button x:Name="AudioNowPlayingCompactButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE93A;"
+                                Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view"
+                                ToolTipService.ToolTip="Compact view" />
+                        <Button x:Name="AudioNowPlayingReturnButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE740;"
+                                Click="RestorePlayerButton_Click" AutomationProperties.Name="Return to player"
+                                ToolTipService.ToolTip="Return to player" />
                     </StackPanel>
                 </Grid>
             </Border>

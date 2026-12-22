@@ -61,6 +61,10 @@ public sealed class LibraryMediaRecord
     public bool HasBeenPlayed { get; set; }
     public long PositionMs { get; set; }
     public long DurationMs { get; set; }
+    // When this record's saved position was last written. Direct play only
+    // resumes a position if no other media has been played since (the
+    // latest-activity record overall), so stale positions never leapfrog.
+    public DateTimeOffset? PositionSavedAt { get; set; }
     public string PreviewPath { get; set; } = string.Empty;
     public bool SmartResume { get; set; }
     public List<SubtitleLinkRecord> Subtitles { get; set; } = new();
