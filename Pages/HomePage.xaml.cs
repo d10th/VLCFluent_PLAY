@@ -5884,12 +5884,8 @@ public sealed partial class HomePage : Page
 
     private void CompactTopBar_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        // Walk up from the press target: the drag handle is a Button whose
-        // content is a Border, so OriginalSource is that Border — a plain
-        // "is Button" check on the source missed real buttons, while a
-        // sender-based check would reject the handle itself. Ancestor
-        // walk: drag starts anywhere except on a real button other than
-        // the handle.
+        // Buttons keep their clicks: any press whose target chain contains
+        // a real button (other than the drag strip itself) is not a drag.
         if (_pictureInPictureWindow is null)
         {
             return;
@@ -5897,26 +5893,15 @@ public sealed partial class HomePage : Page
 
         for (var node = e.OriginalSource as DependencyObject; node is not null; node = VisualTreeHelper.GetParent(node))
         {
-            if (node is Button pressedButton && pressedButton != CompactDragHandle)
+            if (node is Button && node != CompactDragStrip)
             {
                 return;
-            }
-
-            if (node == CompactDragHandle)
-            {
-                break;
             }
         }
 
         _isDraggingCompact = true;
         _compactDragStart = e.GetCurrentPoint(null).Position;
         _compactWindowStart = _pictureInPictureWindow.AppWindow.Position;
-        // Capture on the handle itself too: Button's own template press
-        // handling can swallow the sender-captured move events when the
-        // press lands on the handle (its content is hit-test-disabled, so
-        // the Button receives the press). Capturing on the handle keeps
-        // moves flowing to this handler.
-        CompactDragHandle?.CapturePointer(e.Pointer);
         (sender as UIElement)?.CapturePointer(e.Pointer);
         e.Handled = true;
     }
@@ -5943,7 +5928,6 @@ public sealed partial class HomePage : Page
 
         _isDraggingCompact = false;
         (sender as UIElement)?.ReleasePointerCapture(e.Pointer);
-        CompactDragHandle?.ReleasePointerCapture(e.Pointer);
     }
 
     private void PictureInPictureWindow_Closed(object sender, WindowEventArgs args)
