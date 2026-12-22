@@ -1592,7 +1592,7 @@ public sealed partial class HomePage : Page
 
             if (_playbackQueue[previousQueueIndex].File is { } previousFile)
             {
-                SaveCurrentPositionBeforeSkip();
+                ResetCurrentPosition();
                 PlayMediaFile(previousFile);
             }
 
@@ -1607,7 +1607,7 @@ public sealed partial class HomePage : Page
 
         if (previousIndex >= 0)
         {
-            SaveCurrentPositionBeforeSkip();
+            ResetCurrentPosition();
         }
 
         PlayMediaAtIndex(previousIndex);
@@ -1650,7 +1650,7 @@ public sealed partial class HomePage : Page
 
             if (_playbackQueue[nextIndex].File is { } nextFile)
             {
-                SaveCurrentPositionBeforeSkip();
+                ResetCurrentPosition();
                 PlayMediaFile(nextFile);
             }
 
@@ -1684,7 +1684,7 @@ public sealed partial class HomePage : Page
                 index = playable[0];
             }
         }
-        SaveCurrentPositionBeforeSkip();
+        ResetCurrentPosition();
         PlayMediaAtIndex(index);
     }
 
@@ -8722,37 +8722,6 @@ a track whose embedded album tag names a different project)
     /// <summary>Clears the current track's saved resume point (manual skip
     /// or natural finish): replaying it later starts from the beginning
     /// instead of the position where it was skipped or finished.</summary>
-    /// <summary>Persists the outgoing track's current position before a
-    /// manual skip, so coming back to it (via Next/Previous or direct
-    /// play) resumes where it was left — the same record direct play
-    /// reads. Natural finish still clears via ResetCurrentPosition.</summary>
-    private void SaveCurrentPositionBeforeSkip()
-    {
-        var file = _currentFile;
-        if (file is null || !HasPlaybackSource || CurrentPositionMs <= 0
-            || !SettingsService.IsOn(SettingsService.PrivacyRememberPosition, true)
-            || SettingsService.MatchesNeverRemember(file.Path))
-        {
-            return;
-        }
-
-        var record = _libraryData.Media.FirstOrDefault(entry =>
-            string.Equals(entry.Path, file.Path, StringComparison.OrdinalIgnoreCase));
-        if (record is not null)
-        {
-            record.PositionMs = CurrentPositionMs;
-            if (CurrentDurationMs > 0)
-            {
-                record.DurationMs = CurrentDurationMs;
-            }
-
-            // Interrupted mid-playback counts for Smart Resume too, not
-            // only clean shutdown (which the freeze kept interrupting).
-            record.SmartResume = true;
-
-            _ = PersistLibraryAsync();
-        }
-    }
 
     private void ResetCurrentPosition()
     {
