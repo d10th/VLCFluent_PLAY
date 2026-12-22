@@ -2,7 +2,7 @@
 
 all notable changes to PLAY are documented here.
 
-changes since `v0.1.0.0`. packaging and upload for `v0.2.0.0` are ongoing.
+changes since `v0.1.0.0`.
 
 ### New
 
@@ -22,6 +22,7 @@ changes since `v0.1.0.0`. packaging and upload for `v0.2.0.0` are ongoing.
 - **Tile hover controls:** play buttons now use a translucent background with a solid white glyph, which inverts when pressed.
 - **Audio Now Playing card:** rebuilt the card to match the updated design.
 - **Header shadow:** softened the header shadow to make it less visually prominent.
+- **One-click publisher trust:** when an update is available and PLAY's signing certificate isn't trusted yet, the update dialog now offers "Trust publisher & install" — it downloads the published certificate, verifies its thumbprint, imports it to Trusted People (one UAC prompt), then opens the installer, instead of failing with `0x800B010A`.
 
 ### Fixes
 

@@ -36,6 +36,7 @@ public sealed partial class WelcomePage : Page
             "Editable queues: remove selected items or clear the queue for both audio and video (the currently playing item is protected).",
             "Ctrl+O now opens the file picker, filled Fluent lyrics/like icons use the live Windows system accent, and tile hover play buttons are translucent with a solid glyph.",
             "The audio Now Playing card was rebuilt, and the header shadow softened.",
+            "Updating is easier: if PLAY's signing certificate isn't trusted yet, the update prompt now offers one-click publisher trust (one Windows permission prompt) instead of failing to install.",
             "Fixes: playback freeze and ~1 GB memory use, play/pause button flicker, position leaks between tracks, video previews floating over the header, light-mode white-on-white text, stray keyboard badges, an Escape-key crash, inconsistent tooltips, a duplicate lyrics button, and Back-to-top overlapping Open file(s)."
         })
     };
