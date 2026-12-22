@@ -25,7 +25,7 @@
             Canvas.ZIndex="10"
             Height="40"
             Title="PLAY"
-            Background="{ThemeResource PlayStickyHeaderBrush}"
+            Background="Transparent"
             BackRequested="TitleBar_BackRequested"
             IsBackButtonVisible="{x:Bind NavFrame.CanGoBack, Mode=OneWay}"
             IsPaneToggleButtonVisible="True"

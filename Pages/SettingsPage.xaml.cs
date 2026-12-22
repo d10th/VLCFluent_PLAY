@@ -792,6 +792,9 @@ public sealed partial class SettingsPage : Page
         }
     }
 
+    private void SettingsScrollViewer_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
+        => SettingsHeaderShadow.Opacity = Math.Clamp(SettingsScrollViewer.VerticalOffset / 40.0, 0, 1);
+
     private void SettingsRoot_Loaded(object sender, RoutedEventArgs e) => ApplySettingsPaneLayout(SettingsRoot.ActualWidth);
 
     private void SettingsRoot_SizeChanged(object sender, SizeChangedEventArgs e) => ApplySettingsPaneLayout(e.NewSize.Width);

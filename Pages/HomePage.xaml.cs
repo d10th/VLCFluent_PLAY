@@ -198,16 +198,20 @@ public sealed partial class HomePage : Page
 
     // Unplayed waveform bars must stay visible on the transport in both
     // themes: lighter grey on dark, dark grey on light.
-    private Brush WaveformIdleBrush => new SolidColorBrush(ParseColor(IsDarkTheme ? "#7A7A7A" : "#404040"));
+    private Brush WaveformIdleBrush => new SolidColorBrush(ParseColor(PageIsDarkTheme ? "#7A7A7A" : "#404040"));
 
-    private static bool IsDarkTheme => PlayGlass.CurrentTheme == ElementTheme.Dark;
+    // NOTE: do not reintroduce PlayGlass-theme-keyed brush helpers here —
+    // CurrentTheme stays Default until the first PreviewTheme, which made
+    // tile titles white-on-white in Light mode. Use PageIsDarkTheme.
 
     private bool PageIsDarkTheme => ResolvedPageTheme == ElementTheme.Dark;
 
     // Media tile brushes resolved for the current theme. The placeholder
     // glyph and border sit on SubtleFillColorSecondaryBrush, and the title
     // uses the primary text colour in both themes (like folder tiles).
-    private static (Brush Accent, Brush Foreground, Brush Title) GetTileBrushes() => IsDarkTheme
+    private (Brush Accent, Brush Foreground, Brush Title) GetTileBrushes() => GetTileBrushes(PageIsDarkTheme);
+
+    private static (Brush Accent, Brush Foreground, Brush Title) GetTileBrushes(bool dark) => dark
         ? (new SolidColorBrush(ParseColor("#303030")),
            new SolidColorBrush(ParseColor("#CFCFCF")),
            new SolidColorBrush(ParseColor("#FFFFFF")))
@@ -215,8 +219,8 @@ public sealed partial class HomePage : Page
            new SolidColorBrush(ParseColor("#605E5C")),
            new SolidColorBrush(ParseColor("#1B1B1B")));
 
-    private static Brush GetPlayingGlyphBrush() =>
-        new SolidColorBrush(ParseColor(IsDarkTheme ? "#FFFFFF" : "#1B1B1B"));
+    private Brush GetPlayingGlyphBrush() =>
+        new SolidColorBrush(ParseColor(PageIsDarkTheme ? "#FFFFFF" : "#1B1B1B"));
 
     /// <summary>The theme this page is actually rendering in. Prefers the
     /// window's resolved theme; PlayGlass.CurrentTheme is only a fallback
@@ -11347,7 +11351,7 @@ a track whose embedded album tag names a different project)
             .ToList();
     }
 
-    private static IEnumerable<MediaItem> BuildMetadataGroups(IEnumerable<MediaItem> tracks, string field)
+    private IEnumerable<MediaItem> BuildMetadataGroups(IEnumerable<MediaItem> tracks, string field)
     {
         return tracks
             .SelectMany(track => GetMetadataValues(track, field).Select(value => (Track: track, Value: value)))
@@ -11448,7 +11452,7 @@ a track whose embedded album tag names a different project)
         return "Unknown show";
     }
 
-    private static MediaItem CreateVideoGroupTile(
+    private MediaItem CreateVideoGroupTile(
         string title, string metaText, string groupType, string showName, int? seasonNumber,
         IEnumerable<MediaItem> episodes, long showId = 0)
     {
@@ -11486,7 +11490,7 @@ a track whose embedded album tag names a different project)
         .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
         .ToList();
 
-    private static IEnumerable<MediaItem> BuildVideoShowGroups(IEnumerable<MediaItem> episodes)
+    private IEnumerable<MediaItem> BuildVideoShowGroups(IEnumerable<MediaItem> episodes)
     {
         // Same-name shows stay distinct by TVMaze id once resolved
         // (an animated series vs its live-action remake sharing a name). Episodes
@@ -11534,7 +11538,7 @@ e.g. episodes a series database does not list) fold into the one resolved group 
             .ToList();
     }
 
-    private static IEnumerable<MediaItem> BuildVideoSeasonGroups(IEnumerable<MediaItem> episodes, string showName)
+    private IEnumerable<MediaItem> BuildVideoSeasonGroups(IEnumerable<MediaItem> episodes, string showName)
     {
         return episodes
             .GroupBy(NormalizedSeason)
@@ -11638,7 +11642,7 @@ e.g. episodes a series database does not list) fold into the one resolved group 
         || (!string.IsNullOrEmpty(item.EpisodeTitle)
             && item.EpisodeTitle.Contains(query, StringComparison.OrdinalIgnoreCase));
 
-    private static MediaItem CreateFolderTile(LibraryFolderItem folder)
+    private MediaItem CreateFolderTile(LibraryFolderItem folder)
     {
         var brushes = GetTileBrushes();
         var tile = new MediaItem
@@ -11717,7 +11721,7 @@ e.g. episodes a series database does not list) fold into the one resolved group 
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             MaxLines = 1,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = new SolidColorBrush(ParseColor(IsDarkTheme ? "#FFFFFF" : "#1B1B1B"))
+            Foreground = new SolidColorBrush(ParseColor(PageIsDarkTheme ? "#FFFFFF" : "#1B1B1B"))
         };
 
         var panel = new StackPanel { Spacing = 8 };
@@ -11937,7 +11941,7 @@ e.g. episodes a series database does not list) fold into the one resolved group 
         return (disc, int.Parse(match.Groups["track"].Value));
     }
 
-    private static MediaItem ToMediaItem(LibraryMediaRecord record, StorageFile file)
+    private MediaItem ToMediaItem(LibraryMediaRecord record, StorageFile file)
     {
         var brushes = GetTileBrushes();
         var isAudio = IsSupportedAudioType(record.FileType);
@@ -14247,8 +14251,8 @@ stale records left behind by renamed files).
         }
 
         var panel = new StackPanel { Spacing = 8 };
-        var labelBrush = new SolidColorBrush(ParseColor(IsDarkTheme ? "#9A9A9A" : "#605E5C"));
-        var valueBrush = new SolidColorBrush(ParseColor(IsDarkTheme ? "#FFFFFF" : "#1B1B1B"));
+        var labelBrush = new SolidColorBrush(ParseColor(PageIsDarkTheme ? "#9A9A9A" : "#605E5C"));
+        var valueBrush = new SolidColorBrush(ParseColor(PageIsDarkTheme ? "#FFFFFF" : "#1B1B1B"));
         foreach (var (label, value) in rows)
         {
             var row = new Grid { ColumnSpacing = 16 };

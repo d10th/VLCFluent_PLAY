@@ -67,6 +67,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         _uiSettings.ColorValuesChanged += UiSettings_ColorValuesChanged;
+        WindowRoot.KeyDown += WindowRoot_KeyDown;
         AddKeyboardShortcuts();
         RefreshPlaylistNavigation();
         ApplyInterfaceLanguage();
@@ -170,12 +171,10 @@ public sealed partial class MainWindow : Window
 
     private void AddKeyboardShortcuts()
     {
-        foreach (var definition in ShortcutService.Load())
-        {
-            var id = definition.Id;
-            var key = definition.Key;
-            AddShortcut(definition.Key, definition.Modifiers, (_, args) => InvokeShortcut(id, key, args));
-        }
+        // Intentionally empty: playback shortcuts are handled badge-free
+        // from WindowRoot_KeyDown. Registering KeyboardAccelerators on
+        // WindowRoot made the button template render the key as a
+        // persistent badge ("F", "Ctrl+O", …) on the focused element.
     }
 
     public void ReloadShortcuts()
@@ -188,7 +187,7 @@ public sealed partial class MainWindow : Window
         AddKeyboardShortcuts();
     }
 
-    private void InvokeShortcut(string id, VirtualKey key, KeyboardAcceleratorInvokedEventArgs args)
+    private void InvokeShortcut(string id, VirtualKey key, KeyboardAcceleratorInvokedEventArgs? args)
     {
         // Playback-only shortcuts (fullscreen included) must never badge
         // or fire outside the player: the "F" key-tip that lingered on
@@ -224,12 +223,6 @@ public sealed partial class MainWindow : Window
 
         switch (id)
         {
-            case "open-file":
-                if (NavFrame.Content is HomePage homePageForOpen)
-                {
-                    _ = homePageForOpen.OpenFilesAsync();
-                }
-                break;
             case "fullscreen":
                 homePage.ToggleFullscreenFromShortcut();
                 break;
@@ -278,12 +271,51 @@ public sealed partial class MainWindow : Window
             default:
                 return;
         }
-        args.Handled = true;
+        if (args is not null)
+        {
+            args.Handled = true;
+        }
     }
 
     private static bool ShortcutsAllowed()
         => FocusManager.GetFocusedElement() is not (TextBox or AutoSuggestBox
             or ComboBox or ToggleSwitch or PasswordBox);
+
+    /// <summary>Ctrl+O opens files. Handled via the root key event rather
+    /// than a KeyboardAccelerator, whose template badge ("⌃O" key-tip)
+    /// lingered on focused buttons — the same stray-badging that made
+    /// "F" appear for the fullscreen accelerator.</summary>
+    private void WindowRoot_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control);
+        var alt = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu);
+        var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
+        var down = Windows.UI.Core.CoreVirtualKeyStates.Down;
+        var modifiers = VirtualKeyModifiers.None;
+        if (ctrl.HasFlag(down)) modifiers |= VirtualKeyModifiers.Control;
+        if (alt.HasFlag(down)) modifiers |= VirtualKeyModifiers.Menu;
+        if (shift.HasFlag(down)) modifiers |= VirtualKeyModifiers.Shift;
+
+        // Ctrl+O: open files (badge-free; see AddKeyboardShortcuts note).
+        if (e.Key == VirtualKey.O && modifiers == VirtualKeyModifiers.Control
+            && ShortcutsAllowed()
+            && NavFrame.Content is HomePage homePage)
+        {
+            _ = homePage.OpenFilesAsync();
+            e.Handled = true;
+            return;
+        }
+
+        foreach (var definition in ShortcutService.Load())
+        {
+            if (definition.Key == e.Key && definition.Modifiers == modifiers)
+            {
+                InvokeShortcut(definition.Id, definition.Key, null);
+                e.Handled = true;
+                return;
+            }
+        }
+    }
 
     private void TitleBar_PaneToggleRequested(TitleBar sender, object args)
     {
@@ -317,9 +349,13 @@ public sealed partial class MainWindow : Window
 
     private void ExitPlaybackFullScreen_Invoked(
         KeyboardAccelerator? sender,
-        KeyboardAcceleratorInvokedEventArgs args)
+        KeyboardAcceleratorInvokedEventArgs? args)
     {
-        args.Handled = NavFrame.Content is HomePage homePage && homePage.TryExitPlaybackChrome();
+        var handled = NavFrame.Content is HomePage homePage && homePage.TryExitPlaybackChrome();
+        if (args is not null)
+        {
+            args.Handled = handled;
+        }
     }
 
     public void NavigateToPage(Type pageType) => NavFrame.Navigate(pageType);

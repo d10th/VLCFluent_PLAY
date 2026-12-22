@@ -74,10 +74,10 @@
                         <FontIcon Glyph="{Binding IconGlyph}" FontSize="40" Foreground="{Binding Foreground}" />
                         <Image Source="{Binding Thumbnail}" Stretch="{Binding ArtworkStretch}" IsHitTestVisible="False" />
                         <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
-                                AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                Background="{ThemeResource BrandAccentBrush}" Foreground="{ThemeResource BrandObsidianBrush}" BorderThickness="0"
+                                Style="{StaticResource PlayOverlayButtonStyle}"
+                                AutomationProperties.Name="Play"
                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
-                            <controls:FilledIcon Glyph="play" Variant="Dark" IconSize="20" />
+                            <controls:FilledIcon Glyph="play" Variant="White" IconSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -149,10 +149,10 @@
                         <Image Source="{Binding Thumbnail}" Stretch="{Binding ArtworkStretch}"
                                HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False" />
                         <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
-                                AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                Background="{ThemeResource BrandAccentBrush}" Foreground="{ThemeResource BrandObsidianBrush}" BorderThickness="0"
+                                Style="{StaticResource PlayOverlayButtonStyle}"
+                                AutomationProperties.Name="Play"
                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
-                            <controls:FilledIcon Glyph="play" Variant="Dark" IconSize="20" />
+                            <controls:FilledIcon Glyph="play" Variant="White" IconSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -222,10 +222,10 @@
                         <Image Source="{Binding Thumbnail}" Stretch="{Binding ArtworkStretch}"
                                HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False" />
                         <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
-                                AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                Background="{ThemeResource BrandAccentBrush}" Foreground="{ThemeResource BrandObsidianBrush}" BorderThickness="0"
+                                Style="{StaticResource PlayOverlayButtonStyle}"
+                                AutomationProperties.Name="Play"
                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
-                            <controls:FilledIcon Glyph="play" Variant="Dark" IconSize="20" />
+                            <controls:FilledIcon Glyph="play" Variant="White" IconSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -310,10 +310,10 @@
                                        TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
-                                AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                Background="{ThemeResource BrandAccentBrush}" Foreground="{ThemeResource BrandObsidianBrush}" BorderThickness="0"
+                                Style="{StaticResource PlayOverlayButtonStyle}"
+                                AutomationProperties.Name="Play"
                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
-                            <controls:FilledIcon Glyph="play" Variant="Dark" IconSize="20" />
+                            <controls:FilledIcon Glyph="play" Variant="White" IconSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -386,10 +386,10 @@
                                        TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
-                                AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                Background="{ThemeResource BrandAccentBrush}" Foreground="{ThemeResource BrandObsidianBrush}" BorderThickness="0"
+                                Style="{StaticResource PlayOverlayButtonStyle}"
+                                AutomationProperties.Name="Play"
                                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
-                            <controls:FilledIcon Glyph="play" Variant="Dark" IconSize="20" />
+                            <controls:FilledIcon Glyph="play" Variant="White" IconSize="20" />
                         </Button>
                     </Grid>
                 </Border>
@@ -970,8 +970,8 @@
                                         VerticalAlignment="Stretch"
                                         IsHitTestVisible="False" />
                                     <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
-                                            AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                            Background="{ThemeResource BrandAccentBrush}" Foreground="{ThemeResource BrandObsidianBrush}" BorderThickness="0"
+                                            Style="{StaticResource PlayOverlayButtonStyle}"
+                                            AutomationProperties.Name="Play"
                                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
                                         <FontIcon Glyph="&#xE768;" FontFamily="Segoe Fluent Icons" FontSize="20" />
                                     </Button>
@@ -1035,8 +1035,8 @@
                                     <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"
                                            IsHitTestVisible="False" />
                                     <Button Tag="{Binding}" Click="PlayOverlayButton_Click" PointerPressed="PlayOverlay_PointerPressed"
-                                            AutomationProperties.Name="Play" Width="44" Height="44" CornerRadius="22"
-                                            Background="{ThemeResource BrandAccentBrush}" Foreground="{ThemeResource BrandObsidianBrush}" BorderThickness="0"
+                                            Style="{StaticResource PlayOverlayButtonStyle}"
+                                            AutomationProperties.Name="Play"
                                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
                                         <FontIcon Glyph="&#xE768;" FontFamily="Segoe Fluent Icons" FontSize="20" />
                                     </Button>

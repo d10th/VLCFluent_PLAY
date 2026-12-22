@@ -26,6 +26,15 @@ public sealed partial class WelcomePage : Page
             "A new Genres section for videos, and series that share a name (like an animated series and its live-action remake) no longer get mixed up.",
             "The player background now takes its colours from the cover art, and lyrics are easier to read in light mode.",
             "Faster artwork loading, a back button that always works, and lots of small fixes."
+        }),
+        ("0.2.0.0", new[]
+        {
+            "New compact miniplayer: three layouts that adapt to the window size — artwork view with lyrics, a standard miniplayer, and a slim strip. Drag it by the grip at the top.",
+            "Recents now has Recently played and Recently added tabs in the sticky header.",
+            "Queues can be edited: remove items or clear the queue for both music and video.",
+            "The audio Now Playing card was rebuilt to the sketch: tall cover, edge-to-edge waveform, transport and volume spread below.",
+            "Quieter details: softer header shadow, opaque tooltips, translucent tile play buttons, and Ctrl+O to open files.",
+            "Fixes: the app no longer freezes or grows to 1 GB while playing, the play button no longer blinks, video previews stay inside their card, skip/resume positions behave predictably, light-mode text is readable again, and stray keyboard badges are gone."
         })
     };
 
