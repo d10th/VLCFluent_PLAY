@@ -29,12 +29,14 @@ public sealed partial class WelcomePage : Page
         }),
         ("0.2.0.0", new[]
         {
-            "New compact miniplayer: three layouts that adapt to the window size — artwork view with lyrics, a standard miniplayer, and a slim strip. Drag it by the grip at the top.",
-            "Recents now has Recently played and Recently added tabs in the sticky header.",
-            "Queues can be edited: remove items or clear the queue for both music and video.",
-            "The audio Now Playing card was rebuilt to the sketch: tall cover, edge-to-edge waveform, transport and volume spread below.",
-            "Quieter details: softer header shadow, opaque tooltips, translucent tile play buttons, and Ctrl+O to open files.",
-            "Fixes: the app no longer freezes or grows to 1 GB while playing, the play button no longer blinks, video previews stay inside their card, skip/resume positions behave predictably, light-mode text is readable again, and stray keyboard badges are gone."
+            "Compact / Miniplayer mode: an adaptive, Spotify-style compact player with three layouts depending on window size — Artwork with ambient cover art and lyrics, Standard, and a slim Strip.",
+            "Lyrics overlay: shows the current and next lyric lines over the artwork in Artwork mode.",
+            "Waveform seeking, a drag grip and full-width drag strip for repositioning the compact window, and Compact buttons in both immersive music decks.",
+            "Recents modes: Recently played and Recently added tabs — the selected mode is saved between sessions.",
+            "Editable queues: remove selected items or clear the queue for both audio and video (the currently playing item is protected).",
+            "Ctrl+O now opens the file picker, filled Fluent lyrics/like icons use the live Windows system accent, and tile hover play buttons are translucent with a solid glyph.",
+            "The audio Now Playing card was rebuilt, and the header shadow softened.",
+            "Fixes: playback freeze and ~1 GB memory use, play/pause button flicker, position leaks between tracks, video previews floating over the header, light-mode white-on-white text, stray keyboard badges, an Escape-key crash, inconsistent tooltips, a duplicate lyrics button, and Back-to-top overlapping Open file(s)."
         })
     };
 

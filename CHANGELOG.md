@@ -1,0 +1,40 @@
+# Changelog
+
+all notable changes to PLAY are documented here.
+
+changes since `v0.1.0.0`. packaging and upload for `v0.2.0.0` are ongoing.
+
+### New
+
+- **Compact / Miniplayer mode:** added an adaptive, Spotify-style compact player with three layouts depending on window size:
+  - **Artwork:** ambient cover art, hover controls, waveform with timestamps, and a black title bar.
+  - **Standard:** the regular miniplayer layout.
+  - **Strip:** inline or bottom-row playback controls.
+- **Lyrics overlay:** displays the current and next lyric lines over the artwork in Artwork mode.
+- **Waveform seeking:** added waveform-based seeking to the compact player.
+- **Compact window controls:** added a drag grip and full-width drag strip for repositioning the window.
+- **Immersive player:** added Compact buttons to both immersive music decks.
+- **Recents modes:** added Recently played and Recently added tabs. The selected mode is saved between sessions. Recently added uses file-added dates and is independent of playback history and library sorting.
+- **Editable queues:** audio and video queues now support removing selected items and clearing the queue. The currently playing item is protected from removal.
+- **Keyboard shortcut:** `Ctrl + O` now opens the file picker.
+- **Filled Fluent icons:** updated the lyrics and like buttons with filled icon states. The lyrics button uses a text-quote glyph, while the like button switches between outline and filled states.
+- **Accent-aware active states:** active icon states now use the live Windows system accent colour.
+- **Tile hover controls:** play buttons now use a translucent background with a solid white glyph, which inverts when pressed.
+- **Audio Now Playing card:** rebuilt the card to match the updated design.
+- **Header shadow:** softened the header shadow to make it less visually prominent.
+
+### Fixes
+
+- **Playback freeze and memory usage:** removed the per-tick brush refresh and self-requeueing preview loop responsible for playback freezes and memory usage reaching approximately 1 GB.
+- **Play/pause button flicker:** fixed the button blinking across playback surfaces, including the video player.
+- **Playback position tracking:** fixed an issue where outgoing tracks were not always stamped with the correct position and playback positions could leak between tracks.
+- **Skip and resume behaviour:** Next, Previous, and playback completion now clear the outgoing track's position correctly.
+- **Direct playback resume:** direct playback now resumes only the most recently active record.
+- **Video titles:** immersive and fullscreen playback now display resolved episode titles instead of filenames.
+- **Library video preview:** fixed video previews floating over the library header by moving them into the correct host container.
+- **Light-mode text visibility:** fixed white-on-white elements by making tile and lyric brushes follow the page's resolved theme instead of the stale `PlayGlass.CurrentTheme` value.
+- **Keyboard shortcut badges:** playback shortcuts are now gated to the player and handled through root `KeyDown`, without displaying shortcut badges.
+- **Escape key crash:** fixed a null-reference crash when using Escape to exit playback through the keyboard shortcut handling path.
+- **Tooltips:** replaced transparent tooltip surfaces with opaque card surfaces to prevent inconsistent acrylic compositing.
+- **Compact artwork controls:** removed the duplicate lyrics button from Artwork mode.
+- **Back-to-top button:** anchored the button to the bottom of the viewport so it no longer overlaps the Open file(s) control.
