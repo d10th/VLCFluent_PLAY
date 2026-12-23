@@ -29,33 +29,28 @@ public static class UpdateService
     /// the one-click trust step only ever installs this exact certificate.</summary>
     public const string SigningThumbprint = "1D1EA52B7A38A3EDBEA1BC05C7A28DC915EB8DFB";
 
-    /// <summary>True when the published signing certificate is already in
-    /// this machine's Trusted People store (Local Machine or Current User).</summary>
+    /// <summary>True only when the published signing certificate is in
+    /// Local Machine Trusted People — the store App Installer validates
+    /// against. A CurrentUser entry does NOT count: counting it made the
+    /// update dialog skip the trust step and launch straight into the
+    /// "publisher could not be verified (0x800B010A)" installer screen.</summary>
     public static bool IsSigningCertificateTrusted()
     {
-        foreach (var location in new[]
+        using var store = new System.Security.Cryptography.X509Certificates.X509Store(
+            System.Security.Cryptography.X509Certificates.StoreName.TrustedPeople,
+            System.Security.Cryptography.X509Certificates.StoreLocation.LocalMachine);
+        try
         {
-            System.Security.Cryptography.X509Certificates.StoreLocation.LocalMachine,
-            System.Security.Cryptography.X509Certificates.StoreLocation.CurrentUser
-        })
-        {
-            using var store = new System.Security.Cryptography.X509Certificates.X509Store(
-                System.Security.Cryptography.X509Certificates.StoreName.TrustedPeople, location);
-            try
-            {
-                store.Open(System.Security.Cryptography.X509Certificates.OpenFlags.ReadOnly);
-                if (store.Certificates.Find(System.Security.Cryptography.X509Certificates.X509FindType.FindByThumbprint, SigningThumbprint, false).Count > 0)
-                {
-                    return true;
-                }
-            }
-            catch (Exception exception)
-            {
-                AppLogger.Log("Warning", $"Certificate trust check ({location}) failed: {exception.Message}");
-            }
+            store.Open(System.Security.Cryptography.X509Certificates.OpenFlags.ReadOnly);
+            return store.Certificates.Find(
+                System.Security.Cryptography.X509Certificates.X509FindType.FindByThumbprint,
+                SigningThumbprint, false).Count > 0;
         }
-
-        return false;
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Certificate trust check (LocalMachine) failed: {exception.Message}");
+            return false;
+        }
     }
 
     /// <summary>Downloads the published certificate, verifies its
@@ -78,7 +73,14 @@ public static class UpdateService
             var certFile = await folder.CreateFileAsync("PLAY-Test-Signing.cer", CreationCollisionOption.ReplaceExisting);
             await FileIO.WriteBytesAsync(certFile, bytes);
 
-            var script = $"Import-Certificate -FilePath '{certFile.Path}' -CertStoreLocation Cert:\\LocalMachine\\TrustedPeople | Out-Null";
+            // Import, then verify by thumbprint in the same elevated
+            // process: exit code alone doesn't prove the import landed in
+            // LocalMachine\TrustedPeople (e.g. a path/permission slip can
+            // still exit 0). Fail closed → dialog shows manual steps.
+            var script =
+                $"$c = Import-Certificate -FilePath '{certFile.Path}' -CertStoreLocation Cert:\\LocalMachine\\TrustedPeople; " +
+                $"if ($c.Thumbprint -ne '{SigningThumbprint}') {{ exit 2 }}; " +
+                $"$s = Get-ChildItem Cert:\\LocalMachine\\TrustedPeople\\$c.Thumbprint -ErrorAction Stop; exit 0";
             var psi = new ProcessStartInfo
             {
                 FileName = "powershell.exe",

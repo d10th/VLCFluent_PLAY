@@ -7844,8 +7844,7 @@ public sealed partial class HomePage : Page
                 }
             }
             // Embedded tags (promo-cleaned) win over file-name guesses: a
-            // download-blog name like "***REMOVED***
-Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
+            // download-blog name like "Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
             // tags. The guess flags (this session) and equality with the
             // parsed file-name identity (persisted guesses from earlier
             // sessions) both count as guess-owned values.
@@ -8109,8 +8108,8 @@ Listen to Some Artist - Some Song.mp3" must not shadow the real embedded tags
 
                 // Only unify the cover onto tracks that JUST inherited the
                 // project album. A track with its own embedded album that
-                // merely shares the donor's album name (***REMOVED***
-a track whose embedded album tag names a different project)
+                // merely shares the donor's album name (a track whose embedded album tag names a different
+                // project than the donor album it merely resembles)
                 // keeps its own fetched cover — stamping the sibling sleeve
                 // here also blocked its own lookup, which runs after this
                 // pass and would see a cover already present.
@@ -8444,7 +8443,7 @@ a track whose embedded album tag names a different project)
                             || string.IsNullOrWhiteSpace(record.Genre)
                             || record.TrackNumber == 0))
                         // Movies that resolved a title but never got a
-                        // poster (e.g. a movie: iTunes empty, Wikipedia
+                        // poster (e.g. Example Title: iTunes empty, Wikipedia
                         // "(film)" is a disambiguation page) retry every
                         // launch until the poster lands.
                         || (VideoClassification.IsMovieKind(record.VideoKind)
@@ -11494,8 +11493,7 @@ a track whose embedded album tag names a different project)
     {
         // Same-name shows stay distinct by TVMaze id once resolved
         // (an animated series vs its live-action remake sharing a name). Episodes
-        // that never resolved an id (***REMOVED***
-e.g. episodes a series database does not list) fold into the one resolved group carrying their show
+        // that never resolved an id (e.g. episodes a series database does not list) fold into the one resolved group carrying their show
         // name instead of spawning a duplicate tile; when two resolved
         // shows share the name they keep their own unresolved group rather
         // than guessing a production.
@@ -12173,8 +12171,7 @@ e.g. episodes a series database does not list) fold into the one resolved group 
             if (file is null)
             {
                 // Renamed/deleted files leave ghost records whose tiles and
-                // groupings haunt the library forever (***REMOVED***
-stale records left behind by renamed files).
+                // groupings haunt the library forever (stale records left behind by renamed files).
                 // Prune only when the parent folder is still there — an
                 // unplugged drive keeps its records instead.
                 if (IsStaleRecord(record))

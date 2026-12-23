@@ -130,7 +130,7 @@ public static class OnlineMetadataService
 
     /// <summary>Promo-site junk is endemic in downloaded music tags and
     /// file names (artist/album set to a domain, titles suffixed with
-    /// "| site.com", download-blog names like "Listen to Some Artist - Song").
+    /// "| site.com", download-blog names like "Listen to Example Title - Song").
     /// Strips those decorations; returns the cleaned text, or empty when
     /// nothing usable remains.</summary>
     public static string CleanTagText(string value)
@@ -142,7 +142,7 @@ public static class OnlineMetadataService
             cleaned = cleaned[..pipeIndex].Trim();
         }
 
-        // Download-blog prefixes: "Listen to Some Artist", "Downloaded from x.com - …".
+        // Download-blog prefixes: "Listen to Example Title", "Downloaded from x.com - …".
         cleaned = Regex.Replace(cleaned, @"(?i)^listen\s+to\s+", string.Empty);
         cleaned = Regex.Replace(cleaned,
             @"(?i)^(download(?:ed)?\s+from|from)\s+((www\.)?[\w-]+(\.[\w-]+)+)\b\s*[-–—:|]?\s*",
@@ -179,7 +179,7 @@ public static class OnlineMetadataService
         }
 
         // File names from download blogs carry the same promo junk as tags
-        // ("***REMOVED*** Song.mp3"); clean both halves so
+        // ("Listen to Example Title - Example Title Song.mp3"); clean both halves so
         // the parsed identity is the real artist/title.
         artist = CleanTagText(match.Groups[1].Value);
         title = CleanTagText(match.Groups[2].Value);
@@ -214,8 +214,8 @@ public static class OnlineMetadataService
             AddCandidate(fileArtist, fileTitle);
         }
 
-        // Featuring-artist variants: catalogues index "Some Artist" and "Guest Artist"
-        // separately, so "Some Artist - Example Title" misses under the full
+        // Featuring-artist variants: catalogues index "Example Title" and "Example Title"
+        // separately, so "Example Title Ft Example Title - Example Title" misses under the full
         // string but hits under either artist alone.
         foreach (var (candidateArtist, candidateTitle) in candidates.ToArray())
         {
@@ -343,16 +343,16 @@ public static class OnlineMetadataService
         // Fallbacks (both keyless): iTunes album art, then Deezer album art.
         // They report the real artist/track they matched, which may correct
         // a junk candidate identity (e.g. fuzzy search fixing "Listen to
-        // Some Artist" to "Some Artist").
+        // Example Title" to "Example Title").
         string? matchedArtist = null;
         string? matchedTitle = null;
         string? matchedGenre = null;
         var fallbackTrackNumber = 0;
         var fallbackDiscNumber = 0;
         // Always run the scored iTunes lookup (then Deezer): MusicBrainz's
-        // first-release art is frequently the WRONG cover (Example Title got
-        // the a different album sleeve from MB's first release while
-        // iTunes' exact-match single sleeve is correct). One extra search
+        // first-release art is frequently the WRONG cover (a track can get
+        // an unrelated album sleeve from MB's first release while iTunes'
+        // exact-match single sleeve is correct). One extra search
         // per fetched track buys the right artwork reliably.
         {
             var fallback = await FetchItunesAudioArtAsync(artist, title, record.Path, record.Album)
@@ -361,8 +361,7 @@ public static class OnlineMetadataService
             {
                 // A scored iTunes best-match cover wins over MusicBrainz
                 // first-release art: MB's top recording for a title can sit
-                // on another artist's release (e.g. Some Artist's "Example Title"
-                // first MB hit is another artist release).
+                // on another artist's release entirely.
                 if (fallback.CoverPath is not null)
                 {
                     coverPath = fallback.CoverPath;
@@ -731,7 +730,7 @@ public static class OnlineMetadataService
     private static readonly Dictionary<string, List<ShowRef>> ShowCandidatesByQuery = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>All plausible shows for a name, best first. Duplicate names
-    /// exist (e.g. the animated vs live-action "Example Show: The Last
+    /// exist (e.g. the animated vs live-action "Example Title: The Last
     /// Airbender"), so callers must disambiguate by episode evidence —
     /// never blindly take the first search hit.</summary>
     private static async Task<List<ShowRef>> FindShowCandidatesAsync(string showQuery)
@@ -799,7 +798,7 @@ public static class OnlineMetadataService
 
         AddQuery(record.ShowName);
         // Folder names may use -, – or — as the separator (e.g.
-        // "Example Show — The Example Show"); TVMaze knows it as "Example Show: ...".
+        // "Example Title — The Example Title"); TVMaze knows it as "Example Title: ...".
         var dashMatch = Regex.Match(record.ShowName ?? string.Empty, @"\s+[-–—]\s+");
         if (dashMatch.Success && dashMatch.Index > 0)
         {
@@ -827,7 +826,7 @@ public static class OnlineMetadataService
 
         // Collect the first title match per candidate show, then
         // disambiguate when several same-name shows carry the same episode
-        // title (the animated and live-action "Example Show" both have a "City
+        // title (the animated and live-action "Example Title" both have a "City
         // of Walls and Secrets"): network-in-path first, then season/
         // episode agreement (direct S/E, or absolute numbering across
         // seasons for "Ep. 34"-style files).
@@ -1009,7 +1008,7 @@ public static class OnlineMetadataService
 
         candidates.Add($"{movieName} (film)");
         candidates.Add(movieName);
-        // Year-less files ("Example Movie.mp4") miss the real article, which is
+        // Year-less files ("Example Title.mp4") miss the real article, which is
         // usually titled "{Name} ({Year} film)" — while "{Name} (film)" may
         // be a disambiguation page. Surface OpenSearch hits with a film
         // parenthetical as later candidates.
@@ -1024,7 +1023,7 @@ public static class OnlineMetadataService
             {
                 // Rank: exact normalized-title match first ("The Hunger
                 // Games: Catching Fire" for file "...Catching Fire"), then
-                // "(... film)" parentheticals (Example Movie (2023 film)), then
+                // "(... film)" parentheticals (Example Title (2023 film)), then
                 // OpenSearch order. Soundtrack/novel articles lose to the
                 // film on both keys.
                 string NormalizeTitle(string value) =>
@@ -1064,7 +1063,7 @@ public static class OnlineMetadataService
                 var root = document.RootElement;
                 // A disambiguation summary ("Topics referred to by the same
                 // term") confirms nothing and has no poster — treating it as
-                // a match is how Example Movie ended up classified with no art.
+                // a match is how Example Title ended up classified with no art.
                 if (root.TryGetProperty("type", out var typeElement)
                     && string.Equals(typeElement.GetString(), "disambiguation", StringComparison.OrdinalIgnoreCase))
                 {

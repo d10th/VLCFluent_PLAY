@@ -224,9 +224,24 @@ if ($Architectures.Count -gt 1) {
 
     if (-not $SkipSign) {
         Write-Host "Signing $bundlePath..."
-        & winapp sign $bundlePath $signing.Path --password $signing.Password --timestamp $TimestampUrl
+        # winapp sign exits 0 on .msixbundle but leaves it UNSIGNED (no
+        # AppxSignature.p7x entry) — App Installer then rejects the feed
+        # with "publisher could not be verified (0x800B010A)" no matter
+        # what cert trust exists. Sign with signtool directly and verify.
+        $signtool = Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+        if (-not $signtool) {
+            throw 'signtool.exe not found. Install the Windows SDK.'
+        }
+        & $signtool.FullName sign /fd SHA256 /f $signing.Path /p $signing.Password /tr $TimestampUrl /td SHA256 $bundlePath
         if ($LASTEXITCODE -ne 0) {
-            throw 'winapp sign failed for the bundle.'
+            throw 'signtool failed for the bundle.'
+        }
+        & $signtool.FullName verify /pa $bundlePath | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Bundle signature verification failed after signing; refusing to publish an unsigned bundle.'
         }
     }
 }
