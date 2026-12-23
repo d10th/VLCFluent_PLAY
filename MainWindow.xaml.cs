@@ -1430,10 +1430,14 @@ public sealed partial class MainWindow : Window
             // Pre-update "what's new": the same bullets the post-update
             // welcome screen shows, from the one shared changelog — so
             // users see what they're getting without opening GitHub.
+            // Only entries newer than the running build (the user is
+            // updating *from* that version), so a 0.2.0.0 user sees just
+            // the 0.2.1.0 notes, not the whole history.
             var panel = new StackPanel { Spacing = 10 };
             panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+            var current = UpdateService.CurrentVersion;
             var bullets = WelcomePage.Changelog
-                .Where(entry => Version.TryParse(entry.Version, out var v) && v <= whatsNewVersion)
+                .Where(entry => Version.TryParse(entry.Version, out var v) && v <= whatsNewVersion && v > current)
                 .SelectMany(entry => entry.Bullets)
                 .ToList();
             if (bullets.Count > 0)
