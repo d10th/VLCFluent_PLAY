@@ -6567,7 +6567,7 @@ public sealed partial class HomePage : Page
                 item.Icon = new FontIcon
                 {
                     Glyph = "\uE73E",
-                    FontFamily = new FontFamily("Segoe Fluent Icons"),
+                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
                     FontSize = 12
                 };
             }
@@ -14298,7 +14298,7 @@ stale records left behind by renamed files).
         var removeItem = new MenuFlyoutItem
         {
             Text = "Remove from Library",
-            Icon = new FontIcon { Glyph = "\uE74D", FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 16 }
+            Icon = new FontIcon { Glyph = "\uE74D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16 }
         };
         if (Application.Current.Resources.TryGetValue("PlayCompactMenuFlyoutItemStyle", out var styleResource)
             && styleResource is Style menuStyle)

@@ -1062,9 +1062,9 @@ public sealed partial class SettingsPage : Page
             Height = 96,
             HorizontalAlignment = HorizontalAlignment.Left,
             Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform,
-            Source = new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource
+            Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage
             {
-                UriSource = new Uri("ms-appx:///Assets/AppIcon.svg")
+                UriSource = new Uri("ms-appx:///Assets/AppIcon.png")
             }
         });
 

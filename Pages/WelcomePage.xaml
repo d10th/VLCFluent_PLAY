@@ -14,7 +14,7 @@
             <StackPanel Spacing="20" VerticalAlignment="Center">
                 <StackPanel Spacing="10" HorizontalAlignment="Center">
                     <Image Width="88" Height="88" Stretch="Uniform" HorizontalAlignment="Center">
-                        <Image.Source><SvgImageSource UriSource="ms-appx:///Assets/AppIcon.svg" /></Image.Source>
+                        <Image.Source><BitmapImage UriSource="ms-appx:///Assets/AppIcon.png" /></Image.Source>
                     </Image>
                     <TextBlock x:Name="WelcomeTitle" Text="Welcome to PLAY" FontSize="30" FontWeight="Bold"
                                HorizontalAlignment="Center" TextAlignment="Center" />

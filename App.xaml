@@ -212,9 +212,13 @@
                  Filled silhouettes throughout — no outlined icon font. The
                  implicit FontIcon style routes every glyph through it, and
                  the transport button styles below do the same for
-                 text-content glyphs. -->
+                 text-content glyphs.
+                 Windows 10 has no Segoe Fluent Icons (that's Win11), so
+                 every glyph falls back to Segoe MDL2 Assets, which ships
+                 with Windows 10 and covers the same codepoints used here
+                 (verified: 35/36; the one exception, E93A, was replaced). -->
             <Style TargetType="FontIcon">
-                <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
+                <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
             </Style>
 
             <!-- List/item containers otherwise paint an opaque dark fill that
@@ -253,7 +257,7 @@
                      active Light/Dark appearance instead of inheriting
                      whatever shade the last template state left behind. -->
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
-                <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
+                <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
                 <Setter Property="FontSize" Value="16" />
             </Style>
 

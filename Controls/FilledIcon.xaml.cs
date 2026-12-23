@@ -67,28 +67,24 @@ public sealed partial class FilledIcon : UserControl
     {
         if (sender is FilledIcon icon && args.NewValue is double size)
         {
-            if (icon.IconImage is not null)
+            // All glyphs are Paths in Viewboxes (24x24 child, scaled like
+            // an SVG viewBox); sizing the Viewbox keeps every glyph the
+            // exact size the SVG version rendered at.
+            foreach (var viewbox in icon.AllViewboxes())
             {
-                icon.IconImage.Width = size;
-                icon.IconImage.Height = size;
-            }
-
-            // Accent paths live in Viewboxes (24x24 child, scaled like an
-            // SVG viewBox); sizing the Viewbox, not the Path, keeps the
-            // accent glyph exactly the SVG's size.
-            if (icon.HeartAccentViewbox is not null)
-            {
-                icon.HeartAccentViewbox.Width = size;
-                icon.HeartAccentViewbox.Height = size;
-            }
-
-            if (icon.QuoteAccentViewbox is not null)
-            {
-                icon.QuoteAccentViewbox.Width = size;
-                icon.QuoteAccentViewbox.Height = size;
+                viewbox.Width = size;
+                viewbox.Height = size;
             }
         }
     }
+
+    private Viewbox?[] AllViewboxes() => new Viewbox?[]
+    {
+        playViewbox, pauseViewbox, previousViewbox, nextViewbox, stopViewbox,
+        arrowshuffleViewbox, arrowrepeatallViewbox, speaker2Viewbox, speakermuteViewbox,
+        fullscreenmaximizeViewbox, fullscreenminimizeViewbox, heartoutlineViewbox,
+        HeartAccentViewbox, QuoteAccentViewbox
+    };
 
     private void UpdateSource()
     {
@@ -97,71 +93,58 @@ public sealed partial class FilledIcon : UserControl
             return;
         }
 
-        // Accent state (liked heart, lyrics-on quote): tintable Path filled
-        // with the live WINDOWS SYSTEM accent (matching slider thumbs /
-        // playheads), not a baked-in brand colour. The Path sits in a
-        // Viewbox at natural 24x24 so it scales exactly like the SVG
-        // viewBox (Path Stretch=Uniform would scale to the geometry's
-        // own bounds and render ~1/3 larger than the inactive glyph).
-        var accentViewbox = string.Equals(Variant, "Accent", StringComparison.OrdinalIgnoreCase)
-            ? Glyph switch
+        // Everything renders as native Paths (no SvgImageSource): WinUI's
+        // SVG renderer is Windows 11-era and failed to paint these icons
+        // on Windows 10. Paths in 24x24 Viewboxes scale exactly like the
+        // old SVG viewBox did.
+        var isAccent = string.Equals(Variant, "Accent", StringComparison.OrdinalIgnoreCase);
+        var (viewbox, path) = (Glyph, isAccent) switch
+        {
+            ("play", _) => (playViewbox, playPath),
+            ("pause", _) => (pauseViewbox, pausePath),
+            ("previous", _) => (previousViewbox, previousPath),
+            ("next", _) => (nextViewbox, nextPath),
+            ("stop", _) => (stopViewbox, stopPath),
+            ("arrow-shuffle", _) => (arrowshuffleViewbox, arrowshufflePath),
+            ("arrow-repeat-all", _) => (arrowrepeatallViewbox, arrowrepeatallPath),
+            ("speaker-2", _) => (speaker2Viewbox, speaker2Path),
+            ("speaker-mute", _) => (speakermuteViewbox, speakermutePath),
+            ("full-screen-maximize", _) => (fullscreenmaximizeViewbox, fullscreenmaximizePath),
+            ("full-screen-minimize", _) => (fullscreenminimizeViewbox, fullscreenminimizePath),
+            ("heart-outline", _) => (heartoutlineViewbox, heartoutlinePath),
+            ("heart", true) => (HeartAccentViewbox, HeartAccentPath),
+            ("text-quote", true) => (QuoteAccentViewbox, QuoteAccentPath),
+            ("heart", _) => (HeartAccentViewbox, HeartAccentPath),
+            ("text-quote", _) => (QuoteAccentViewbox, QuoteAccentPath),
+            _ => (null, null)
+        };
+
+        foreach (var candidate in AllViewboxes())
+        {
+            if (candidate is not null)
             {
-                "heart" => HeartAccentViewbox,
-                "text-quote" => QuoteAccentViewbox,
-                _ => null
+                candidate.Visibility = candidate == viewbox ? Visibility.Visible : Visibility.Collapsed;
             }
-            : null;
-        var accentPath = string.Equals(Variant, "Accent", StringComparison.OrdinalIgnoreCase)
-            ? Glyph switch
-            {
-                "heart" => HeartAccentPath,
-                "text-quote" => QuoteAccentPath,
-                _ => null
-            }
-            : null;
-        if (accentPath is not null)
-        {
-            accentPath.Fill = GetSystemAccentBrush();
-            accentPath.Visibility = Visibility.Visible;
         }
 
-        if (accentViewbox is not null)
+        if (viewbox is not null)
         {
-            accentViewbox.Width = IconSize;
-            accentViewbox.Height = IconSize;
-            accentViewbox.Visibility = Visibility.Visible;
+            viewbox.Width = IconSize;
+            viewbox.Height = IconSize;
         }
 
-        if (HeartAccentViewbox is not null && accentViewbox != HeartAccentViewbox)
+        if (path is not null)
         {
-            HeartAccentViewbox.Visibility = Visibility.Collapsed;
+            // Accent = live Windows system accent; White/Dark/Auto = the
+            // baked variants the SVGs carried.
+            path.Fill = isAccent
+                ? GetSystemAccentBrush()
+                : new SolidColorBrush(string.Equals(Variant, "Dark", StringComparison.OrdinalIgnoreCase)
+                    || (!string.Equals(Variant, "White", StringComparison.OrdinalIgnoreCase)
+                        && ActualTheme == ElementTheme.Light)
+                    ? Microsoft.UI.Colors.Black
+                    : Microsoft.UI.Colors.White);
         }
-
-        if (QuoteAccentViewbox is not null && accentViewbox != QuoteAccentViewbox)
-        {
-            QuoteAccentViewbox.Visibility = Visibility.Collapsed;
-        }
-
-        if (IconImage is null)
-        {
-            return;
-        }
-
-        IconImage.Visibility = accentPath is null ? Visibility.Visible : Visibility.Collapsed;
-        if (accentPath is not null)
-        {
-            return;
-        }
-
-        var folder = string.Equals(Variant, "Dark", StringComparison.OrdinalIgnoreCase)
-                || (!string.Equals(Variant, "White", StringComparison.OrdinalIgnoreCase)
-                    && ActualTheme == ElementTheme.Light)
-                ? "dark"
-                : "white";
-        IconImage.Source = new SvgImageSource(
-            new System.Uri($"ms-appx:///Assets/Icons/{folder}/{Glyph}.svg"));
-        IconImage.Width = IconSize;
-        IconImage.Height = IconSize;
     }
 
     /// <summary>The user's Windows system accent, theme-appropriate shade

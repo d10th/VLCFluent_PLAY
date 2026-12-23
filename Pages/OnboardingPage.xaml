@@ -30,7 +30,7 @@
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                 Spacing="14" MaxWidth="600" Margin="0,8,0,0">
                         <Image Width="104" Height="104" Stretch="Uniform" HorizontalAlignment="Center">
-                            <Image.Source><SvgImageSource UriSource="ms-appx:///Assets/AppIcon.svg" /></Image.Source>
+                            <Image.Source><BitmapImage UriSource="ms-appx:///Assets/AppIcon.png" /></Image.Source>
                         </Image>
                         <TextBlock Text="PLAY" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center" />
                         <TextBlock Text="Media, without boundaries."
