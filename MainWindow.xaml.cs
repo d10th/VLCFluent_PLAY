@@ -1388,7 +1388,8 @@ public sealed partial class MainWindow : Window
                     + (trusted
                         ? string.Empty
                         : "\n\nPLAY is signed with a development certificate your PC doesn't trust yet. Install update will ask Windows for permission (UAC) to trust the publisher first, then open the installer."),
-                    primaryText: trusted ? "Install update" : "Trust publisher & install");
+                    primaryText: trusted ? "Install update" : "Trust publisher & install",
+                    whatsNewVersion: info.Latest);
                 if (result == ContentDialogResult.Primary)
                 {
                     if (!trusted)
@@ -1421,12 +1422,50 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task<ContentDialogResult> ShowUpdateDialogAsync(string title, string message, string? primaryText)
+    private async Task<ContentDialogResult> ShowUpdateDialogAsync(string title, string message, string? primaryText, Version? whatsNewVersion = null)
     {
+        object content = message;
+        if (whatsNewVersion is not null)
+        {
+            // Pre-update "what's new": the same bullets the post-update
+            // welcome screen shows, from the one shared changelog — so
+            // users see what they're getting without opening GitHub.
+            var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+            var bullets = WelcomePage.Changelog
+                .Where(entry => Version.TryParse(entry.Version, out var v) && v <= whatsNewVersion)
+                .SelectMany(entry => entry.Bullets)
+                .ToList();
+            if (bullets.Count > 0)
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "What's new",
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Margin = new Thickness(0, 4, 0, 0)
+                });
+                foreach (var bullet in bullets)
+                {
+                    panel.Children.Add(new TextBlock
+                    {
+                        Text = "•  " + bullet,
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                }
+            }
+
+            content = new ScrollViewer
+            {
+                Content = panel,
+                MaxHeight = 320,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+        }
+
         var dialog = new ContentDialog
         {
             Title = title,
-            Content = message,
+            Content = content,
             CloseButtonText = "Close",
             DefaultButton = primaryText is null ? ContentDialogButton.Close : ContentDialogButton.Primary,
             XamlRoot = WindowRoot.XamlRoot

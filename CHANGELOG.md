@@ -4,6 +4,16 @@ all notable changes to PLAY are documented here.
 
 changes since `v0.1.0.0`.
 
+## `v0.2.1.0`
+
+### Fixes
+
+- **Windows 10 icons:** every icon now renders on Windows 10. Font icons fall back from Segoe Fluent Icons (Windows 11-only) to Segoe MDL2 Assets, and all transport glyphs are native vector paths instead of SVG images, which Windows 10's renderer could not paint. The app icon images moved from SVG to PNG.
+- **Tile play buttons:** the remaining folder/media tile templates now use the same filled play glyph as every other tile, so hover play buttons look identical everywhere (translucent surface, solid glyph, inverted when pressed).
+- **Keyboard shortcuts:** Ctrl+O and playback shortcuts are handled without showing stray key badges ("F", "Ctrl+O") on focused buttons, and the Escape-to-exit path no longer crashes.
+- **Light mode:** tile text on light surfaces is dark and readable again (white-on-white titles fixed).
+
+
 ### New
 
 - **Compact / Miniplayer mode:** added an adaptive, Spotify-style compact player with three layouts depending on window size:

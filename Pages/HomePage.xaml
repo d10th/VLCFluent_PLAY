@@ -973,7 +973,7 @@
                                             Style="{StaticResource PlayOverlayButtonStyle}"
                                             AutomationProperties.Name="Play"
                                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
-                                        <FontIcon Glyph="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" />
+                                        <controls:FilledIcon Glyph="play" Variant="White" IconSize="20" />
                                     </Button>
                                 </Grid>
                             </Border>
@@ -1038,7 +1038,7 @@
                                             Style="{StaticResource PlayOverlayButtonStyle}"
                                             AutomationProperties.Name="Play"
                                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Visibility="Collapsed">
-                                        <FontIcon Glyph="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" />
+                                        <controls:FilledIcon Glyph="play" Variant="White" IconSize="20" />
                                     </Button>
                                 </Grid>
                             </Border>

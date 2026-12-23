@@ -17,7 +17,7 @@ public sealed partial class WelcomePage : Page
 
     // Changelog entries, newest last. Add one entry per release; the page
     // shows every entry newer than the version the user last saw.
-    private static readonly (string Version, string[] Bullets)[] Changelog =
+    public static readonly (string Version, string[] Bullets)[] Changelog =
     {
         ("0.1.0.0", new[]
         {
@@ -38,6 +38,12 @@ public sealed partial class WelcomePage : Page
             "The audio Now Playing card was rebuilt, and the header shadow softened.",
             "Updating is easier: if PLAY's signing certificate isn't trusted yet, the update prompt now offers one-click publisher trust (one Windows permission prompt) instead of failing to install.",
             "Fixes: playback freeze and ~1 GB memory use, play/pause button flicker, position leaks between tracks, video previews floating over the header, light-mode white-on-white text, stray keyboard badges, an Escape-key crash, inconsistent tooltips, a duplicate lyrics button, and Back-to-top overlapping Open file(s)."
+        }),
+        ("0.2.1.0", new[]
+        {
+            "Windows 10: every icon now renders (font icons fall back to Segoe MDL2 Assets, transport icons are native vectors instead of SVGs).",
+            "Tile play buttons are consistent everywhere and translucent, inverting when pressed.",
+            "Ctrl+O opens files without leaving a stray shortcut badge, and light-mode tile text is readable again."
         })
     };
 
