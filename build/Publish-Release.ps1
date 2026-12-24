@@ -179,31 +179,29 @@ $appInstallerPath = Join-Path $OutputDirectory 'PLAY.appinstaller'
 
 $bundlePath = $null
 if ($Architectures.Count -gt 1) {
-    $makeappx = Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Recurse -Filter makeappx.exe -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -match '\\x64\\' } |
-        Sort-Object FullName -Descending |
-        Select-Object -First 1
-    if (-not $makeappx) {
-        throw 'makeappx.exe not found. Install the Windows SDK.'
-    }
-
     $bundleName = "VLCFluent_${Version}_$($Architectures -join '_').msixbundle"
     $bundlePath = Join-Path $OutputDirectory $bundleName
-    $bundleInput = Join-Path ([System.IO.Path]::GetTempPath()) ("play-bundle-" + [guid]::NewGuid().ToString('N'))
-    New-Item -ItemType Directory -Force -Path $bundleInput | Out-Null
-    foreach ($package in $packages) {
-        Copy-Item $package $bundleInput -Force
+
+    # Create AND sign the bundle in one winapp package operation. Do NOT
+    # bundle with makeappx and sign afterwards (winapp sign is a no-op on
+    # bundles; signtool post-signing slides ZIP entries while the bundle
+    # manifest's package offsets were computed for the unsigned layout,
+    # so staging fails with GetManifestReader / 0x87EA0003).
+    if ($SkipBuild) {
+        throw 'Multi-arch bundles require a build (winapp package signs at creation time); -SkipBuild is not supported with multiple architectures.'
+    }
+    if ($SkipSign) {
+        throw 'Multi-arch bundles must be signed at creation time; -SkipSign is not supported with multiple architectures.'
     }
 
-    Write-Host "Creating $bundleName..."
-    # /bv keeps the bundle identity version equal to the package version. Without it
-    # makeappx stamps a date-based version, which no longer matches the <MainBundle>
-    # Version in PLAY.appinstaller and makes App Installer reject the feed.
-    & $makeappx.FullName bundle /d $bundleInput /p $bundlePath /bv $Version /o
-    $makeappxExit = $LASTEXITCODE
-    Remove-Item $bundleInput -Recurse -Force
-    if ($makeappxExit -ne 0) {
-        throw "makeappx bundle failed (exit $makeappxExit)."
+    $archArgs = @()
+    foreach ($arch in $Architectures) { $archArgs += @('--arch', $arch) }
+    Write-Host "Creating signed bundle $bundleName..."
+    & winapp package $projectFile -c Release @archArgs --self-contained `
+        -p SelfContained=true -p WindowsAppSDKSelfContained=true `
+        --cert $signing.Path --cert-password $signing.Password --output $bundlePath
+    if ($LASTEXITCODE -ne 0) {
+        throw "winapp signed bundle failed (exit $LASTEXITCODE)."
     }
 
     $bundleVersion = & {
@@ -222,27 +220,9 @@ if ($Architectures.Count -gt 1) {
         throw "Bundle version $bundleVersion does not match requested version $Version."
     }
 
-    if (-not $SkipSign) {
-        Write-Host "Signing $bundlePath..."
-        # winapp sign exits 0 on .msixbundle but leaves it UNSIGNED (no
-        # AppxSignature.p7x entry) — App Installer then rejects the feed
-        # with "publisher could not be verified (0x800B010A)" no matter
-        # what cert trust exists. Sign with signtool directly and verify.
-        $signtool = Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match '\\x64\\' } |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1
-        if (-not $signtool) {
-            throw 'signtool.exe not found. Install the Windows SDK.'
-        }
-        & $signtool.FullName sign /fd SHA256 /f $signing.Path /p $signing.Password /tr $TimestampUrl /td SHA256 $bundlePath
-        if ($LASTEXITCODE -ne 0) {
-            throw 'signtool failed for the bundle.'
-        }
-        & $signtool.FullName verify /pa $bundlePath | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Bundle signature verification failed after signing; refusing to publish an unsigned bundle.'
-        }
+    $bundleSignature = Get-AuthenticodeSignature $bundlePath
+    if ($bundleSignature.Status -ne 'Valid') {
+        throw "Bundle signature is $($bundleSignature.Status); refusing to publish."
     }
 }
 
