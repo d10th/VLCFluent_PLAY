@@ -36,6 +36,9 @@ public sealed partial class MainWindow : Window
     private bool _updateCheckRunning;
     private OverlappedPresenterState _lastWindowState = OverlappedPresenterState.Restored;
     private HomePage? _homePage;
+    private bool _volumeNoticeShown;
+
+    public WellbeingService Wellbeing { get; } = new();
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _accentTransitionTimer;
     private Windows.UI.Color _accentTransitionStart;
     private Windows.UI.Color _accentTransitionTarget;
@@ -751,6 +754,9 @@ public sealed partial class MainWindow : Window
                     NavFrame.Navigate(typeof(SettingsPage));
                     (NavFrame.Content as SettingsPage)?.OpenCategory("about");
                     break;
+                case "wellbeing":
+                    NavFrame.Navigate(typeof(WellbeingPage));
+                    break;
                 case "settings":
                     NavFrame.Navigate(typeof(SettingsPage));
                     break;
@@ -1109,6 +1115,7 @@ public sealed partial class MainWindow : Window
         {
             UpdateTitleBarClock();
             _homePage?.SyncNowPlayingStrip();
+            TickWellbeing(DateTimeOffset.Now);
             // Connectivity and battery change slowly, so poll them less often.
             if (++_statusTick % 15 == 0)
             {
@@ -1117,6 +1124,47 @@ public sealed partial class MainWindow : Window
             }
         };
         _statusTimer.Start();
+    }
+
+    private void TickWellbeing(DateTimeOffset now)
+    {
+        if (Wellbeing.SleepUntil is { } sleepUntil && now >= sleepUntil)
+        {
+            Wellbeing.SetSleepTimer(0);
+            _homePage?.PauseForWellbeing();
+            ShowWellbeingNotice("The sleep timer has paused playback.");
+        }
+
+        var playing = _homePage?.IsPlayingForWellbeing ?? false;
+        var message = Wellbeing.Tick(now, playing, _homePage?.IsAudioForWellbeing ?? false);
+        if (message is not null)
+        {
+            ShowWellbeingNotice(message);
+        }
+
+        if (playing && _homePage is not null && Wellbeing.ShouldRemindVolume(_homePage.VolumeForWellbeing))
+        {
+            if (!_volumeNoticeShown)
+            {
+                _volumeNoticeShown = true;
+                ShowWellbeingNotice("PLAY volume is high. Consider lowering it. Device sound levels are not measured.");
+            }
+        }
+        else
+        {
+            _volumeNoticeShown = false;
+        }
+
+        if (now.Second % 15 == 0 && NavFrame.Content is WellbeingPage wellbeingPage)
+        {
+            wellbeingPage.Refresh();
+        }
+    }
+
+    private void ShowWellbeingNotice(string message)
+    {
+        WellbeingNotice.Message = message;
+        WellbeingNotice.IsOpen = true;
     }
 
     private void UpdateTitleBarClock()
@@ -1306,6 +1354,7 @@ public sealed partial class MainWindow : Window
         _uiSettings.ColorValuesChanged -= UiSettings_ColorValuesChanged;
         _accentTransitionTimer?.Stop();
         _statusTimer?.Stop();
+        Wellbeing.Flush();
         (NavFrame.Content as HomePage ?? _homePage)?.ShutdownMediaSession();
         PersistWindowPlacement();
     }
@@ -1593,6 +1642,7 @@ public sealed partial class MainWindow : Window
         var tag = content switch
         {
             SettingsPage => "settings",
+            WellbeingPage => "wellbeing",
             HomePage home => home.ActiveSection switch
             {
                 "Videos" => "videos",

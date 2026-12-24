@@ -1210,6 +1210,22 @@ public sealed partial class HomePage : Page
 
     public bool IsPlayingFile => HasPlaybackSource && IsPlaybackPlaying && _currentFile is not null;
 
+    // Digital Wellbeing hooks (status-timer driven tracking/reminders).
+    public bool IsPlayingForWellbeing => HasPlaybackSource && IsPlaybackPlaying;
+
+    public bool IsAudioForWellbeing => _isAudioPlayback;
+
+    public double VolumeForWellbeing => VolumeSlider?.Value ?? 0;
+
+    public void PauseForWellbeing()
+    {
+        if (IsPlaybackPlaying)
+        {
+            PauseCurrentPlayback();
+            UpdatePlayButton();
+        }
+    }
+
     /// <summary>True while a source is loaded (drives playback-shortcut
     /// gating in MainWindow so F/Space/etc. never act — or badge — on the
     /// library screens).</summary>
@@ -14112,12 +14128,6 @@ public sealed partial class HomePage : Page
         }
     }
 
-    private Task QueueMediaItemsAsync(IReadOnlyList<MediaItem> items)
-    {
-        AddToPlaybackQueue(items);
-        return Task.CompletedTask;
-    }
-
     private async Task PlayMediaListAsync(IReadOnlyList<MediaItem> items)
     {
         var files = items.Where(entry => entry.File is not null).Select(entry => entry.File!).ToList();
@@ -14412,9 +14422,8 @@ public sealed partial class HomePage : Page
         // library records go.
         EnsureRemoveMenuItem(flyout);
 
-        // Compact menus: only actions backed by real features are shown.
-        // Deprecated stub actions (Favorite/Stream/Convert/Add Subtitle…)
-        // stay hidden everywhere; folders/groups get Play/Queue/Explorer.
+        // Compact menus: only actions backed by real features are in the
+        // templates; folders/groups get Play/Queue/Explorer.
         static bool IsCoreAction(string text) =>
             text is "Play" or "Add to Queue" or "Show in File Explorer" or "Properties & Metadata" or "Remove from Library";
 
@@ -14483,7 +14492,7 @@ public sealed partial class HomePage : Page
                     await PlayFolderContentsAsync(folderItem.Path);
                     break;
                 case "Add to Queue":
-                    await QueueMediaItemsAsync(GetFolderMediaItems(folderItem.Path));
+                    AddToPlaybackQueue(GetFolderMediaItems(folderItem.Path));
                     break;
                 case "Show in File Explorer":
                     await Windows.System.Launcher.LaunchFolderPathAsync(folderItem.Path);
@@ -14551,11 +14560,11 @@ public sealed partial class HomePage : Page
                 }
                 else
                 {
-                    await QueueMediaItemsAsync(GetPlayableItems(media));
+                    AddToPlaybackQueue(GetPlayableItems(media));
                 }
                 break;
             default:
-                // Deprecated stub actions are hidden by Opening; nothing to do.
+                // No other menu items exist; nothing to do.
                 break;
         }
     }

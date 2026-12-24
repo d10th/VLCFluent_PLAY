@@ -166,6 +166,11 @@
                         <FontIcon Glyph="&#xEDA7;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem Content="Digital Wellbeing" Tag="wellbeing">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xEB52;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="Settings" Tag="settings">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE713;" />
@@ -174,6 +179,15 @@
             </NavigationView.FooterMenuItems>
             <Frame x:Name="NavFrame" Margin="0,40,0,0" Background="Transparent" />
         </NavigationView>
+
+        <InfoBar
+            x:Name="WellbeingNotice"
+            Grid.Row="1"
+            Canvas.ZIndex="6"
+            Margin="32,4,32,4"
+            IsOpen="False"
+            IsClosable="True"
+            Severity="Informational" />
 
         <!-- Persistent Now Playing strip: shown on every non-library screen
              while playback is active (Home has its own card), hidden in

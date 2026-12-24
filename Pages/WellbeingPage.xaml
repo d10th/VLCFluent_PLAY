@@ -1,0 +1,74 @@
+<Page
+    x:Class="VLCFluent.Pages.WellbeingPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer>
+        <StackPanel Padding="24" Spacing="16" MaxWidth="760" HorizontalAlignment="Left">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Digital Wellbeing" Style="{StaticResource TitleTextBlockStyle}" FontWeight="SemiBold" />
+                <TextBlock Text="Understand your time with PLAY and choose reminders that work for you."
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <ToggleSwitch x:Name="EnabledSwitch" Header="Track activity on this device" Toggled="Enabled_Toggled" />
+
+            <StackPanel x:Name="Dashboard" Spacing="16">
+                <Border Style="{StaticResource PlayContainerStyle}" Padding="16">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Today's activity" FontWeight="SemiBold" />
+                        <TextBlock x:Name="TodayText" TextWrapping="Wrap" />
+                        <TextBlock x:Name="WeekText" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource PlayContainerStyle}" Padding="16">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Safe listening" FontWeight="SemiBold" />
+                        <ToggleSwitch x:Name="VolumeSwitch" Header="Remind me at high PLAY volume" Toggled="Options_Changed" />
+                        <TextBlock Text="Listening volume depends on your headphones and hardware. PLAY cannot measure sound pressure or calculate a hearing exposure allowance."
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource PlayContainerStyle}" Padding="16">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Break reminders" FontWeight="SemiBold" />
+                        <ToggleSwitch x:Name="BreakSwitch" Header="Movement and listening breaks" Toggled="Options_Changed" />
+                        <NumberBox x:Name="BreakMinutes" Header="Interval (minutes)" Minimum="5" Maximum="240"
+                                   SpinButtonPlacementMode="Inline" ValueChanged="Number_Changed" />
+                        <ToggleSwitch x:Name="VisualSwitch" Header="Visual comfort reminders during video" Toggled="Options_Changed" />
+                        <NumberBox x:Name="VisualMinutes" Header="Screen break interval (minutes)" Minimum="5" Maximum="120"
+                                   SpinButtonPlacementMode="Inline" ValueChanged="Number_Changed" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource PlayContainerStyle}" Padding="16">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Sleep protection" FontWeight="SemiBold" />
+                        <ToggleSwitch x:Name="BedtimeSwitch" Header="Bedtime reminder" Toggled="Options_Changed" />
+                        <TimePicker x:Name="Bedtime" Header="Bedtime" TimeChanged="Time_Changed" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Pause in 15 min" Tag="15" Click="Sleep_Click" />
+                            <Button Content="30 min" Tag="30" Click="Sleep_Click" />
+                            <Button Content="60 min" Tag="60" Click="Sleep_Click" />
+                            <Button Content="Cancel" Tag="0" Click="Sleep_Click" />
+                        </StackPanel>
+                        <TextBlock x:Name="SleepStatus" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource PlayContainerStyle}" Padding="16">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Weekly activity" FontWeight="SemiBold" />
+                        <StackPanel x:Name="WeekRows" Spacing="4" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="Activity stays on this device. Only playback in PLAY is counted."
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                <Button Content="Clear wellbeing history" Click="Clear_Click" HorizontalAlignment="Left" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -33,35 +33,14 @@
                         <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE890;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE734;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE774;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8AB;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
                         <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEA37;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A7;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xED1E;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEC4F;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
@@ -105,35 +84,14 @@
                         <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE890;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE734;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE774;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8AB;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
                         <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEA37;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A7;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xED1E;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEC4F;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
@@ -178,35 +136,14 @@
                         <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE890;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE734;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE774;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8AB;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
                         <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEA37;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A7;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xED1E;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEC4F;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
@@ -254,35 +191,14 @@
                         <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE890;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE734;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE774;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8AB;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
                         <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEA37;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A7;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xED1E;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEC4F;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
@@ -330,35 +246,14 @@
                         <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE890;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE734;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE774;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8AB;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
                         <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEA37;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A7;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                        <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xED1E;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEC4F;" FontSize="16" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
                         <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                         </MenuFlyoutItem>
@@ -917,35 +812,14 @@
                                     <MenuFlyoutItem Text="Mark as Watched" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE890;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Favorite" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE734;" FontSize="16" /></MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Stream" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE774;" FontSize="16" /></MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Convert" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8AB;" FontSize="16" /></MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
                                     <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
                                     <MenuFlyoutItem Text="Add to Queue" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Add to Playlist" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEA37;" FontSize="16" /></MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
                                     <MenuFlyoutItem Text="Show in File Explorer" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Go to Source" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A7;" FontSize="16" /></MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
                                     <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
-                                    <MenuFlyoutItem Text="Add Subtitle Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xED1E;" FontSize="16" /></MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
-                                    <MenuFlyoutItem Text="Add Audio Tracks" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
-                                        <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEC4F;" FontSize="16" /></MenuFlyoutItem.Icon>
-                                    </MenuFlyoutItem>
                                     <MenuFlyoutItem Text="Properties &amp; Metadata" Tag="{Binding}" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="MediaContext_Click">
                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" /></MenuFlyoutItem.Icon>
                                     </MenuFlyoutItem>
