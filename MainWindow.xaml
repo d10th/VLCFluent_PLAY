@@ -144,6 +144,11 @@
                         </NavigationViewItem>
                     </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
+                <NavigationViewItem Content="Digital Wellbeing" Tag="wellbeing">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xEB52;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
                 <NavigationViewItem Content="Add media" Tag="add-media">
@@ -164,11 +169,6 @@
                 <NavigationViewItem Content="Keyboard Shortcuts" Tag="shortcuts">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xEDA7;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Content="Digital Wellbeing" Tag="wellbeing">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xEB52;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Settings" Tag="settings">
