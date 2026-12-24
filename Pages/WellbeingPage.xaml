@@ -2,8 +2,9 @@
     x:Class="VLCFluent.Pages.WellbeingPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Padding="24">
     <ScrollViewer>
-        <StackPanel Padding="24" Spacing="16" MaxWidth="760" HorizontalAlignment="Left">
+        <StackPanel Spacing="16">
             <StackPanel Spacing="4">
                 <TextBlock Text="Digital Wellbeing" Style="{StaticResource TitleTextBlockStyle}" FontWeight="SemiBold" />
                 <TextBlock Text="Understand your time with PLAY and choose reminders that work for you."
@@ -71,4 +72,5 @@
             </StackPanel>
         </StackPanel>
     </ScrollViewer>
+    </Grid>
 </Page>
