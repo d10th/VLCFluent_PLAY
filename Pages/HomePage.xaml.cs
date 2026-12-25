@@ -10881,17 +10881,32 @@ public sealed partial class HomePage : Page
         MediaGrid.ItemsSource = displayItems;
         MediaGrid.SelectedItem = null;
         // Library view mode (grid/list) applies wherever the media grid
-        // shows; folder and categorized-home views keep their own surfaces.
-        var useListView = !folderView && !categorizedHomeView
+        // shows, and on categorized Home it replaces the category shelves
+        // with one flat list. The folder browser keeps its own surface.
+        var useListView = !folderView
             && string.Equals(SettingsService.Get(SettingsService.LibraryViewMode, "Grid"), "List", StringComparison.OrdinalIgnoreCase);
-        MediaList.ItemsSource = displayItems;
+        // On categorized Home, displayItems is the (empty) Folders category;
+        // the shelves build from the full library, so the flat list does too.
+        var listItems = displayItems;
+        if (categorizedHomeView && useListView)
+        {
+            IEnumerable<MediaItem> flat = _libraryItems;
+            if (!string.IsNullOrEmpty(query))
+            {
+                flat = flat.Where(item => item.Title.Contains(query, StringComparison.OrdinalIgnoreCase));
+            }
+
+            listItems = _librarySort != "Default" ? ApplyLibrarySort(flat).ToArray() : flat.ToArray();
+        }
+
+        MediaList.ItemsSource = listItems;
         MediaList.SelectedItem = null;
         MediaGrid.Visibility = folderView || categorizedHomeView || useListView ? Visibility.Collapsed : Visibility.Visible;
         MediaList.Visibility = useListView ? Visibility.Visible : Visibility.Collapsed;
         UpdateLibraryViewModeButton(useListView);
         FolderGrid.Visibility = folderView ? Visibility.Visible : Visibility.Collapsed;
-        var hasItems = folderView ? _folderItems.Count > 0 : displayItems.Length > 0;
-        if (categorizedHomeView)
+        var hasItems = folderView ? _folderItems.Count > 0 : listItems.Length > 0;
+        if (categorizedHomeView && !useListView)
         {
             HomeCategorySections.Visibility = Visibility.Visible;
             hasItems = BuildHomeCategorySections(query, folderItems);
@@ -11124,8 +11139,8 @@ public sealed partial class HomePage : Page
     }
 
     /// <summary>Library view toggle: grid tiles vs compact list rows.
-    /// Persisted; applies wherever the media grid shows (not the folder
-    /// grid or the categorized Home sections).</summary>
+    /// Persisted; applies wherever the media grid shows and on categorized
+    /// Home (flat list instead of category shelves), not the folder grid.</summary>
     private void LibraryViewMode_Click(object sender, RoutedEventArgs e)
     {
         var current = SettingsService.Get(SettingsService.LibraryViewMode, "Grid");
