@@ -4,6 +4,23 @@ all notable changes to PLAY are documented here.
 
 changes since `v0.1.0.0`.
 
+## `v0.3.0.0`
+
+### New
+
+- **Digital Wellbeing:** a new section below Playlists with opt-in, on-device listening/viewing summaries (daily totals, sessions, longest stretch, last 7 days), break and bedtime reminders, a high-volume nudge (PLAY's slider only — device sound pressure is not measured), and clear-history. A 7-day activity graph shows listening vs viewing per day.
+- **Wellbeing in the immersive/fullscreen player:** the pulse icon next to the status icons (battery/network/clock) opens a quick-actions menu — today's totals, sleep timer (15/30/60/off), pause for a break, and jump to the full Wellbeing page — without leaving playback.
+- **Post-update What's new popup:** after an update PLAY lands straight on Home and shows a short "What's new" dialog with the new entries, instead of routing to the welcome screen. First launch still shows the welcome/onboarding flow.
+
+### Changes
+
+- **Defaults:** fresh installs now start with the Acrylic window material, System theme, and System accent colour. Existing saved choices are unchanged.
+- **Header shadow:** the drop shadow and fade strip under the sticky header are now almost invisible.
+
+### Fixes
+
+- **Setup screen mojibake:** the corrupted seek-arrow characters on the keyboard-shortcuts onboarding step (and a separator in Settings) render correctly again.
+
 ## `v0.2.1.0`
 
 ### Fixes

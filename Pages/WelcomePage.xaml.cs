@@ -44,6 +44,13 @@ public sealed partial class WelcomePage : Page
             "Windows 10: every icon now renders (font icons fall back to Segoe MDL2 Assets, transport icons are native vectors instead of SVGs).",
             "Tile play buttons are consistent everywhere and translucent, inverting when pressed.",
             "Ctrl+O opens files without leaving a stray shortcut badge, and light-mode tile text is readable again."
+        }),
+        ("0.3.0.0", new[]
+        {
+            "Digital Wellbeing: a new section below Playlists with on-device listening/viewing summaries, a 7-day activity graph, break and bedtime reminders, and a sleep timer. In the immersive/fullscreen player, the pulse icon beside the status icons opens quick wellbeing actions (today's totals, sleep timer, pause for a break) without leaving playback.",
+            "After an update, PLAY now lands straight on Home and shows a short What's new popup — no more welcome screen.",
+            "New defaults for fresh installs: Acrylic window material, System theme, and System accent colour. Existing choices are kept.",
+            "The header shadow is almost invisible now, and corrupted arrow characters on the setup screen are fixed."
         })
     };
 
