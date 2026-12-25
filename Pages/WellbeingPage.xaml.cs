@@ -8,6 +8,7 @@ namespace VLCFluent.Pages;
 public sealed partial class WellbeingPage : Page
 {
     private bool _loading = true;
+    private int _graphDays = 7;
 
     private WellbeingService Service => App.MainWindow!.Wellbeing;
 
@@ -67,7 +68,7 @@ public sealed partial class WellbeingPage : Page
         TodayText.Text = $"Listening {Duration(today?.AudioSeconds ?? 0)}   ·   Viewing {Duration(today?.VideoSeconds ?? 0)}   ·   Sessions {today?.Sessions ?? 0}   ·   Longest {Duration(today?.LongestSeconds ?? 0)}";
         var week = service.Days.Where(d => d.Date >= DateTime.Today.AddDays(-6) && d.Date <= DateTime.Today).ToList();
         WeekText.Text = "Last 7 days · Listening " + Duration(week.Sum(d => d.AudioSeconds)) + " · Viewing " + Duration(week.Sum(d => d.VideoSeconds));
-        BuildWeekGraph(week);
+        BuildWeekGraph(service.Days);
         WeekRows.Children.Clear();
         for (var offset = 6; offset >= 0; offset--)
         {
@@ -86,19 +87,64 @@ public sealed partial class WellbeingPage : Page
     private static string Duration(double seconds) =>
         $"{(int)(seconds / 3600)}h {(int)(seconds % 3600 / 60)}m";
 
-    /// <summary>Last-7-days bar graph: paired listening/viewing bars per day,
-    /// scaled to the busiest day, rebuilt on each Refresh (the page refresh
-    /// cadence is 15s while open, and the graph is only a handful of els).</summary>
-    private void BuildWeekGraph(List<WellbeingDay> week)
+    private void GraphRange_Click(object sender, RoutedEventArgs e)
     {
+        if (sender is Button { Tag: string tag } && int.TryParse(tag, out var days))
+        {
+            _graphDays = days;
+            Refresh();
+        }
+    }
+
+    /// <summary>Activity bar graph over the selected range (7/30 days daily,
+    /// 90 days as weekly buckets — history is kept 90 days). Paired
+    /// listening/viewing bars scaled to the busiest bucket, rebuilt on each
+    /// Refresh (15s cadence while open).</summary>
+    private void BuildWeekGraph(IReadOnlyList<WellbeingDay> days)
+    {
+        Graph7Button.FontWeight = _graphDays == 7 ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        Graph30Button.FontWeight = _graphDays == 30 ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        Graph90Button.FontWeight = _graphDays == 90 ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+
+        var buckets = new List<(string Label, string Tooltip, double Audio, double Video)>();
+        if (_graphDays <= 30)
+        {
+            for (var offset = _graphDays - 1; offset >= 0; offset--)
+            {
+                var date = DateTime.Today.AddDays(-offset);
+                var day = days.FirstOrDefault(d => d.Date == date);
+                buckets.Add((
+                    _graphDays == 7 ? date.ToString("ddd") : date.Day.ToString(),
+                    date.ToString("ddd, MMM d"),
+                    day?.AudioSeconds ?? 0,
+                    day?.VideoSeconds ?? 0));
+            }
+        }
+        else
+        {
+            for (var weekOffset = 12; weekOffset >= 0; weekOffset--)
+            {
+                var start = DateTime.Today.AddDays(-7 * weekOffset - 6);
+                var end = DateTime.Today.AddDays(-7 * weekOffset);
+                var inWeek = days.Where(d => d.Date >= start && d.Date <= end).ToList();
+                buckets.Add((
+                    start.ToString("MMM d"),
+                    $"{start:MMM d} - {end:MMM d}",
+                    inWeek.Sum(d => d.AudioSeconds),
+                    inWeek.Sum(d => d.VideoSeconds)));
+            }
+        }
+
         WeekGraph.Children.Clear();
         WeekGraph.ColumnDefinitions.Clear();
-        for (var i = 0; i < 7; i++)
+        foreach (var _ in buckets)
         {
             WeekGraph.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         }
 
-        var maxSeconds = week.Select(day => Math.Max(day.AudioSeconds, day.VideoSeconds)).DefaultIfEmpty(0).Max();
+        var week = buckets;
+        var maxSeconds = week.Select(bucket => Math.Max(bucket.Audio, bucket.Video)).DefaultIfEmpty(0).Max();
+        var barWidth = _graphDays <= 7 ? 14 : _graphDays <= 30 ? 6 : 12;
         const double chartHeight = 92;
         Brush audioBrush = Application.Current.Resources.TryGetValue("BrandAccentBrush", out var accent) && accent is Brush brush
             ? brush
@@ -114,7 +160,7 @@ public sealed partial class WellbeingPage : Page
                 : 0;
             var barBorder = new Border
             {
-                Width = 14,
+                Width = barWidth,
                 Height = height,
                 CornerRadius = new CornerRadius(3, 3, 0, 0),
                 Background = fill,
@@ -124,12 +170,9 @@ public sealed partial class WellbeingPage : Page
             return barBorder;
         }
 
-        for (var offset = 6; offset >= 0; offset--)
+        for (var i = 0; i < buckets.Count; i++)
         {
-            var date = DateTime.Today.AddDays(-offset);
-            var day = week.FirstOrDefault(d => d.Date == date);
-            var audio = day?.AudioSeconds ?? 0;
-            var video = day?.VideoSeconds ?? 0;
+            var bucket = buckets[i];
             var cell = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
             var bars = new StackPanel
             {
@@ -138,16 +181,17 @@ public sealed partial class WellbeingPage : Page
                 VerticalAlignment = VerticalAlignment.Bottom,
                 HorizontalAlignment = HorizontalAlignment.Center
             };
-            bars.Children.Add(Bar(audio, audioBrush, $"{date:ddd}: listening {Duration(audio)}"));
-            bars.Children.Add(Bar(video, videoBrush, $"{date:ddd}: viewing {Duration(video)}"));
+            bars.Children.Add(Bar(bucket.Audio, audioBrush, $"{bucket.Tooltip}: listening {Duration(bucket.Audio)}"));
+            bars.Children.Add(Bar(bucket.Video, videoBrush, $"{bucket.Tooltip}: viewing {Duration(bucket.Video)}"));
             cell.Children.Add(bars);
             cell.Children.Add(new TextBlock
             {
-                Text = date.ToString("ddd"),
+                Text = bucket.Label,
+                FontSize = _graphDays == 30 ? 11 : 12,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Foreground = secondaryBrushForLabel()
             });
-            Grid.SetColumn(cell, 6 - offset);
+            Grid.SetColumn(cell, i);
             WeekGraph.Children.Add(cell);
         }
 

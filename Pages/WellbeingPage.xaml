@@ -25,7 +25,18 @@
 
                 <Border Style="{StaticResource PlayContainerStyle}" Padding="16">
                     <StackPanel Spacing="10">
-                        <TextBlock Text="Activity graph" FontWeight="SemiBold" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Activity graph" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                <Button x:Name="Graph7Button" Content="7 days" Tag="7" Click="GraphRange_Click" />
+                                <Button x:Name="Graph30Button" Content="30 days" Tag="30" Click="GraphRange_Click" />
+                                <Button x:Name="Graph90Button" Content="90 days" Tag="90" Click="GraphRange_Click" />
+                            </StackPanel>
+                        </Grid>
                         <Grid x:Name="WeekGraph" Height="118" />
                         <StackPanel Orientation="Horizontal" Spacing="16">
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
