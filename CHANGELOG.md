@@ -11,6 +11,8 @@ changes since `v0.1.0.0`.
 - **Digital Wellbeing:** a new section below Playlists with opt-in, on-device listening/viewing summaries (daily totals, sessions, longest stretch, last 7 days), break and bedtime reminders, a high-volume nudge (PLAY's slider only — device sound pressure is not measured), and clear-history. An activity graph shows listening vs viewing over 7 or 30 days (daily bars) or 90 days (weekly bars).
 - **Wellbeing in the immersive/fullscreen player:** the pulse icon next to the status icons (battery/network/clock) opens a quick-actions menu — today's totals, sleep timer (15/30/60/off), pause for a break, and jump to the full Wellbeing page — without leaving playback.
 - **Post-update What's new popup:** after an update PLAY lands straight on Home and shows a short "What's new" dialog with the new entries, instead of routing to the welcome screen. First launch still shows the welcome/onboarding flow.
+- **Library list view:** a grid/list toggle in the library header (persisted) switches media between tiles and compact rows (thumbnail, title, metadata, duration). Works on category pages, search results, and Home (one flat list instead of the category shelves).
+- **Recents tabs:** the Recently played/added underline is now one pill that slides to the selected tab.
 
 ### Changes
 
@@ -20,6 +22,10 @@ changes since `v0.1.0.0`.
 ### Fixes
 
 - **Setup screen mojibake:** the corrupted seek-arrow characters on the keyboard-shortcuts onboarding step (and a separator in Settings) render correctly again.
+- **Album playback order:** playing an album (tile, hover Play, or Add to Queue) now queues tracks in disc/track release order instead of library order.
+- **No automatic queues:** playing a single song no longer builds a queue from the current view — it plays just that song. Queues come from explicit collection plays or your own Add to Queue actions.
+- **Transport icons:** fullscreen now uses one consistent corner-bracket icon everywhere (it previously switched glyphs after the first toggle), and the compact-mode button is a proper picture-in-picture icon (it previously showed a broadcast/cast glyph), sized to match the other transport icons.
+- **Immersive readability:** the audio deck always sits on the cover gradient (with a dark fallback wash when sampling fails) so white text/controls stay readable in Light theme; header/status/deck foregrounds follow the surface, the header title is window-centered, and the cover no longer crowds the header.
 
 ## `v0.2.1.0`
 

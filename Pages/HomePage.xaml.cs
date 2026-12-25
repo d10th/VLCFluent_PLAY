@@ -1,7 +1,6 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Dispatching;
@@ -6662,6 +6661,31 @@ public sealed partial class HomePage : Page
         }
     }
 
+    /// <summary>Neutral dark wash used when cover sampling produced no
+    /// usable pixels (or there is no cover). Guarantees the immersive
+    /// deck never falls back to the light card brush under its white
+    /// text/controls.</summary>
+    private void ApplyFallbackImmersiveGradient()
+    {
+        var gradient = new LinearGradientBrush
+        {
+            StartPoint = new Windows.Foundation.Point(0.5, 0),
+            EndPoint = new Windows.Foundation.Point(0.5, 1),
+            GradientStops =
+            {
+                new GradientStop { Offset = 0, Color = Windows.UI.Color.FromArgb(255, 42, 42, 46) },
+                new GradientStop { Offset = 0.45, Color = Windows.UI.Color.FromArgb(255, 28, 28, 32) },
+                new GradientStop { Offset = 0.75, Color = Windows.UI.Color.FromArgb(255, 18, 18, 20) },
+                new GradientStop { Offset = 1, Color = Windows.UI.Color.FromArgb(255, 12, 12, 14) }
+            }
+        };
+        _immersiveGradientBrush = gradient;
+        if (!ImmersiveLyricsModeActive())
+        {
+            ImmersiveMusicGrid.Background = gradient;
+        }
+    }
+
     /// <summary>Derives a vertical gradient from the cover art's average
     /// colour for the immersive backdrop (Apple-Music style), instead of
     /// showing the artwork itself stretched behind the lyrics.</summary>
@@ -6677,8 +6701,7 @@ public sealed partial class HomePage : Page
                 if (string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase)
                     && AudioCoverImage?.Source is null)
                 {
-                    ImmersiveMusicGrid.Background = null;
-                    _immersiveGradientBrush = null;
+                    ApplyFallbackImmersiveGradient();
                     ApplyArtworkAccent(null);
                     UpdateImmersiveLyricsSurface();
                 }
@@ -6761,6 +6784,16 @@ public sealed partial class HomePage : Page
 
             if (!sampled || !string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
             {
+                // No usable pixels: fall back to a neutral dark wash rather
+                // than the flat card brush — the immersive deck's text and
+                // controls are white-on-gradient by design, and white on a
+                // light card is unreadable.
+                if (string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    ApplyFallbackImmersiveGradient();
+                    UpdateImmersiveLyricsSurface();
+                }
+
                 return;
             }
 
@@ -7015,7 +7048,11 @@ public sealed partial class HomePage : Page
         }
 
         var deckHeight = CenteredDeck is not null && CenteredDeck.ActualHeight > 0 ? CenteredDeck.ActualHeight : 190;
-        var availableHeight = e.NewSize.Height - deckHeight - 170;
+        // Reserve: title/artist/album texts (~103) + stack vertical margins
+        // (88) + breathing room under the overlay header bar (32). Without
+        // the header reserve the centred stack overflows upward and the
+        // cover touches the header title.
+        var availableHeight = e.NewSize.Height - deckHeight - 223;
         var availableWidth = e.NewSize.Width - 96;
         var size = Math.Clamp(Math.Min(availableHeight, availableWidth), 150, 360);
         AudioCoverBorder.Width = size;
@@ -7261,6 +7298,60 @@ public sealed partial class HomePage : Page
                 : AudioTrackArtist.Text;
             ImmersiveCoverImage.Source = AudioCoverImage.Source;
             ImmersiveCoverImage.Visibility = AudioCoverImage.Visibility;
+        }
+
+        UpdateImmersiveDeckForegrounds();
+    }
+
+    /// <summary>True while the dark cover gradient is the live surface
+    /// background (non-lyrics immersive audio). Header/deck/status elements
+    /// must use white-family foregrounds then; on the light card surface
+    /// (lyrics mode, theme refreshes) they use theme brushes.</summary>
+    private bool ImmersiveGradientActive =>
+        _immersiveGradientBrush is not null
+        && AudioPlaybackSurface is not null
+        && ReferenceEquals(AudioPlaybackSurface.Background, _immersiveGradientBrush);
+
+    private void UpdateImmersiveDeckForegrounds()
+    {
+        var onGradient = ImmersiveGradientActive;
+        Brush primary = onGradient
+            ? new SolidColorBrush(Microsoft.UI.Colors.White)
+            : ResolveThemeBrush("TextFillColorPrimaryBrush") ?? new SolidColorBrush(Microsoft.UI.Colors.White);
+        Brush secondary = onGradient
+            ? new SolidColorBrush(Windows.UI.Color.FromArgb(0xB3, 255, 255, 255))
+            : ResolveThemeBrush("TextFillColorSecondaryBrush") ?? primary;
+
+        PlaybackTitle.Foreground = primary;
+        AudioHeaderTitle.Foreground = secondary;
+        BackToLibraryButton.Foreground = primary;
+        ImmersiveTitleBarClock.Foreground = secondary;
+        ImmersiveBatteryText.Foreground = secondary;
+        if (ImmersiveBatteryOutline is not null)
+        {
+            ImmersiveBatteryOutline.BorderBrush = secondary;
+        }
+
+        if (ImmersiveBatteryNub is not null)
+        {
+            ImmersiveBatteryNub.Fill = secondary;
+        }
+        if (CenteredPositionText is not null)
+        {
+            CenteredPositionText.Foreground = secondary;
+        }
+
+        if (CenteredDurationText is not null)
+        {
+            CenteredDurationText.Foreground = secondary;
+        }
+
+        foreach (var button in new[] { CenteredQueueButton, CenteredLyricsButton, CenteredOutputButton, CenteredOptionsButton, CenteredMiniPlayerButton, CenteredMuteButton, ImmersiveWellbeingButton })
+        {
+            if (button is not null)
+            {
+                button.Foreground = primary;
+            }
         }
     }
 
@@ -10658,7 +10749,10 @@ public sealed partial class HomePage : Page
     public void SetImmersiveNetwork(string glyph, Windows.UI.Color color, string? toolTip)
     {
         ImmersiveNetworkStatusIcon.Glyph = glyph;
-        ImmersiveNetworkStatusIcon.Foreground = new SolidColorBrush(color);
+        // On the dark cover gradient the theme-derived status gray is
+        // unreadable; use white shades there.
+        ImmersiveNetworkStatusIcon.Foreground = new SolidColorBrush(
+            ImmersiveGradientActive ? Microsoft.UI.Colors.White : color);
         ToolTipService.SetToolTip(ImmersiveNetworkStatusIcon, toolTip);
     }
 
@@ -10667,7 +10761,24 @@ public sealed partial class HomePage : Page
         ImmersiveBatteryPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         ImmersiveBatteryText.Text = text;
         ImmersiveBatteryFill.Width = Math.Max(2, 26.0 * Math.Clamp(percent, 0, 100) / 100.0);
-        ImmersiveBatteryFill.Background = new SolidColorBrush(fillColor);
+        ImmersiveBatteryFill.Background = new SolidColorBrush(
+            ImmersiveGradientActive ? Microsoft.UI.Colors.White : fillColor);
+        // Outline, nub and % text follow the same rule (white shades on the
+        // dark gradient, theme secondary otherwise).
+        Brush secondary = ImmersiveGradientActive
+            ? new SolidColorBrush(Windows.UI.Color.FromArgb(0xB3, 255, 255, 255))
+            : ResolveThemeBrush("TextFillColorSecondaryBrush") ?? ImmersiveBatteryText.Foreground;
+        ImmersiveBatteryText.Foreground = secondary;
+        if (ImmersiveBatteryOutline is not null)
+        {
+            ImmersiveBatteryOutline.BorderBrush = secondary;
+        }
+
+        if (ImmersiveBatteryNub is not null)
+        {
+            ImmersiveBatteryNub.Fill = secondary;
+        }
+
         ToolTipService.SetToolTip(ImmersiveBatteryPanel, toolTip);
     }
 
@@ -11238,32 +11349,47 @@ public sealed partial class HomePage : Page
         var width = Math.Max(12, label.ActualWidth);
         if (!animate)
         {
+            _recentsSlideTimer?.Stop();
             RecentsTabIndicator.Width = width;
             RecentsTabIndicator.Translation = new Vector3((float)x, 0, 0);
             return;
         }
 
-        var storyboard = new Storyboard();
-        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var move = new DoubleAnimation
+        // Timer-interpolated slide (Storyboard target paths for
+        // Translation.X fail to resolve in WinUI 3 with 0x800F1000).
+        _recentsSlideFromX = RecentsTabIndicator.Translation.X;
+        _recentsSlideFromWidth = RecentsTabIndicator.Width;
+        _recentsSlideToX = x;
+        _recentsSlideToWidth = width;
+        _recentsSlideStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+        _recentsSlideTimer ??= DispatcherQueue.CreateTimer();
+        _recentsSlideTimer.Interval = TimeSpan.FromMilliseconds(16);
+        _recentsSlideTimer.Tick -= RecentsSlideTimer_Tick;
+        _recentsSlideTimer.Tick += RecentsSlideTimer_Tick;
+        _recentsSlideTimer.Stop();
+        _recentsSlideTimer.Start();
+    }
+
+    private DispatcherQueueTimer? _recentsSlideTimer;
+    private double _recentsSlideFromX;
+    private double _recentsSlideFromWidth;
+    private double _recentsSlideToX;
+    private double _recentsSlideToWidth;
+    private long _recentsSlideStarted;
+
+    private void RecentsSlideTimer_Tick(DispatcherQueueTimer sender, object args)
+    {
+        var progress = Math.Clamp(
+            System.Diagnostics.Stopwatch.GetElapsedTime(_recentsSlideStarted).TotalMilliseconds / 180.0, 0, 1);
+        var eased = 1 - Math.Pow(1 - progress, 3);
+        RecentsTabIndicator.Translation = new Vector3(
+            (float)(_recentsSlideFromX + ((_recentsSlideToX - _recentsSlideFromX) * eased)), 0, 0);
+        RecentsTabIndicator.Width = _recentsSlideFromWidth
+            + ((_recentsSlideToWidth - _recentsSlideFromWidth) * eased);
+        if (progress >= 1)
         {
-            To = x,
-            Duration = TimeSpan.FromMilliseconds(180),
-            EasingFunction = easing
-        };
-        Storyboard.SetTarget(move, RecentsTabIndicator);
-        Storyboard.SetTargetProperty(move, "(UIElement.Translation.X)");
-        var resize = new DoubleAnimation
-        {
-            To = width,
-            Duration = TimeSpan.FromMilliseconds(180),
-            EasingFunction = easing
-        };
-        Storyboard.SetTarget(resize, RecentsTabIndicator);
-        Storyboard.SetTargetProperty(resize, "(FrameworkElement.Width)");
-        storyboard.Children.Add(move);
-        storyboard.Children.Add(resize);
-        storyboard.Begin();
+            sender.Stop();
+        }
     }
 
     private void RecentsCategoryShowMore_Click(object sender, RoutedEventArgs e)
@@ -12675,6 +12801,11 @@ public sealed partial class HomePage : Page
         PublishMediaSessionMetadata(file, audioItem);
         if (_isAudioPlayback)
         {
+            // Seed the dark fallback wash immediately: the deck's white
+            // text/controls must never sit on the light card brush while
+            // (or if) cover sampling runs/fails.
+            ApplyFallbackImmersiveGradient();
+            UpdateImmersiveLyricsSurface();
             _ = LoadAudioCoverAsync(file, audioItem);
         }
 

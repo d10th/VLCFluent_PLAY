@@ -1199,7 +1199,7 @@
                 <!-- Immersive layout (user design): big cover above, one
                      bottom deck (waveform seek, transport, volume/actions)
                      pinned to the bottom edge. -->
-                <Grid x:Name="AudioCenteredStack" Margin="48,24,48,24">
+                <Grid x:Name="AudioCenteredStack" Margin="48,64,48,24">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
@@ -1323,7 +1323,7 @@
                                     ToolTipService.ToolTip="Audio options" />
                             <Button x:Name="CenteredMiniPlayerButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view"
-                                    ToolTipService.ToolTip="Compact view" ><controls:FilledIcon Glyph="picture-in-picture" Variant="Auto" IconSize="20" /></Button>
+                                    ToolTipService.ToolTip="Compact view" ><controls:FilledIcon Glyph="picture-in-picture" Variant="White" IconSize="20" /></Button>
                         </StackPanel>
                     </Grid>
                     </StackPanel>
@@ -1496,7 +1496,7 @@
                                     ToolTipService.ToolTip="Playback options" Content="&#xE713;" />
                             <Button x:Name="ImmersiveMiniPlayerButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view"
-                                    ToolTipService.ToolTip="Compact view" ><controls:FilledIcon Glyph="picture-in-picture" Variant="Auto" IconSize="20" /></Button>
+                                    ToolTipService.ToolTip="Compact view" ><controls:FilledIcon Glyph="picture-in-picture" Variant="White" IconSize="20" /></Button>
                         </StackPanel>
                     </Grid>
                 </StackPanel>
@@ -2002,7 +2002,7 @@
                         Click="BackToLibrary_Click"
                         AutomationProperties.AutomationId="BackToLibraryButton"
                         AutomationProperties.Name="Back to library" />
-                    <Grid Grid.Column="1" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Grid Grid.Column="0" Grid.ColumnSpan="3" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <TextBlock
                             x:Name="PlaybackTitle"
                             HorizontalAlignment="Center"
@@ -2044,13 +2044,13 @@
                         <StackPanel x:Name="ImmersiveBatteryPanel" Orientation="Horizontal" Spacing="8"
                                     VerticalAlignment="Center" Visibility="Collapsed">
                             <Grid Width="32" Height="16">
-                                <Border CornerRadius="4" BorderThickness="1.5"
+                                <Border x:Name="ImmersiveBatteryOutline" CornerRadius="4" BorderThickness="1.5"
                                         BorderBrush="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <Border x:Name="ImmersiveBatteryFill" Width="20" Height="10" Margin="3,0,0,0"
                                         HorizontalAlignment="Left" VerticalAlignment="Center"
                                         CornerRadius="2"
                                         Background="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <Rectangle Width="3" Height="7" HorizontalAlignment="Right"
+                                <Rectangle x:Name="ImmersiveBatteryNub" Width="3" Height="7" HorizontalAlignment="Right"
                                            Margin="0,0,-4,0" RadiusX="1.5" RadiusY="1.5"
                                            Fill="{ThemeResource TextFillColorSecondaryBrush}" />
                             </Grid>
