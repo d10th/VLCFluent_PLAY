@@ -347,7 +347,7 @@ function Send-ReleaseAsset {
 }
 
 Write-Host "Preparing release $Tag in $Repo..."
-& gh release view $Tag -R $Repo 2>$null | Out-Null
+& gh release view $Tag -R $Repo 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
     $notes = @"
 PLAY $Version - test build.
