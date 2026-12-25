@@ -1,6 +1,7 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Dispatching;
@@ -22,6 +23,7 @@ using MediaDevice = Windows.Media.Devices.MediaDevice;
 using VLCFluent.Audio;
 using VLCFluent.Subtitles;
 using VLCFluent.Playback;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -11123,21 +11125,43 @@ public sealed partial class HomePage : Page
         }
     }
 
+    private Button? _recentsSelectedTab;
+    private bool _recentsIndicatorPlaced;
+
     private void RefreshRecentsModeSwitch()
     {
         var added = string.Equals(
             SettingsService.Get(SettingsService.LibraryRecentsMode, "Played"),
             "Added",
             StringComparison.OrdinalIgnoreCase);
-        StyleRecentsModeButton(RecentsPlayedButton, RecentsPlayedText, RecentsPlayedIndicator, !added);
-        StyleRecentsModeButton(RecentsAddedButton, RecentsAddedText, RecentsAddedIndicator, added);
+        StyleRecentsModeButton(RecentsPlayedText, !added);
+        StyleRecentsModeButton(RecentsAddedText, added);
+        var target = added ? RecentsAddedButton : RecentsPlayedButton;
+        var changed = !ReferenceEquals(_recentsSelectedTab, target);
+        _recentsSelectedTab = target;
+        // Scroll passes call this often; only (re)place the pill when the
+        // selection changed or it has never been placed. Slide clears the
+        // placed flag again while the tabs are collapsed, so the next
+        // visible pass places it then.
+        if (changed || !_recentsIndicatorPlaced)
+        {
+            SlideRecentsTabIndicator(target, animate: _recentsIndicatorPlaced);
+        }
+    }
+
+    private void HeaderRecentsTabs_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_recentsSelectedTab is not null && _recentsIndicatorPlaced)
+        {
+            SlideRecentsTabIndicator(_recentsSelectedTab, animate: false);
+        }
     }
 
     /// <summary>Tab styling (Screenbox-style): flat text tab, selected one
-    /// in primary semibold with a small accent underline pill.</summary>
-    private void StyleRecentsModeButton(Button? button, TextBlock? label, Border? indicator, bool selected)
+    /// in primary semibold; the shared underline pill slides separately.</summary>
+    private void StyleRecentsModeButton(TextBlock? label, bool selected)
     {
-        if (button is null || label is null)
+        if (label is null)
         {
             return;
         }
@@ -11149,12 +11173,68 @@ public sealed partial class HomePage : Page
         label.FontWeight = selected
             ? Microsoft.UI.Text.FontWeights.SemiBold
             : Microsoft.UI.Text.FontWeights.Normal;
-        if (indicator is not null)
+    }
+
+    /// <summary>Slides (or places) the shared Recents underline under a tab:
+    /// aligned to the tab's text, animated with an ease-out. While the tabs
+    /// are collapsed it clears the placed flag and waits for the next
+    /// visible pass; while visible but not yet laid out it retries a few
+    /// dispatch passes.</summary>
+    private void SlideRecentsTabIndicator(Button? target, bool animate, int retries = 0)
+    {
+        if (target is null || RecentsTabIndicator is null)
         {
-            indicator.Background = selected
-                ? GetBrandAccentBrush()
-                : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            return;
         }
+
+        if (HeaderRecentsTabs.Visibility != Visibility.Visible)
+        {
+            _recentsIndicatorPlaced = false;
+            return;
+        }
+
+        var label = target == RecentsAddedButton ? RecentsAddedText : RecentsPlayedText;
+        if (target.ActualWidth <= 0 || label.ActualWidth <= 0)
+        {
+            if (retries < 5)
+            {
+                DispatcherQueue.TryEnqueue(() => SlideRecentsTabIndicator(target, animate, retries + 1));
+            }
+            return;
+        }
+
+        _recentsIndicatorPlaced = true;
+        var origin = target.TransformToVisual(HeaderRecentsTabs).TransformPoint(new Windows.Foundation.Point(0, 0));
+        var x = origin.X + 6; // button left padding
+        var width = Math.Max(12, label.ActualWidth);
+        if (!animate)
+        {
+            RecentsTabIndicator.Width = width;
+            RecentsTabIndicator.Translation = new Vector3((float)x, 0, 0);
+            return;
+        }
+
+        var storyboard = new Storyboard();
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var move = new DoubleAnimation
+        {
+            To = x,
+            Duration = TimeSpan.FromMilliseconds(180),
+            EasingFunction = easing
+        };
+        Storyboard.SetTarget(move, RecentsTabIndicator);
+        Storyboard.SetTargetProperty(move, "(UIElement.Translation.X)");
+        var resize = new DoubleAnimation
+        {
+            To = width,
+            Duration = TimeSpan.FromMilliseconds(180),
+            EasingFunction = easing
+        };
+        Storyboard.SetTarget(resize, RecentsTabIndicator);
+        Storyboard.SetTargetProperty(resize, "(FrameworkElement.Width)");
+        storyboard.Children.Add(move);
+        storyboard.Children.Add(resize);
+        storyboard.Begin();
     }
 
     private void RecentsCategoryShowMore_Click(object sender, RoutedEventArgs e)

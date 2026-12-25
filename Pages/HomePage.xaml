@@ -328,27 +328,33 @@
                 <!-- Recents mode tabs (recently played / recently added),
                      shown beside the title only while Recents is the
                      current sticky section. Selected tab is underlined. -->
-                <StackPanel x:Name="HeaderRecentsTabs" Orientation="Horizontal" Spacing="20"
-                            VerticalAlignment="Bottom" Margin="0,0,0,2" Visibility="Collapsed">
-                    <Button x:Name="RecentsPlayedButton" Tag="Played" Click="RecentsMode_Click"
-                            Padding="6,2" Background="Transparent" BorderThickness="0"
-                            AutomationProperties.Name="Recents mode: recently played">
-                        <StackPanel Spacing="3">
-                            <TextBlock x:Name="RecentsPlayedText" Text="Recently played" FontSize="15" />
-                            <Border x:Name="RecentsPlayedIndicator" Height="3" Width="36" CornerRadius="2"
-                                    HorizontalAlignment="Center" Background="Transparent" />
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="RecentsAddedButton" Tag="Added" Click="RecentsMode_Click"
-                            Padding="6,2" Background="Transparent" BorderThickness="0"
-                            AutomationProperties.Name="Recents mode: recently added">
-                        <StackPanel Spacing="3">
-                            <TextBlock x:Name="RecentsAddedText" Text="Recently added" FontSize="15" />
-                            <Border x:Name="RecentsAddedIndicator" Height="3" Width="36" CornerRadius="2"
-                                    HorizontalAlignment="Center" Background="Transparent" />
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
+                <Grid x:Name="HeaderRecentsTabs" VerticalAlignment="Bottom" Margin="0,0,0,2" Visibility="Collapsed"
+                      SizeChanged="HeaderRecentsTabs_SizeChanged">
+                    <StackPanel Orientation="Horizontal" Spacing="20">
+                        <Button x:Name="RecentsPlayedButton" Tag="Played" Click="RecentsMode_Click"
+                                Padding="6,2" Background="Transparent" BorderThickness="0"
+                                AutomationProperties.Name="Recents mode: recently played">
+                            <StackPanel Spacing="3">
+                                <TextBlock x:Name="RecentsPlayedText" Text="Recently played" FontSize="15" />
+                                <Border Height="3" Background="Transparent" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RecentsAddedButton" Tag="Added" Click="RecentsMode_Click"
+                                Padding="6,2" Background="Transparent" BorderThickness="0"
+                                AutomationProperties.Name="Recents mode: recently added">
+                            <StackPanel Spacing="3">
+                                <TextBlock x:Name="RecentsAddedText" Text="Recently added" FontSize="15" />
+                                <Border Height="3" Background="Transparent" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <!-- Shared sliding underline: marks the selected tab and
+                         animates to it when the selection changes.
+                         Hovering a tab does not move it. -->
+                    <Border x:Name="RecentsTabIndicator" Height="3" CornerRadius="2" Width="36"
+                            HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                            Background="{ThemeResource BrandAccentBrush}" IsHitTestVisible="False" />
+                </Grid>
             </StackPanel>
 
             <StackPanel x:Name="HeaderOpenHost" Grid.Column="1" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
@@ -488,12 +494,12 @@
                                 Content="&#xE768;" Click="PlayButton_Click"
                                 AutomationProperties.AutomationId="LibraryPlayPauseButton"
                                 AutomationProperties.Name="Play" />
-                        <Button x:Name="LibraryCompactButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE93E;"
+                        <Button x:Name="LibraryCompactButton" Style="{StaticResource PlayerIconButtonStyle}"
                                 Click="MiniPlayerButton_Click"
-                                AutomationProperties.Name="Open compact view" ToolTipService.ToolTip="Compact view" />
-                        <Button x:Name="LibraryReturnButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE740;"
+                                AutomationProperties.Name="Open compact view" ToolTipService.ToolTip="Compact view" ><controls:FilledIcon Glyph="picture-in-picture" Variant="Auto" IconSize="20" /></Button>
+                        <Button x:Name="LibraryReturnButton" Style="{StaticResource PlayerIconButtonStyle}"
                                 Click="RestorePlayerButton_Click"
-                                AutomationProperties.Name="Return to player" ToolTipService.ToolTip="Return to player" />
+                                AutomationProperties.Name="Return to player" ToolTipService.ToolTip="Return to player" ><controls:FilledIcon Glyph="full-screen-maximize" Variant="Auto" IconSize="20" /></Button>
                         <Button x:Name="LibraryResumeButton" Content="Resume" Padding="14,7"
                                 Style="{StaticResource BrandAccentButtonStyle}" Click="LibraryResumeButton_Click"
                                 AutomationProperties.AutomationId="LibraryResumeButton"
@@ -623,12 +629,12 @@
                                 </Button>
                                 <Button x:Name="AudioNowPlayingOptionsButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE713;"
                                         Click="PlayerOptionsButton_Click" AutomationProperties.Name="Audio options" ToolTipService.ToolTip="Audio options" />
-                                <Button x:Name="AudioNowPlayingCompactButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE93E;"
+                                <Button x:Name="AudioNowPlayingCompactButton" Style="{StaticResource PlayerIconButtonStyle}"
                                         Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view"
-                                        ToolTipService.ToolTip="Compact view" />
-                                <Button x:Name="AudioNowPlayingReturnButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE740;"
+                                        ToolTipService.ToolTip="Compact view" ><controls:FilledIcon Glyph="picture-in-picture" Variant="Auto" IconSize="20" /></Button>
+                                <Button x:Name="AudioNowPlayingReturnButton" Style="{StaticResource PlayerIconButtonStyle}"
                                         Click="RestorePlayerButton_Click" AutomationProperties.Name="Return to player"
-                                        ToolTipService.ToolTip="Return to player" />
+                                        ToolTipService.ToolTip="Return to player" ><controls:FilledIcon Glyph="full-screen-maximize" Variant="Auto" IconSize="20" /></Button>
                             </StackPanel>
                         </Grid>
                         <Grid Grid.Row="1" ColumnSpacing="8" VerticalAlignment="Center" Margin="0,4,0,0">
@@ -1211,9 +1217,9 @@
                             <Button x:Name="CenteredOptionsButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE713;"
                                     Click="PlayerOptionsButton_Click" AutomationProperties.Name="Audio options"
                                     ToolTipService.ToolTip="Audio options" />
-                            <Button x:Name="CenteredMiniPlayerButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE93E;"
+                            <Button x:Name="CenteredMiniPlayerButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view"
-                                    ToolTipService.ToolTip="Compact view" />
+                                    ToolTipService.ToolTip="Compact view" ><controls:FilledIcon Glyph="picture-in-picture" Variant="Auto" IconSize="20" /></Button>
                         </StackPanel>
                     </Grid>
                     </StackPanel>
@@ -1384,9 +1390,9 @@
                             <Button x:Name="ImmersiveOptionsButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="PlayerOptionsButton_Click" AutomationProperties.Name="Playback options"
                                     ToolTipService.ToolTip="Playback options" Content="&#xE713;" />
-                            <Button x:Name="ImmersiveMiniPlayerButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE93E;"
+                            <Button x:Name="ImmersiveMiniPlayerButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view"
-                                    ToolTipService.ToolTip="Compact view" />
+                                    ToolTipService.ToolTip="Compact view" ><controls:FilledIcon Glyph="picture-in-picture" Variant="Auto" IconSize="20" /></Button>
                         </StackPanel>
                     </Grid>
                 </StackPanel>
@@ -2051,9 +2057,9 @@
                                     Content="&#xE713;" Click="PlayerOptionsButton_Click"
                                     AutomationProperties.Name="Playback, audio, and video settings" />
                             <Button x:Name="FullScreenButton" Style="{StaticResource PlayerIconButtonStyle}" IsEnabled="False"
-                                    Content="&#xE740;" Click="FullScreenButton_Click" AutomationProperties.Name="Full screen" />
+                                    Click="FullScreenButton_Click" AutomationProperties.Name="Full screen" ><controls:FilledIcon Glyph="full-screen-maximize" Variant="Auto" IconSize="20" /></Button>
                             <Button x:Name="MiniPlayerButton" Style="{StaticResource PlayerIconButtonStyle}" IsEnabled="False"
-                                    Content="&#xE93E;" Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view" />
+                                    Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view" ><controls:FilledIcon Glyph="picture-in-picture" Variant="Auto" IconSize="20" /></Button>
                         </StackPanel>
                     </Grid>
                 </Grid>
@@ -2157,9 +2163,9 @@
                         <Slider x:Name="MusicVolumeSlider" Width="84" Minimum="0" Maximum="100" Value="65"
                                 ValueChanged="VolumeSlider_ValueChanged" AutomationProperties.Name="Volume level" />
                         <Button x:Name="MusicMiniPlayerButton" Style="{StaticResource PlayerIconButtonStyle}" IsEnabled="False"
-                                Content="&#xE93E;" Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view" />
+                                Click="MiniPlayerButton_Click" AutomationProperties.Name="Open compact view" ><controls:FilledIcon Glyph="picture-in-picture" Variant="Auto" IconSize="20" /></Button>
                         <Button x:Name="MusicFullScreenButton" Style="{StaticResource PlayerIconButtonStyle}" IsEnabled="False"
-                                Content="&#xE740;" Click="FullScreenButton_Click" AutomationProperties.Name="Full screen" />
+                                Click="FullScreenButton_Click" AutomationProperties.Name="Full screen" ><controls:FilledIcon Glyph="full-screen-maximize" Variant="Auto" IconSize="20" /></Button>
                     </StackPanel>
                 </Grid>
 
