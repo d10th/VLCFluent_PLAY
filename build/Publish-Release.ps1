@@ -71,6 +71,12 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# gh calls below check $LASTEXITCODE themselves (e.g. "release not found"
+# when probing, upload retries); don't let PS7 turn their nonzero exits
+# into terminating NativeCommandErrors.
+if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
+    $PSNativeCommandUseErrorActionPreference = $false
+}
 
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $projectFile = Join-Path $projectRoot 'VLCFluent.csproj'
