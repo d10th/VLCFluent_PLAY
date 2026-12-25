@@ -4971,10 +4971,12 @@ public sealed partial class HomePage : Page
     }
 
 
-    /// <summary>Captures the collection playback started from (album/group,
-    /// folder, show, or same-kind library items) as the queue, so the queue
-    /// dialog and next/previous stay inside what the user actually played
-    /// even after browsing elsewhere. Mid-session track changes keep it.</summary>
+    /// <summary>Sets the queue for a fresh single-item playback: just the
+    /// played item. Queues are built only by explicit collection plays
+    /// (album/group/folder/show seed theirs in PlayMediaListAsync) or by
+    /// the user's own Add to Queue actions — browsing a view never makes
+    /// a queue. Mid-session track changes (next/previous, manual queue)
+    /// keep the existing queue untouched.</summary>
     private void CapturePlaybackQueue(StorageFile file)
     {
         if (_playbackQueue.Any(item => item.File?.Path == file.Path))
@@ -4982,40 +4984,13 @@ public sealed partial class HomePage : Page
             return;
         }
 
-        // Queues are same-kind only: audio queues never contain videos and
-        // video queues never contain songs, whichever branch captures.
-        var captureIsAudio = IsSupportedAudioType(file.FileType);
-        bool SameKind(MediaItem item) => captureIsAudio ? IsAudioItem(item) : IsVideoItem(item);
-
-        List<MediaItem> captured;
-        if (_selectedMetadataGroupType is not null && _selectedMetadataGroup is not null)
-        {
-            captured = _mediaItems.Where(item => item.File is not null && SameKind(item)
-                && GetMetadataValues(item, _selectedMetadataGroupType)
-                    .Contains(_selectedMetadataGroup, StringComparer.OrdinalIgnoreCase)).ToList();
-        }
-        else if (!string.IsNullOrWhiteSpace(_selectedFolderPath))
-        {
-            var folder = _selectedFolderPath.TrimEnd('\\', '/');
-            captured = _mediaItems.Where(item => item.File is not null && SameKind(item)
-                && item.File.Path.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)).ToList();
-        }
-        else if (_selectedVideoShow is not null)
-        {
-            captured = BuildSelectedVideoShowItems().Where(item => item.File is not null).ToList();
-        }
-        else
-        {
-            captured = _mediaItems.Where(item => item.File is not null && SameKind(item)).ToList();
-        }
-
-        if (captured.Count == 0 || !captured.Any(item => item.File?.Path == file.Path))
-        {
-            captured = _mediaItems.Where(item => item.File is not null && SameKind(item)).ToList();
-        }
-
+        var item = _mediaItems.FirstOrDefault(entry => entry.File?.Path == file.Path)
+            ?? _libraryItems.FirstOrDefault(entry => entry.File?.Path == file.Path);
         _playbackQueue.Clear();
-        _playbackQueue.AddRange(captured);
+        if (item is not null)
+        {
+            _playbackQueue.Add(item);
+        }
     }
 
     private void PlayMediaAtIndex(int index)
@@ -14288,10 +14263,27 @@ public sealed partial class HomePage : Page
         if (item.MetadataGroupType is not null)
         {
             var key = item.MetadataGroupKey ?? string.Empty;
-            return _libraryItems
+            var tracks = _libraryItems
                 .Where(entry => IsAudioItem(entry)
-                    && GetMetadataValues(entry, item.MetadataGroupType).Contains(key, StringComparer.OrdinalIgnoreCase))
-                .ToList();
+                    && GetMetadataValues(entry, item.MetadataGroupType).Contains(key, StringComparer.OrdinalIgnoreCase));
+            // Albums play in release sequencing (disc, then track), matching
+            // the drilled-in album view — not raw library/Songs order.
+            // Artist groups sequence within each album the same way.
+            return item.MetadataGroupType switch
+            {
+                "Album" => tracks
+                    .OrderBy(entry => entry.DiscNumber)
+                    .ThenBy(entry => entry.TrackNumber == 0 ? int.MaxValue : entry.TrackNumber)
+                    .ThenBy(entry => entry.Title, StringComparer.CurrentCultureIgnoreCase)
+                    .ToList(),
+                "Artist" => tracks
+                    .OrderBy(entry => entry.Album, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(entry => entry.DiscNumber)
+                    .ThenBy(entry => entry.TrackNumber == 0 ? int.MaxValue : entry.TrackNumber)
+                    .ThenBy(entry => entry.Title, StringComparer.CurrentCultureIgnoreCase)
+                    .ToList(),
+                _ => tracks.ToList()
+            };
         }
 
         if (item.IsFolder)
@@ -14325,6 +14317,11 @@ public sealed partial class HomePage : Page
             return;
         }
 
+        // Collection play (album/group/folder/show): seed the queue with
+        // the collection in order so CapturePlaybackQueue keeps it when
+        // the first item starts.
+        _playbackQueue.Clear();
+        _playbackQueue.AddRange(items.Where(entry => entry.File is not null));
         await AddFilesAsync(files, playFirst: false, replacePlaylist: false);
         PlayMediaFile(files[0]);
     }
