@@ -62,7 +62,7 @@ public sealed partial class SettingsPage : Page
         public required StorageFile Media { get; init; }
         public required List<StorageFile> Subtitles { get; init; }
         public bool Include { get; set; } = true;
-        public string Display => $"{Media.Name}  â†  {string.Join(", ", Subtitles.Select(file => file.Name))}";
+        public string Display => $"{Media.Name}  •  {string.Join(", ", Subtitles.Select(file => file.Name))}";
     }
 
     private sealed record SettingsCategory(
@@ -77,14 +77,14 @@ public sealed partial class SettingsPage : Page
         {
             Sec("Appearance",
                 K(SettingsService.AppearanceLanguage, C("Interface language", "English", "English", "Deutsch", "Français") with { Description = "Choose the language used across PLAY." }),
-                K(SettingsService.AppearanceTheme, CA("Theme", "Dark", "theme",
+                K(SettingsService.AppearanceTheme, CA("Theme", "System", "theme",
                     key: SettingsService.AppearanceTheme,
                     options: new[] { "Light", "Dark", "System" }) with { Description = "Use a light, dark, or system-matched appearance." }),
-                K(SettingsService.AppearanceMaterial, C("Window material", "Mica Alt", "Acrylic", "Mica", "Mica Alt") with
+                K(SettingsService.AppearanceMaterial, C("Window material", "Acrylic", "Acrylic", "Mica", "Mica Alt") with
                 {
                     Description = "Choose the material used by the window, menus, and dialogs."
                 }),
-                K(SettingsService.AppearanceAccent, CA("Accent color", App.DefaultAccent, "accent",
+                K(SettingsService.AppearanceAccent, CA("Accent color", "System", "accent",
                     key: SettingsService.AppearanceAccent,
                     options: new[] { "System", "Orange", "Red", "Yellow", "Green", "Cyan", "Blue", "Purple", "Magenta", "Gray" }) with { Description = "Applies to buttons, sliders, and playback controls." })),
             Sec("Setup",
@@ -661,7 +661,7 @@ public sealed partial class SettingsPage : Page
         try
         {
             var values = ApplicationData.Current.LocalSettings.Values;
-            var theme = values["Appearance.Theme"] as string ?? "Dark";
+            var theme = values["Appearance.Theme"] as string ?? "System";
             var accent = App.NormalizeAccent(values["Appearance.Accent"] as string);
             values["Appearance.Accent"] = accent;
 
@@ -1507,7 +1507,7 @@ public sealed partial class SettingsPage : Page
 
         var stored = row.Action switch
         {
-            "theme" => ApplicationData.Current.LocalSettings.Values["Appearance.Theme"] as string ?? row.Value ?? "Dark",
+            "theme" => ApplicationData.Current.LocalSettings.Values["Appearance.Theme"] as string ?? row.Value ?? "System",
             "accent" => App.NormalizeAccent(ApplicationData.Current.LocalSettings.Values["Appearance.Accent"] as string) ?? App.DefaultAccent,
             _ => GetString(categoryId, row)
         };

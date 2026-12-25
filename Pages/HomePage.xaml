@@ -1038,13 +1038,13 @@
         <!-- Drop shadow under the sticky header: invisible at scroll top
              (one smooth canvas), fades in as content scrolls beneath the
              header so the pinned bar reads as elevated, not blurred. -->
-        <Border x:Name="HeaderShadow" Grid.Row="1" Canvas.ZIndex="14" Height="14"
+        <Border x:Name="HeaderShadow" Grid.Row="1" Canvas.ZIndex="14" Height="10"
                 VerticalAlignment="Top" IsHitTestVisible="False" Opacity="0" Visibility="Collapsed">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <!-- Near-invisible: just enough to separate the pinned
-                         header from content sliding under it. -->
-                    <GradientStop Offset="0" Color="#14000000" />
+                    <!-- Almost non-existent: the faintest separation between
+                         the pinned header and content sliding under it. -->
+                    <GradientStop Offset="0" Color="#06000000" />
                     <GradientStop Offset="1" Color="#00000000" />
                 </LinearGradientBrush>
             </Border.Background>
@@ -1913,6 +1913,24 @@
                              which overlay this header's top-right corner. -->
                         <StackPanel x:Name="ImmersiveStatusCluster" Orientation="Horizontal" Spacing="12"
                                     VerticalAlignment="Center" Margin="0,40,0,0">
+                        <Button x:Name="ImmersiveWellbeingButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                Content="&#xE9D9;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                AutomationProperties.Name="Digital Wellbeing quick actions">
+                            <Button.Flyout>
+                                <MenuFlyout Opening="ImmersiveWellbeingFlyout_Opening">
+                                    <MenuFlyoutItem x:Name="WellbeingTodayItem" Text="Today: —" IsEnabled="False" />
+                                    <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+                                    <MenuFlyoutItem x:Name="WellbeingSleep15Item" Text="Sleep timer: 15 minutes" Tag="15" Click="WellbeingSleep_Click" />
+                                    <MenuFlyoutItem x:Name="WellbeingSleep30Item" Text="Sleep timer: 30 minutes" Tag="30" Click="WellbeingSleep_Click" />
+                                    <MenuFlyoutItem x:Name="WellbeingSleep60Item" Text="Sleep timer: 60 minutes" Tag="60" Click="WellbeingSleep_Click" />
+                                    <MenuFlyoutItem x:Name="WellbeingSleepOffItem" Text="Turn sleep timer off" Tag="0" Click="WellbeingSleep_Click" />
+                                    <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+                                    <MenuFlyoutItem Text="Pause for a break" Click="WellbeingBreak_Click" />
+                                    <MenuFlyoutItem Text="Open Digital Wellbeing" Click="WellbeingOpen_Click" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
                         <StackPanel x:Name="ImmersiveBatteryPanel" Orientation="Horizontal" Spacing="8"
                                     VerticalAlignment="Center" Visibility="Collapsed">
                             <Grid Width="32" Height="16">

@@ -6,17 +6,17 @@ using Windows.Storage;
 
 namespace VLCFluent.Pages;
 
-/// <summary>Welcome screen for first launch; after an update it doubles as
-/// the "what's new" changelog. Shown by MainWindow when onboarding hasn't
-/// finished or the stored last-seen version differs from the running
-/// build. Also explains (in plain words) the two switches that enable
-/// online titles/posters, with shortcuts into the exact settings pages.</summary>
+/// <summary>Welcome screen for first launch only (explains, in plain words,
+/// the two switches that enable online titles/posters, with shortcuts into
+/// the exact settings pages). Post-update "what's new" is a popup dialog
+/// in MainWindow fed by the shared <see cref="Changelog"/> below.</summary>
 public sealed partial class WelcomePage : Page
 {
     public const string LastSeenVersionKey = "Welcome.LastSeenVersion";
 
-    // Changelog entries, newest last. Add one entry per release; the page
-    // shows every entry newer than the version the user last saw.
+    // Changelog entries, newest last. Add one entry per release; the
+    // pre-update prompt and the post-update popup show every entry newer
+    // than the version the user is updating from / last saw.
     public static readonly (string Version, string[] Bullets)[] Changelog =
     {
         ("0.1.0.0", new[]

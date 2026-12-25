@@ -20,10 +20,11 @@ public partial class App : Application
     public static nint MainWindowHandle { get; private set; }
     public const string DefaultAccent = "#FF6500";
 
+    // No saved accent (fresh install) defaults to the Windows system accent.
     public static string NormalizeAccent(string? accent) =>
         string.IsNullOrWhiteSpace(accent) ||
         string.Equals(accent, "#D37918", StringComparison.OrdinalIgnoreCase)
-            ? DefaultAccent
+            ? "System"
             : accent;
 
     /// <summary>

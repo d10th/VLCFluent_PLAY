@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace VLCFluent.Pages;
 
@@ -65,6 +67,7 @@ public sealed partial class WellbeingPage : Page
         TodayText.Text = $"Listening {Duration(today?.AudioSeconds ?? 0)}   ·   Viewing {Duration(today?.VideoSeconds ?? 0)}   ·   Sessions {today?.Sessions ?? 0}   ·   Longest {Duration(today?.LongestSeconds ?? 0)}";
         var week = service.Days.Where(d => d.Date >= DateTime.Today.AddDays(-6) && d.Date <= DateTime.Today).ToList();
         WeekText.Text = "Last 7 days · Listening " + Duration(week.Sum(d => d.AudioSeconds)) + " · Viewing " + Duration(week.Sum(d => d.VideoSeconds));
+        BuildWeekGraph(week);
         WeekRows.Children.Clear();
         for (var offset = 6; offset >= 0; offset--)
         {
@@ -82,6 +85,77 @@ public sealed partial class WellbeingPage : Page
 
     private static string Duration(double seconds) =>
         $"{(int)(seconds / 3600)}h {(int)(seconds % 3600 / 60)}m";
+
+    /// <summary>Last-7-days bar graph: paired listening/viewing bars per day,
+    /// scaled to the busiest day, rebuilt on each Refresh (the page refresh
+    /// cadence is 15s while open, and the graph is only a handful of els).</summary>
+    private void BuildWeekGraph(List<WellbeingDay> week)
+    {
+        WeekGraph.Children.Clear();
+        WeekGraph.ColumnDefinitions.Clear();
+        for (var i = 0; i < 7; i++)
+        {
+            WeekGraph.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        }
+
+        var maxSeconds = week.Select(day => Math.Max(day.AudioSeconds, day.VideoSeconds)).DefaultIfEmpty(0).Max();
+        const double chartHeight = 92;
+        Brush audioBrush = Application.Current.Resources.TryGetValue("BrandAccentBrush", out var accent) && accent is Brush brush
+            ? brush
+            : new SolidColorBrush(Microsoft.UI.Colors.Gray);
+        Brush videoBrush = Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var secondary) && secondary is Brush secondaryBrush
+            ? secondaryBrush
+            : new SolidColorBrush(Microsoft.UI.Colors.Gray);
+
+        Border Bar(double seconds, Brush fill, string label)
+        {
+            var height = maxSeconds > 0 && seconds > 0
+                ? Math.Max(3, chartHeight * seconds / maxSeconds)
+                : 0;
+            var barBorder = new Border
+            {
+                Width = 14,
+                Height = height,
+                CornerRadius = new CornerRadius(3, 3, 0, 0),
+                Background = fill,
+                Margin = new Thickness(1, 0, 1, 0)
+            };
+            AutomationProperties.SetName(barBorder, label);
+            return barBorder;
+        }
+
+        for (var offset = 6; offset >= 0; offset--)
+        {
+            var date = DateTime.Today.AddDays(-offset);
+            var day = week.FirstOrDefault(d => d.Date == date);
+            var audio = day?.AudioSeconds ?? 0;
+            var video = day?.VideoSeconds ?? 0;
+            var cell = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
+            var bars = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Height = chartHeight,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            bars.Children.Add(Bar(audio, audioBrush, $"{date:ddd}: listening {Duration(audio)}"));
+            bars.Children.Add(Bar(video, videoBrush, $"{date:ddd}: viewing {Duration(video)}"));
+            cell.Children.Add(bars);
+            cell.Children.Add(new TextBlock
+            {
+                Text = date.ToString("ddd"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = secondaryBrushForLabel()
+            });
+            Grid.SetColumn(cell, 6 - offset);
+            WeekGraph.Children.Add(cell);
+        }
+
+        Brush secondaryBrushForLabel() =>
+            Application.Current.Resources.TryGetValue("TextFillColorSecondaryBrush", out var secondary) && secondary is Brush brush
+                ? brush
+                : new SolidColorBrush(Microsoft.UI.Colors.Gray);
+    }
 
     private void Sleep_Click(object sender, RoutedEventArgs e)
     {

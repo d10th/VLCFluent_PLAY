@@ -24,6 +24,23 @@
                 </Border>
 
                 <Border Style="{StaticResource PlayContainerStyle}" Padding="16">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Activity graph" FontWeight="SemiBold" />
+                        <Grid x:Name="WeekGraph" Height="118" />
+                        <StackPanel Orientation="Horizontal" Spacing="16">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Border Width="12" Height="12" CornerRadius="3" Background="{ThemeResource BrandAccentBrush}" />
+                                <TextBlock Text="Listening" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Border Width="12" Height="12" CornerRadius="3" Background="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="Viewing" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource PlayContainerStyle}" Padding="16">
                     <StackPanel Spacing="12">
                         <TextBlock Text="Safe listening" FontWeight="SemiBold" />
                         <ToggleSwitch x:Name="VolumeSwitch" Header="Remind me at high PLAY volume" Toggled="Options_Changed" />

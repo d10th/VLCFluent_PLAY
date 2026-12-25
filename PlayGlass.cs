@@ -21,7 +21,7 @@ public enum PlayBackdropKind
 
 public static class PlayGlass
 {
-    public const string DefaultMaterial = "Mica Alt";
+    public const string DefaultMaterial = "Acrylic";
 
     private static readonly List<WeakReference<SystemBackdropElement>> BackdropElements = new();
     private static readonly List<WeakReference<Window>> MaterialWindows = new();
@@ -122,7 +122,8 @@ public static class PlayGlass
         {
             "acrylic" => "Acrylic",
             "mica" => "Mica",
-            _ => "Mica Alt"
+            "mica alt" => "Mica Alt",
+            _ => "Acrylic"
         };
 
     /// <summary>

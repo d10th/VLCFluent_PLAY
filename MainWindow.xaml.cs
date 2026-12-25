@@ -43,7 +43,7 @@ public sealed partial class MainWindow : Window
     private Windows.UI.Color _accentTransitionStart;
     private Windows.UI.Color _accentTransitionTarget;
     private long _accentTransitionStarted;
-    private string _activeAccentSetting = App.DefaultAccent;
+    private string _activeAccentSetting = "System";
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _statusTimer;
     private const int MinWindowWidth = 420;
     private const int MinWindowHeight = 480;
@@ -91,22 +91,21 @@ public sealed partial class MainWindow : Window
         values[SettingsService.AppearanceMaterial] = material;
         PreviewMaterial(material);
         var completed = values["OnboardingCompleted"] is bool isCompleted && isCompleted;
-        // Welcome screen: first run, and again whenever the running build's
-        // version differs from the last version whose welcome was shown
-        // (i.e. right after an update — it doubles as the changelog).
+        // First run: the welcome screen explains the online-metadata
+        // switches, then onboarding continues from it. After an update the
+        // user lands straight on Home and gets a "What's new" popup dialog
+        // (same style as the pre-update prompt) instead of a welcome page.
         var lastSeenWelcome = values[WelcomePage.LastSeenVersionKey] as string;
-        var showWelcome = !completed
-            || !string.Equals(lastSeenWelcome, UpdateService.CurrentVersion.ToString(), StringComparison.OrdinalIgnoreCase);
-        if (showWelcome)
+        if (!completed)
         {
             NavView.IsPaneVisible = false;
             AppTitleBar.IsPaneToggleButtonVisible = false;
-            NavFrame.Navigate(typeof(WelcomePage), completed ? "update" : "firstrun");
+            NavFrame.Navigate(typeof(WelcomePage), "firstrun");
             NavView.IsPaneVisible = false;
         }
-        else if (completed)
+        else
         {
-            var theme = values["Appearance.Theme"] as string ?? "Dark";
+            var theme = values["Appearance.Theme"] as string ?? "System";
             var accent = App.NormalizeAccent(values["Appearance.Accent"] as string);
             values["Appearance.Accent"] = accent;
             ApplyAppearance(theme, accent);
@@ -114,17 +113,19 @@ public sealed partial class MainWindow : Window
             ApplyWindowPreferences();
             RestoreWindowPlacement();
             NavFrame.Navigate(typeof(HomePage));
-        }
-        else
-        {
-            NavView.IsPaneVisible = false;
-            AppTitleBar.IsPaneToggleButtonVisible = false;
-            NavFrame.Navigate(typeof(OnboardingPage));
-        }
 
-        if (!showWelcome)
-        {
-            _ = CheckForUpdatesAsync(interactive: false);
+            var current = UpdateService.CurrentVersion;
+            var previous = Version.TryParse(lastSeenWelcome, out var parsed) ? parsed : null;
+            if (previous is null || previous != current)
+            {
+                // Defer until the window root is loaded so the dialog has an
+                // XamlRoot; the silent update check runs after it closes.
+                WindowRoot.Loaded += ShowPostUpdateWhatsNewOnce;
+            }
+            else
+            {
+                _ = CheckForUpdatesAsync(interactive: false);
+            }
         }
     }
 
@@ -146,6 +147,81 @@ public sealed partial class MainWindow : Window
         NavFrame.Navigate(typeof(HomePage));
         NavFrame.BackStack.Clear();
         _ = CheckForUpdatesAsync(interactive: false);
+    }
+
+    /// <summary>Post-update "What's new" popup, shown once when the running
+    /// build is newer than the last version the user saw. Mirrors the
+    /// pre-update dialog: same shared changelog, entries newer than the
+    /// previous build. Stamps the seen version either way so it never
+    /// loops, then runs the silent update check.</summary>
+    private async void ShowPostUpdateWhatsNewOnce(object sender, RoutedEventArgs e)
+    {
+        WindowRoot.Loaded -= ShowPostUpdateWhatsNewOnce;
+        var values = ApplicationData.Current.LocalSettings.Values;
+        var current = UpdateService.CurrentVersion;
+        var previous = Version.TryParse(values[WelcomePage.LastSeenVersionKey] as string, out var parsed)
+            ? parsed
+            : null;
+        try
+        {
+            var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"PLAY was updated to version {current}.",
+                TextWrapping = TextWrapping.Wrap
+            });
+            foreach (var entry in WelcomePage.Changelog
+                         .Where(entry => Version.TryParse(entry.Version, out var v)
+                             && v <= current
+                             && (previous is null || v > previous)))
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = $"What's new in {entry.Version}",
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Margin = new Thickness(0, 4, 0, 0)
+                });
+                foreach (var bullet in entry.Bullets)
+                {
+                    panel.Children.Add(new TextBlock
+                    {
+                        Text = "•  " + bullet,
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                }
+            }
+
+            var dialog = new ContentDialog
+            {
+                Title = "What's new in PLAY",
+                Content = new ScrollViewer
+                {
+                    Content = panel,
+                    MaxHeight = 360,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+                },
+                CloseButtonText = "Got it",
+                DefaultButton = ContentDialogButton.Close,
+                XamlRoot = WindowRoot.XamlRoot
+            };
+            await dialog.ShowAsync();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Post-update what's-new dialog could not be shown: {exception.Message}");
+        }
+        finally
+        {
+            values[WelcomePage.LastSeenVersionKey] = current.ToString();
+        }
+
+        _ = CheckForUpdatesAsync(interactive: false);
+    }
+
+    /// <summary>Opens the Digital Wellbeing page (immersive quick menu).</summary>
+    public void OpenWellbeingPage()
+    {
+        NavFrame.Navigate(typeof(WellbeingPage));
     }
 
     /// <summary>Opens Settings at a specific category (welcome shortcuts).</summary>
@@ -1477,8 +1553,8 @@ public sealed partial class MainWindow : Window
         if (whatsNewVersion is not null)
         {
             // Pre-update "what's new": the same bullets the post-update
-            // welcome screen shows, from the one shared changelog — so
-            // users see what they're getting without opening GitHub.
+            // popup shows, from the one shared changelog — so users see
+            // what they're getting without opening GitHub.
             // Only entries newer than the running build (the user is
             // updating *from* that version), so a 0.2.0.0 user sees just
             // the 0.2.1.0 notes, not the whole history.
@@ -1817,7 +1893,7 @@ public sealed partial class MainWindow : Window
             if (root.TryGetProperty("theme", out var themeValue)
                 && themeValue.ValueKind == JsonValueKind.String)
             {
-                var theme = themeValue.GetString() ?? "Dark";
+                var theme = themeValue.GetString() ?? "System";
                 SettingsService.Set(SettingsService.AppearanceTheme, theme);
                 PreviewTheme(theme);
             }

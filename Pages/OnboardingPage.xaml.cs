@@ -16,8 +16,8 @@ public sealed partial class OnboardingPage : Page
     private const string OnboardingFolderTokenPrefix = "VlcOnboarding";
     private const int MaxOnboardingFolderTokens = 32;
     private int _step;
-    private string _theme = "Dark";
-    private string _accent = DefaultAccent;
+    private string _theme = "System";
+    private string _accent = "System";
     private string _material = PlayGlass.DefaultMaterial;
     private readonly List<StorageFolder> _folders = new();
 
@@ -26,7 +26,7 @@ public sealed partial class OnboardingPage : Page
         InitializeComponent();
 
         var values = ApplicationData.Current.LocalSettings.Values;
-        _theme = values["Appearance.Theme"] as string ?? "Dark";
+        _theme = values["Appearance.Theme"] as string ?? "System";
         _accent = App.NormalizeAccent(values["Appearance.Accent"] as string);
         _material = PlayGlass.NormalizeMaterial(values[SettingsService.AppearanceMaterial] as string);
 

@@ -1226,6 +1226,61 @@ public sealed partial class HomePage : Page
         }
     }
 
+    // Digital Wellbeing quick menu (immersive/fullscreen status cluster).
+    private void ImmersiveWellbeingFlyout_Opening(object sender, object e)
+    {
+        var service = App.MainWindow?.Wellbeing;
+        if (service is null)
+        {
+            return;
+        }
+
+        var today = service.Days.FirstOrDefault(day => day.Date == DateTime.Today);
+        WellbeingTodayItem.Text = service.Enabled
+            ? $"Today: listening {WellbeingDuration(today?.AudioSeconds ?? 0)}, viewing {WellbeingDuration(today?.VideoSeconds ?? 0)}"
+            : "Digital Wellbeing is off";
+        var sleepActive = service.SleepUntil.HasValue;
+        WellbeingSleepOffItem.IsEnabled = sleepActive;
+        static string SleepLabel(int minutes, bool active) =>
+            active ? $"Sleep timer: {minutes} minutes (on)" : $"Sleep timer: {minutes} minutes";
+        WellbeingSleep15Item.Text = SleepLabel(15, sleepActive);
+        WellbeingSleep30Item.Text = SleepLabel(30, sleepActive);
+        WellbeingSleep60Item.Text = SleepLabel(60, sleepActive);
+    }
+
+    private void WellbeingSleep_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: string tag } || !int.TryParse(tag, out var minutes))
+        {
+            return;
+        }
+
+        App.MainWindow?.Wellbeing.SetSleepTimer(minutes);
+        ShowPlaybackFeedback(
+            minutes > 0 ? $"Sleep timer: playback pauses in {minutes} minutes" : "Sleep timer off",
+            SettingsService.SubtitlesFeedbackShortcuts,
+            SettingsService.SubtitlesFeedbackDuration,
+            1.5);
+    }
+
+    private void WellbeingBreak_Click(object sender, RoutedEventArgs e)
+    {
+        PauseForWellbeing();
+        ShowPlaybackFeedback(
+            "Paused - take a break",
+            SettingsService.SubtitlesFeedbackShortcuts,
+            SettingsService.SubtitlesFeedbackDuration,
+            1.5);
+    }
+
+    private void WellbeingOpen_Click(object sender, RoutedEventArgs e)
+    {
+        App.MainWindow?.OpenWellbeingPage();
+    }
+
+    private static string WellbeingDuration(double seconds) =>
+        $"{(int)(seconds / 3600)}h {(int)(seconds % 3600 / 60)}m";
+
     /// <summary>True while a source is loaded (drives playback-shortcut
     /// gating in MainWindow so F/Space/etc. never act — or badge — on the
     /// library screens).</summary>
