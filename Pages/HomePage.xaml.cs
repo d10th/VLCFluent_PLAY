@@ -317,6 +317,7 @@ public sealed partial class HomePage : Page
         EnsureOverlayTimer();
         EnsureOtherAudioTimer();
         MediaGrid.ItemsSource = _libraryItems;
+        MediaList.ItemsSource = _libraryItems;
         FolderGrid.ItemsSource = _folderItems;
         UpdateTransportAvailability();
         UpdatePlayButton();
@@ -10879,7 +10880,15 @@ public sealed partial class HomePage : Page
 
         MediaGrid.ItemsSource = displayItems;
         MediaGrid.SelectedItem = null;
-        MediaGrid.Visibility = folderView || categorizedHomeView ? Visibility.Collapsed : Visibility.Visible;
+        // Library view mode (grid/list) applies wherever the media grid
+        // shows; folder and categorized-home views keep their own surfaces.
+        var useListView = !folderView && !categorizedHomeView
+            && string.Equals(SettingsService.Get(SettingsService.LibraryViewMode, "Grid"), "List", StringComparison.OrdinalIgnoreCase);
+        MediaList.ItemsSource = displayItems;
+        MediaList.SelectedItem = null;
+        MediaGrid.Visibility = folderView || categorizedHomeView || useListView ? Visibility.Collapsed : Visibility.Visible;
+        MediaList.Visibility = useListView ? Visibility.Visible : Visibility.Collapsed;
+        UpdateLibraryViewModeButton(useListView);
         FolderGrid.Visibility = folderView ? Visibility.Visible : Visibility.Collapsed;
         var hasItems = folderView ? _folderItems.Count > 0 : displayItems.Length > 0;
         if (categorizedHomeView)
@@ -11112,6 +11121,36 @@ public sealed partial class HomePage : Page
             System.IO.Path.DirectorySeparatorChar,
             System.IO.Path.AltDirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
         return filePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Library view toggle: grid tiles vs compact list rows.
+    /// Persisted; applies wherever the media grid shows (not the folder
+    /// grid or the categorized Home sections).</summary>
+    private void LibraryViewMode_Click(object sender, RoutedEventArgs e)
+    {
+        var current = SettingsService.Get(SettingsService.LibraryViewMode, "Grid");
+        var next = string.Equals(current, "List", StringComparison.OrdinalIgnoreCase) ? "Grid" : "List";
+        SettingsService.Set(SettingsService.LibraryViewMode, next);
+        RefreshMediaView();
+    }
+
+    private void UpdateLibraryViewModeButton(bool listActive)
+    {
+        // Button shows the view it switches TO.
+        LibraryViewModeIcon.Glyph = listActive ? "\uE8A9" : "\uE8FD";
+        var name = listActive ? "Switch to grid view" : "Switch to list view";
+        AutomationProperties.SetName(LibraryViewModeButton, name);
+        ToolTipService.SetToolTip(LibraryViewModeButton, listActive ? "Grid view" : "List view");
+    }
+
+    /// <summary>List selection mirrors into the grid's selected item so the
+    /// details pane (driven by MediaGrid_SelectionChanged) follows.</summary>
+    private void MediaList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (MediaList.SelectedItem is MediaItem item && !ReferenceEquals(MediaGrid.SelectedItem, item))
+        {
+            MediaGrid.SelectedItem = item;
+        }
     }
 
     /// <summary>Recents mode switch: "Played" orders by last played;

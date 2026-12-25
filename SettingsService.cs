@@ -185,6 +185,7 @@ public static class SettingsService
     public const string LibrarySortOrder = "Library.SortOrder";
     // Recents section mode: "Played" (by last played) or "Added" (by date added).
     public const string LibraryRecentsMode = "Library.RecentsMode";
+    public const string LibraryViewMode = "Library.ViewMode";
 
     public const string NetworkHttpProxy = "Network.HttpProxy";
     public const string NetworkHttpProxyAddress = "Network.HttpProxyAddress";
