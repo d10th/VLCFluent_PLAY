@@ -347,8 +347,10 @@ function Send-ReleaseAsset {
 }
 
 Write-Host "Preparing release $Tag in $Repo..."
-& gh release view $Tag -R $Repo 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) {
+$releaseExists = $true
+try { & gh release view $Tag -R $Repo 2>&1 | Out-Null } catch { $releaseExists = $false }
+if ($LASTEXITCODE -ne 0) { $releaseExists = $false }
+if (-not $releaseExists) {
     $notes = @"
 PLAY $Version - test build.
 
