@@ -82,7 +82,7 @@ public sealed partial class FilledIcon : UserControl
     {
         playViewbox, pauseViewbox, previousViewbox, nextViewbox, stopViewbox,
         arrowshuffleViewbox, arrowrepeatallViewbox, speaker2Viewbox, speakermuteViewbox,
-        fullscreenmaximizeViewbox, fullscreenminimizeViewbox, pictureinpictureViewbox, heartoutlineViewbox,
+        fullscreenmaximizeViewbox, fullscreenminimizeViewbox, pictureinpictureViewbox, windownewViewbox, heartoutlineViewbox,
         HeartAccentViewbox, QuoteAccentViewbox
     };
 
@@ -111,6 +111,7 @@ public sealed partial class FilledIcon : UserControl
             ("speaker-mute", _) => (speakermuteViewbox, speakermutePath),
             ("full-screen-maximize", _) => (fullscreenmaximizeViewbox, fullscreenmaximizePath),
             ("picture-in-picture", _) => (pictureinpictureViewbox, pictureinpicturePath),
+            ("window-new", _) => (windownewViewbox, windownewPath),
             ("full-screen-minimize", _) => (fullscreenminimizeViewbox, fullscreenminimizePath),
             ("heart-outline", _) => (heartoutlineViewbox, heartoutlinePath),
             ("heart", true) => (HeartAccentViewbox, HeartAccentPath),

@@ -503,7 +503,7 @@
                                 AutomationProperties.Name="Open compact view" ToolTipService.ToolTip="Compact view" ><controls:FilledIcon Glyph="picture-in-picture" Variant="Auto" IconSize="20" /></Button>
                         <Button x:Name="LibraryReturnButton" Style="{StaticResource PlayerIconButtonStyle}"
                                 Click="RestorePlayerButton_Click"
-                                AutomationProperties.Name="Return to player" ToolTipService.ToolTip="Return to player" ><controls:FilledIcon Glyph="full-screen-maximize" Variant="Auto" IconSize="20" /></Button>
+                                AutomationProperties.Name="Return to player" ToolTipService.ToolTip="Return to player" ><controls:FilledIcon Glyph="window-new" Variant="Auto" IconSize="20" /></Button>
                         <Button x:Name="LibraryResumeButton" Content="Resume" Padding="14,7"
                                 Style="{StaticResource BrandAccentButtonStyle}" Click="LibraryResumeButton_Click"
                                 AutomationProperties.AutomationId="LibraryResumeButton"
@@ -638,7 +638,7 @@
                                         ToolTipService.ToolTip="Compact view" ><controls:FilledIcon Glyph="picture-in-picture" Variant="Auto" IconSize="20" /></Button>
                                 <Button x:Name="AudioNowPlayingReturnButton" Style="{StaticResource PlayerIconButtonStyle}"
                                         Click="RestorePlayerButton_Click" AutomationProperties.Name="Return to player"
-                                        ToolTipService.ToolTip="Return to player" ><controls:FilledIcon Glyph="full-screen-maximize" Variant="Auto" IconSize="20" /></Button>
+                                        ToolTipService.ToolTip="Return to player" ><controls:FilledIcon Glyph="window-new" Variant="Auto" IconSize="20" /></Button>
                             </StackPanel>
                         </Grid>
                         <Grid Grid.Row="1" ColumnSpacing="8" VerticalAlignment="Center" Margin="0,4,0,0">
@@ -1586,7 +1586,7 @@
                                     Click="QueueButton_Click" AutomationProperties.Name="Queue" ToolTipService.ToolTip="Queue" />
                             <Button x:Name="CompactMusicExpandButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="RestorePlayerButton_Click" AutomationProperties.Name="Expand player" ToolTipService.ToolTip="Expand player">
-                                <controls:FilledIcon Glyph="full-screen-maximize" Variant="Auto" IconSize="18" />
+                                <controls:FilledIcon Glyph="window-new" Variant="Auto" IconSize="18" />
                             </Button>
                             <Button x:Name="CompactMusicCloseButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE711;"
                                     Click="ClosePictureInPictureButton_Click" AutomationProperties.Name="Close compact view" ToolTipService.ToolTip="Close compact view" />
@@ -1688,7 +1688,7 @@
                                 </Grid.ColumnDefinitions>
                                 <Button x:Name="CompactArtExpandButton" Style="{StaticResource PlayerIconButtonStyle}"
                                         Click="RestorePlayerButton_Click" AutomationProperties.Name="Expand player" ToolTipService.ToolTip="Expand player">
-                                    <controls:FilledIcon Glyph="full-screen-maximize" Variant="White" IconSize="18" />
+                                    <controls:FilledIcon Glyph="window-new" Variant="White" IconSize="18" />
                                 </Button>
                                 <TextBlock Grid.Column="1" Text="• • •" FontSize="14" Foreground="#99FFFFFF"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
@@ -1822,7 +1822,7 @@
                             </Button>
                             <Button x:Name="CompactStripExpandButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     Click="RestorePlayerButton_Click" AutomationProperties.Name="Expand player" ToolTipService.ToolTip="Expand player">
-                                <controls:FilledIcon Glyph="full-screen-maximize" Variant="Auto" IconSize="18" />
+                                <controls:FilledIcon Glyph="window-new" Variant="Auto" IconSize="18" />
                             </Button>
                             <Button x:Name="CompactStripCloseButton" Style="{StaticResource PlayerIconButtonStyle}" Content="&#xE711;"
                                     Click="ClosePictureInPictureButton_Click" AutomationProperties.Name="Close compact view" ToolTipService.ToolTip="Close compact view" />
