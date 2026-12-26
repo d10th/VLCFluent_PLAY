@@ -4,6 +4,12 @@ all notable changes to PLAY are documented here.
 
 changes since `v0.1.0.0`.
 
+## `v0.3.1.0`
+
+### Fixes
+
+- **Compact-mode icons:** entering compact mode now uses the official Fluent Picture In Picture icon, returning from compact uses Window New, and Open Disc uses the Fluent CD icon. All are outline-weight matching their neighbours and render identically on Windows 10 and 11 (the compact button previously showed a broadcast glyph through font fallback, and fullscreen/return icons mixed two different glyph styles).
+
 ## `v0.3.0.0`
 
 ### New

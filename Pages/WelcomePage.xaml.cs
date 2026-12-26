@@ -53,6 +53,10 @@ public sealed partial class WelcomePage : Page
             "Library list view: switch between tiles and compact rows with the new header toggle (works on Home too).",
             "Queue fixes: albums now play in disc/track order, and playing a single song no longer builds a queue from the whole view — queue songs yourself with Add to Queue.",
             "Fullscreen and compact-mode icons are consistent and correct everywhere, the header shadow is almost invisible, and corrupted arrow characters on the setup screen are fixed."
+        }),
+        ("0.3.1.0", new[]
+        {
+            "Compact-mode icons are now the official Fluent ones: Picture In Picture to enter compact mode, Window New to return, and a CD icon for Open Disc — consistent on Windows 10 and 11."
         })
     };
 
