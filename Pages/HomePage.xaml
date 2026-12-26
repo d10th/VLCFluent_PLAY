@@ -400,7 +400,7 @@
                                 <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE774;" FontSize="16" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Open Disc" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenDisc_Click">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7C8;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                <MenuFlyoutItem.Icon><ImageIcon x:Name="OpenDiscMenuIconA" Source="ms-appx:///Assets/cd-black.png" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Open Capture Device" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenCaptureDevice_Click">
                                 <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE722;" FontSize="16" /></MenuFlyoutItem.Icon>
@@ -1064,7 +1064,7 @@
                                 <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE774;" FontSize="16" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Open Disc" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenDisc_Click">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7C8;" FontSize="16" /></MenuFlyoutItem.Icon>
+                                <MenuFlyoutItem.Icon><ImageIcon x:Name="OpenDiscMenuIconB" Source="ms-appx:///Assets/cd-black.png" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Text="Open Capture Device" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="OpenCaptureDevice_Click">
                                 <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE722;" FontSize="16" /></MenuFlyoutItem.Icon>

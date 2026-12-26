@@ -158,7 +158,7 @@
                 </NavigationViewItem>
                 <NavigationViewItem Content="Open disc" Tag="disc-add">
                     <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE7C8;" />
+                        <ImageIcon x:Name="OpenDiscNavIcon" Source="ms-appx:///Assets/cd-black.png" Width="20" Height="20" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Open capture device" Tag="capture-add">

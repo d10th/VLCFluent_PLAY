@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
 using System.Globalization;
 using System.Text.Json;
@@ -86,6 +87,8 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon("Assets/AppIcon.ico");
         AppWindow.Changed += AppWindow_Changed;
         NavFrame.Navigated += NavFrame_Navigated;
+        OpenDiscNavIcon.Loaded += (_, _) => UpdateOpenDiscIcon();
+        OpenDiscNavIcon.ActualThemeChanged += (_, _) => UpdateOpenDiscIcon();
         var values = ApplicationData.Current.LocalSettings.Values;
         var material = PlayGlass.NormalizeMaterial(values[SettingsService.AppearanceMaterial] as string);
         values[SettingsService.AppearanceMaterial] = material;
@@ -127,6 +130,16 @@ public sealed partial class MainWindow : Window
                 _ = CheckForUpdatesAsync(interactive: false);
             }
         }
+    }
+
+    /// <summary>Official Fluent CD icon (PNG ImageIcon in the nav Icon slot,
+    /// which requires an IconElement): white artwork on dark themes, black
+    /// on light. Rendered from the MIT Fluent UI System Icons SVG.</summary>
+    private void UpdateOpenDiscIcon()
+    {
+        var dark = OpenDiscNavIcon.ActualTheme == ElementTheme.Dark;
+        OpenDiscNavIcon.Source = new BitmapImage(
+            new Uri(dark ? "ms-appx:///Assets/cd-white.png" : "ms-appx:///Assets/cd-black.png"));
     }
 
     /// <summary>Welcome screen finished: stamp the seen version, then either

@@ -322,6 +322,10 @@ public sealed partial class HomePage : Page
         UpdatePlayButton();
         UpdateMuteButtons();
         Loaded += HomePage_Loaded;
+        OpenDiscMenuIconA.Loaded += (_, _) => UpdateOpenDiscMenuIcons();
+        OpenDiscMenuIconA.ActualThemeChanged += (_, _) => UpdateOpenDiscMenuIcons();
+        OpenDiscMenuIconB.Loaded += (_, _) => UpdateOpenDiscMenuIcons();
+        OpenDiscMenuIconB.ActualThemeChanged += (_, _) => UpdateOpenDiscMenuIcons();
         Unloaded += HomePage_Unloaded;
         ContentGrid.PointerMoved += ContentGrid_PointerMoved;
         ContentGrid.SizeChanged += ContentGrid_SizeChanged;
@@ -11222,6 +11226,20 @@ public sealed partial class HomePage : Page
             System.IO.Path.DirectorySeparatorChar,
             System.IO.Path.AltDirectorySeparatorChar) + System.IO.Path.DirectorySeparatorChar;
         return filePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Official Fluent CD icon (PNG ImageIcon in MenuFlyoutItem
+    /// Icon slots): white artwork on dark themes, black on light.</summary>
+    private void UpdateOpenDiscMenuIcons()
+    {
+        var dark = OpenDiscMenuIconA.ActualTheme == ElementTheme.Dark;
+        var source = new BitmapImage(new Uri(dark
+            ? "ms-appx:///Assets/cd-white.png"
+            : "ms-appx:///Assets/cd-black.png"));
+        OpenDiscMenuIconA.Source = source;
+        OpenDiscMenuIconB.Source = dark
+            ? new BitmapImage(new Uri("ms-appx:///Assets/cd-white.png"))
+            : new BitmapImage(new Uri("ms-appx:///Assets/cd-black.png"));
     }
 
     /// <summary>Library view toggle: grid tiles vs compact list rows.
