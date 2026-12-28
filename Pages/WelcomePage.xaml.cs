@@ -62,6 +62,10 @@ public sealed partial class WelcomePage : Page
         {
             "The Interface settings that showed as unavailable now work: system tray icon, track-change popup, playlist tree, window opacity, cover-art toggle, in-app file browser, changing app icon, and fullscreen controls opacity/sensitivity.",
             "Settings header scrolls with the page (categories keep their own scroll), and skipping tracks from the taskbar/media keys now follows your queue and then the current list."
+        }),
+        ("0.3.3.0", new[]
+        {
+            "New About section with version, source link, and credits/licenses for everything PLAY is built on. The title-bar window menu is now an in-app Fluent menu, and Settings categories scroll independently."
         })
     };
 

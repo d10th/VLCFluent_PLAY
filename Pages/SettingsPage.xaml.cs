@@ -791,9 +791,8 @@ public sealed partial class SettingsPage : Page
         var compact = width < 960;
         SettingsCategoryColumn.Width = new GridLength(compact ? 0 : 200);
         SettingsCategoryScrollViewer.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        // Categories scroll independently of the page/header: cap their
-        // scroller to the viewport height minus the header area.
-        SettingsCategoryScrollViewer.MaxHeight = Math.Max(200, SettingsRoot.ActualHeight - 96);
+        // Categories live in their own column scroller (independent of
+        // the page/header scroll in the content column).
         SettingsHeaderBorder.Padding = new Thickness(compact ? 56 : 32, 0, 32, 0);
         SettingsScrollViewer.Padding = new Thickness(0, 0, 0, 32);
         SettingsSearchBox.Width = Math.Clamp(width * 0.22, 200, 320);
@@ -1105,7 +1104,181 @@ public sealed partial class SettingsPage : Page
             Style = (Style)Application.Current.Resources["PlayContainerStyle"],
             Child = credits
         });
+
+        var version = new TextBlock
+        {
+            Text = $"Version {UpdateService.CurrentVersion} · {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture} · Windows 10/11",
+            Foreground = GetBrush("TextFillColorSecondaryBrush"),
+            FontSize = 13
+        };
+        content.Children.Add(version);
+        var sourceLink = new HyperlinkButton
+        {
+            Content = "github.com/d10th/VLCFluent_PLAY",
+            Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        sourceLink.Click += async (_, _) =>
+            await Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/d10th/VLCFluent_PLAY"));
+        content.Children.Add(sourceLink);
+
+        content.Children.Add(CreateCreditsCard("Frameworks & runtime", new (string Name, string Usage, string License, string? LicenseBody, string? Url)[]
+        {
+            ("Windows App SDK 2.7", "WinUI 3 app framework and Windows integration.", "MIT License", MitLicense("Microsoft Corporation"), "https://github.com/microsoft/WindowsAppSDK"),
+            (".NET 10", "Runtime.", "MIT License", MitLicense(".NET Foundation"), "https://dotnet.microsoft.com"),
+            ("CommunityToolkit WinUI", "Settings controls and utilities.", "MIT License", MitLicense("CommunityToolkit Contributors"), "https://github.com/CommunityToolkit/Windows"),
+            ("Microsoft Graphics Win2D", "Hardware-accelerated 2D drawing (waveform and artwork).", "MIT License", MitLicense("Microsoft Corporation"), "https://github.com/microsoft/Win2D"),
+            ("ONNX Runtime & DirectML", "Machine-learning runtime components included with the Windows App SDK package (not directly used by PLAY features).", "MIT License (ONNX Runtime)", MitLicense("Microsoft Corporation"), "https://github.com/microsoft/onnxruntime")
+        },
+        "Also includes the standard transitive runtime components the above ship with (Microsoft UI Xaml, Windows SDK projections, .NET runtime libraries), all MIT-licensed by Microsoft and the .NET Foundation."));
+        content.Children.Add(CreateCreditsCard("Playback", new (string Name, string Usage, string License, string? LicenseBody, string? Url)[]
+        {
+            ("VideoLAN LibVLC", "Media decoding and the libVLC playback engine. PLAY dynamically links LibVLC; its source is available from VideoLAN.", "LGPL-2.1-or-later", null, "https://www.videolan.org/vlc/"),
+            ("LibVLCSharp", "C# bindings for LibVLC.", "LGPL-2.1-or-later", null, "https://docs.videolan.me/libvlcsharp/")
+        }));
+        content.Children.Add(CreateCreditsCard("Icons", new (string Name, string Usage, string License, string? LicenseBody, string? Url)[]
+        {
+            ("Fluent UI System Icons", "Icon set, converted to native paths/PNGs (browsed via fluenticons.co, an independent viewer not affiliated with Microsoft).", "MIT License", MitLicense("Microsoft Corporation"), "https://github.com/microsoft/fluentui-system-icons")
+        },
+        "Any remaining text glyphs use the Segoe Fluent Icons / Segoe MDL2 Assets system fonts provided by Windows itself (not redistributed with PLAY). Transport glyph geometry in FilledIcon is drawn from the same Fluent set."));
+        content.Children.Add(CreateCreditsCard("Online services (optional features)", new (string Name, string Usage, string License, string? LicenseBody, string? Url)[]
+        {
+            ("LRCLIB", "Synced lyrics from the LRCLIB community database.", "Community database (lrclib.net)", null, "https://lrclib.net"),
+            ("TVMaze", "Show and episode metadata.", "CC BY-SA 4.0", null, "https://www.tvmaze.com/api"),
+            ("MusicBrainz & Cover Art Archive", "Music metadata and artwork.", "CC0 1.0 (metadata)", null, "https://musicbrainz.org"),
+            ("Wikipedia", "Title summaries.", "CC BY-SA 3.0", null, "https://en.wikipedia.org/wiki/Wikipedia:Text_of_Creative_Commons_Attribution-ShareAlike_3.0_Unported_License"),
+            ("iTunes Search API", "Music artwork and metadata (Apple).", "Apple API terms", null, "https://developer.apple.com/itunes-store/search-api/"),
+            ("Deezer API", "Music search and artwork.", "Deezer API terms", null, "https://developers.deezer.com/api"),
+            ("Last.fm API", "Scrobbling (opt-in).", "Last.fm API terms", null, "https://www.last.fm/api"),
+            ("GitHub", "Release hosting and in-app update checks (PLAY.appinstaller feed).", "GitHub terms", null, "https://github.com")
+        }));
         return content;
+    }
+
+    private static string MitLicense(string holder) =>
+        $"MIT License\n\nCopyright (c) {holder}\n\n" +
+        "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\n" +
+        "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\n" +
+        "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.";
+
+    private UIElement CreateCreditsCard(string title, (string Name, string Usage, string License, string? LicenseBody, string? Url)[] rows, string? footnote = null)
+    {
+        var stack = new StackPanel { Spacing = 14 };
+        stack.Children.Add(new TextBlock
+        {
+            Text = title,
+            Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"]
+        });
+        foreach (var row in rows)
+        {
+            var rowStack = new StackPanel { Spacing = 3 };
+            rowStack.Children.Add(new TextBlock
+            {
+                Text = row.Name,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                FontSize = 15
+            });
+            rowStack.Children.Add(new TextBlock
+            {
+                Text = row.Usage,
+                Foreground = GetBrush("TextFillColorSecondaryBrush"),
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap
+            });
+            var licenseLine = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 2, 0, 0) };
+            licenseLine.Children.Add(new TextBlock
+            {
+                Text = row.License,
+                Foreground = GetBrush("BrandMutedBrush"),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            if (row.LicenseBody is not null)
+            {
+                var body = row.LicenseBody;
+                var licenseButton = new HyperlinkButton
+                {
+                    Content = "License",
+                    Padding = new Thickness(4, 0, 4, 0),
+                    FontSize = 12,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                licenseButton.Click += async (_, _) => await ShowLicenseDialogAsync(row.Name, body);
+                licenseLine.Children.Add(licenseButton);
+            }
+            else if (row.License == "LGPL-2.1-or-later")
+            {
+                var licenseLink = new HyperlinkButton
+                {
+                    Content = "License",
+                    Padding = new Thickness(4, 0, 4, 0),
+                    FontSize = 12,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                licenseLink.Click += async (_, _) =>
+                    await Windows.System.Launcher.LaunchUriAsync(new Uri("https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html"));
+                licenseLine.Children.Add(licenseLink);
+            }
+
+            if (row.Url is not null)
+            {
+                var url = row.Url;
+                var siteButton = new HyperlinkButton
+                {
+                    Content = "Website",
+                    Padding = new Thickness(4, 0, 4, 0),
+                    FontSize = 12,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                siteButton.Click += async (_, _) =>
+                    await Windows.System.Launcher.LaunchUriAsync(new Uri(url));
+                licenseLine.Children.Add(siteButton);
+            }
+
+            rowStack.Children.Add(licenseLine);
+            stack.Children.Add(rowStack);
+        }
+
+        if (!string.IsNullOrWhiteSpace(footnote))
+        {
+            stack.Children.Add(new TextBlock
+            {
+                Text = footnote,
+                Foreground = GetBrush("TextFillColorSecondaryBrush"),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        return new Border
+        {
+            Padding = new Thickness(16),
+            Style = (Style)Application.Current.Resources["PlayContainerStyle"],
+            Child = stack
+        };
+    }
+
+    private async Task ShowLicenseDialogAsync(string title, string body)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = new ScrollViewer
+            {
+                Content = new TextBlock
+                {
+                    Text = body,
+                    FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap
+                },
+                MaxHeight = 420,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            },
+            CloseButtonText = "Close",
+            XamlRoot = XamlRoot
+        };
+        await dialog.ShowAsync();
     }
 
     private UIElement? CreateEngineNotice(string categoryId)

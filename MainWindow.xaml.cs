@@ -2,6 +2,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -108,6 +109,7 @@ public sealed partial class MainWindow : Window
             Close();
         };
         InstallSystemMenuSubclass();
+        WindowRoot.Loaded += (_, _) => InstallSystemMenuSubclass();
         _trayIcon.SetVisible(SettingsService.IsOn(SettingsService.InterfaceTrayIcon, true));
         AppWindow.Closing += (_, args) =>
         {
@@ -167,11 +169,22 @@ public sealed partial class MainWindow : Window
 
     private delegate IntPtr SubclassProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, UIntPtr dwRefData);
 
+    private bool _systemMenuInstalled;
+
     private void InstallSystemMenuSubclass()
     {
+        if (_systemMenuInstalled)
+        {
+            return;
+        }
+
         _systemMenuOwner = this;
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        SetWindowSubclass(hwnd, System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(_systemMenuProc), (UIntPtr)1, UIntPtr.Zero);
+        if (hwnd != IntPtr.Zero
+            && SetWindowSubclass(hwnd, System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(_systemMenuProc), (UIntPtr)1, UIntPtr.Zero))
+        {
+            _systemMenuInstalled = true;
+        }
     }
 
     private static IntPtr SystemMenuSubclassProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, UIntPtr dwRefData)
@@ -181,6 +194,56 @@ public sealed partial class MainWindow : Window
         {
             owner.DispatcherQueue.TryEnqueue(() => owner.ShowSystemMenu(new Windows.Foundation.Point(8, 44)));
             return IntPtr.Zero;
+        }
+
+        // Real mouse right-clicks on the title-bar drag region hit-test as
+        // HTCAPTION, so they arrive as NON-client messages
+        // (WM_NCRBUTTONUP / WM_NCCONTEXTMENU, lParam = screen coords) and
+        // DefWindowProc turns them into the legacy Win32 system menu.
+        // Intercept them here (caption hit-test only) before that happens.
+        if (owner is not null
+            && (msg == 0x00A5 || msg == 0x00AB)
+            && wParam.ToInt64() == 2)
+        {
+            var ncPoint = new NativePoint
+            {
+                X = (short)(lParam.ToInt64() & 0xFFFF),
+                Y = (short)((lParam.ToInt64() >> 16) & 0xFFFF)
+            };
+            if (ScreenToClient(hWnd, ref ncPoint))
+            {
+                var ncScale = owner.WindowRoot.XamlRoot?.RasterizationScale ?? 1;
+                if (ncPoint.Y / ncScale < 64)
+                {
+                    var ncDip = new Windows.Foundation.Point(ncPoint.X / ncScale, ncPoint.Y / ncScale);
+                    owner.DispatcherQueue.TryEnqueue(() => owner.ShowSystemMenu(ncDip));
+                    return new IntPtr(1);
+                }
+            }
+        }
+
+        if (owner is not null && msg == 0x00A4 && wParam.ToInt64() == 2)
+        {
+            // Swallow the caption right-button-down so no drag/menu state starts;
+            // the menu itself shows on button-up / context-menu above.
+            return new IntPtr(1);
+        }
+
+        // Client-area right-clicks (synthetic clients and non-drag-region
+        // caption spots): intercept the button-up before DefWindowProc can
+        // turn it into the legacy Win32 system menu.
+        // lParam holds CLIENT coordinates (physical px) for button messages.
+        if (owner is not null && msg == 0x0205)
+        {
+            var scale = owner.WindowRoot.XamlRoot?.RasterizationScale ?? 1;
+            var clientX = (short)(lParam.ToInt64() & 0xFFFF);
+            var clientY = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
+            if (clientY / scale < 64)
+            {
+                var dip = new Windows.Foundation.Point(clientX / scale, clientY / scale);
+                owner.DispatcherQueue.TryEnqueue(() => owner.ShowSystemMenu(dip));
+                return IntPtr.Zero;
+            }
         }
 
         if (owner is not null && msg == 0x007B)
@@ -197,7 +260,7 @@ public sealed partial class MainWindow : Window
             if (ScreenToClient(hWnd, ref point))
             {
                 var scale = owner.WindowRoot.XamlRoot?.RasterizationScale ?? 1;
-                if (point.Y / scale < owner.AppTitleBar.ActualHeight + 8)
+                if (point.Y / scale < 64)
                 {
                     var dip = new Windows.Foundation.Point(point.X / scale, point.Y / scale);
                     owner.DispatcherQueue.TryEnqueue(() => owner.ShowSystemMenu(dip));
@@ -211,15 +274,28 @@ public sealed partial class MainWindow : Window
 
     private void ShowSystemMenu(Windows.Foundation.Point dip)
     {
-        Canvas.SetLeft(SystemMenuAnchor, Math.Max(0, dip.X));
-        Canvas.SetTop(SystemMenuAnchor, Math.Max(0, dip.Y));
-        var presenter = AppWindow.Presenter as OverlappedPresenter;
-        var state = presenter?.State;
-        SystemMenuRestoreItem.IsEnabled = presenter is not null && state != OverlappedPresenterState.Restored;
-        SystemMenuMaximizeItem.IsEnabled = presenter is not null && state == OverlappedPresenterState.Restored;
-        SystemMenuMinimizeItem.IsEnabled = presenter is not null && state != OverlappedPresenterState.Minimized;
-        SystemMenuAlwaysOnTopItem.IsChecked = presenter?.IsAlwaysOnTop == true;
-        SystemMenuFlyout.ShowAt(SystemMenuAnchor);
+        try
+        {
+            var presenter = AppWindow.Presenter as OverlappedPresenter;
+            var state = presenter?.State;
+            SystemMenuRestoreItem.IsEnabled = presenter is not null && state != OverlappedPresenterState.Restored;
+            SystemMenuMaximizeItem.IsEnabled = presenter is not null && state == OverlappedPresenterState.Restored;
+            SystemMenuMinimizeItem.IsEnabled = presenter is not null && state != OverlappedPresenterState.Minimized;
+            SystemMenuAlwaysOnTopItem.IsChecked = presenter?.IsAlwaysOnTop == true;
+            if (SystemMenuFlyout.IsOpen)
+            {
+                SystemMenuFlyout.Hide();
+            }
+
+            SystemMenuFlyout.ShowAt(WindowRoot, new FlyoutShowOptions
+            {
+                Position = new Windows.Foundation.Point(Math.Max(0, dip.X), Math.Max(0, dip.Y))
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log("Warning", $"System menu could not be shown: {ex.Message}");
+        }
     }
 
     private void SystemMenu_Restore_Click(object sender, RoutedEventArgs e)

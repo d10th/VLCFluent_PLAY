@@ -4,11 +4,26 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <Grid x:Name="SettingsRoot" SizeChanged="SettingsRoot_SizeChanged" Loaded="SettingsRoot_Loaded">
-        <!-- The header scrolls with the content (it is the first item in
-             the page scroller, not a pinned bar), so there is no pinned
-             header shadow to maintain. -->
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="SettingsCategoryColumn" Width="200" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Categories have their own independent scroll and stay put
+             while the content (including its header) scrolls. -->
+        <ScrollViewer
+            x:Name="SettingsCategoryScrollViewer"
+            Padding="24,24,0,24"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel
+                x:Name="SettingsCategoryHost"
+                Spacing="4" />
+        </ScrollViewer>
+
         <ScrollViewer
             x:Name="SettingsScrollViewer"
+            Grid.Column="1"
             Padding="0,0,0,32"
             HorizontalContentAlignment="Left"
             HorizontalScrollBarVisibility="Disabled">
@@ -62,29 +77,12 @@
                     </Grid>
                 </Border>
 
-                <Grid x:Name="SettingsBodyGrid" ColumnSpacing="32" Margin="32,24,32,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition x:Name="SettingsCategoryColumn" Width="200" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-
-                    <ScrollViewer
-                        x:Name="SettingsCategoryScrollViewer"
-                        Padding="0,0,12,24"
-                        HorizontalScrollBarVisibility="Disabled"
-                        VerticalScrollBarVisibility="Auto">
-                        <StackPanel
-                            x:Name="SettingsCategoryHost"
-                            Spacing="4" />
-                    </ScrollViewer>
-
-                    <StackPanel
-                        x:Name="SettingsContentHost"
-                        Grid.Column="1"
-                        MaxWidth="1200"
-                        HorizontalAlignment="Left"
-                        Spacing="{StaticResource SettingsCardSpacing}" />
-                </Grid>
+                <StackPanel
+                    x:Name="SettingsContentHost"
+                    Margin="32,24,32,0"
+                    MaxWidth="1200"
+                    HorizontalAlignment="Left"
+                    Spacing="{StaticResource SettingsCardSpacing}" />
             </StackPanel>
         </ScrollViewer>
     </Grid>

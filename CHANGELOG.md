@@ -4,6 +4,18 @@ all notable changes to PLAY are documented here.
 
 changes since `v0.1.0.0`.
 
+## `v0.3.3.0`
+
+### New
+
+- **About section:** version, source link, and readable credits with licenses for the frameworks, playback engines, icon set, and online services PLAY is built on (MIT/LGPL/CC terms linked or shown in full where applicable).
+
+### Fixes
+
+- **System window menu:** right-clicking the title bar (or Alt+Space) now shows an in-app Fluent menu (Restore/Move/Size/Minimize/Maximize/Always on top/Close) instead of the legacy Win32 menu.
+- **Settings categories scroll independently:** category list stays put while the content (with its header) scrolls.
+- **Crash guard:** fixed a rare crash when the window closed while playback chrome was updating.
+
 ## `v0.3.2.0`
 
 ### New
