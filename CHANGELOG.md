@@ -4,6 +4,13 @@ all notable changes to PLAY are documented here.
 
 changes since `v0.1.0.0`.
 
+## `v0.3.4.0`
+
+### Fixes
+
+- **About section full width:** the About content now stretches across the Settings content column like every other category.
+- **Episode metadata for year-tagged file names:** files named with a release year before the episode marker (e.g. `Show.2023.S01E01.…`) now resolve to the real show/episode titles — the year previously poisoned the TVMaze name query, which returned no matches.
+
 ## `v0.3.3.0`
 
 ### New

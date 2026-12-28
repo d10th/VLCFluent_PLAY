@@ -66,6 +66,10 @@ public sealed partial class WelcomePage : Page
         ("0.3.3.0", new[]
         {
             "New About section with version, source link, and credits/licenses for everything PLAY is built on. The title-bar window menu is now an in-app Fluent menu, and Settings categories scroll independently."
+        }),
+        ("0.3.4.0", new[]
+        {
+            "About now spans the full Settings width, and episode files with a year in the name (Show.2023.S01E01 style) now resolve to the real show and episode titles."
         })
     };
 

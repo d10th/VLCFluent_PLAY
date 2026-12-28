@@ -1042,8 +1042,7 @@ public sealed partial class SettingsPage : Page
         var content = new StackPanel
         {
             Spacing = 16,
-            MaxWidth = 620,
-            HorizontalAlignment = HorizontalAlignment.Left
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
         content.Children.Add(new Image
         {
