@@ -947,7 +947,7 @@ public static class OnlineMetadataService
 
         var season = int.Parse(match.Groups["season"].Value);
         var episode = int.Parse(match.Groups["episode"].Value);
-        var show = await FindShowAsync(showQuery);
+        var show = await FindShowAsync(showQuery, ExtractShowYear(match.Groups["show"].Value));
         if (show is null)
         {
             return null;
@@ -986,7 +986,7 @@ public static class OnlineMetadataService
             ShowId: show.Value.Id);
     }
 
-    private readonly record struct ShowRef(long Id, string Name, string Genres = "", string Language = "", string? Image = null, string Network = "");
+    private readonly record struct ShowRef(long Id, string Name, string Genres = "", string Language = "", string? Image = null, string Network = "", int? PremieredYear = null);
 
     private static bool IsAnimeShow(ShowRef show) =>
         VideoClassification.GenresIndicateAnime(show.Genres)
@@ -1243,32 +1243,36 @@ public static class OnlineMetadataService
         return (cleaned, year);
     }
 
-    private static async Task<ShowRef?> FindShowAsync(string showQuery)
+    private static async Task<ShowRef?> FindShowAsync(string showQuery, int? year = null)
     {
+        // The cache key carries the year: the same bare name with different
+        // years is a different show (remakes sharing a title).
+        var cacheKey = year is null ? showQuery : $"{showQuery} ({year.Value})";
         lock (ShowByQuery)
         {
-            if (ShowByQuery.TryGetValue(showQuery, out var cached))
+            if (ShowByQuery.TryGetValue(cacheKey, out var cached))
             {
                 return cached;
             }
         }
 
-        var result = await FindShowUncachedAsync(showQuery);
+        var result = await FindShowUncachedAsync(showQuery, year);
         // Never cache a miss: a transient failure on the first lookup of a
         // session must not poison every later lookup for that show.
         if (result is not null)
         {
             lock (ShowByQuery)
             {
-                ShowByQuery[showQuery] = result;
+                ShowByQuery[cacheKey] = result;
             }
         }
 
         return result;
     }
 
-    private static async Task<ShowRef?> FindShowUncachedAsync(string showQuery)
+    private static async Task<ShowRef?> FindShowUncachedAsync(string showQuery, int? year = null)
     {
+        ShowRef? exact = null;
         try
         {
             using var document = JsonDocument.Parse(await Client.GetStringAsync(
@@ -1276,7 +1280,7 @@ public static class OnlineMetadataService
             var root = document.RootElement;
             if (root.TryGetProperty("id", out var id))
             {
-                return ParseShowRef(root, showQuery);
+                exact = ParseShowRef(root, showQuery);
             }
         }
         catch (HttpRequestException)
@@ -1284,15 +1288,36 @@ public static class OnlineMetadataService
             // Fall through to the broader search below.
         }
 
+        if (exact is not null
+            && (year is null || exact.Value.PremieredYear is null || exact.Value.PremieredYear == year))
+        {
+            return exact;
+        }
+
         using var search = JsonDocument.Parse(await Client.GetStringAsync(
             "https://api.tvmaze.com/search/shows?q=" + Uri.EscapeDataString(showQuery)));
         if (search.RootElement.ValueKind != JsonValueKind.Array || search.RootElement.GetArrayLength() == 0)
         {
-            return null;
+            return exact;
         }
 
-        var first = search.RootElement[0].GetProperty("show");
-        return ParseShowRef(first, showQuery);
+        ShowRef? first = null;
+        foreach (var entry in search.RootElement.EnumerateArray())
+        {
+            if (!entry.TryGetProperty("show", out var candidate))
+            {
+                continue;
+            }
+
+            var parsed = ParseShowRef(candidate, showQuery);
+            first ??= parsed;
+            if (year is not null && parsed.PremieredYear == year)
+            {
+                return parsed;
+            }
+        }
+
+        return first ?? exact;
     }
 
     private static ShowRef ParseShowRef(JsonElement show, string fallbackName)
@@ -1332,13 +1357,46 @@ public static class OnlineMetadataService
             }
         }
 
-        return new ShowRef(show.GetProperty("id").GetInt64(), name, genres, language, image, network);
+        int? premieredYear = null;
+        if (show.TryGetProperty("premiered", out var premieredElement)
+            && premieredElement.GetString() is string premiered
+            && premiered.Length >= 4
+            && int.TryParse(premiered[..4], out var parsedYear))
+        {
+            premieredYear = parsedYear;
+        }
+
+        return new ShowRef(show.GetProperty("id").GetInt64(), name, genres, language, image, network, premieredYear);
+    }
+
+    /// <summary>The release year embedded in a file-name show part
+    /// ("Example Title.2023.S01E01..."), when present. Kept separately
+    /// from the query text because TVMaze name searches return nothing
+    /// for "Example Title 2023"; the year only disambiguates candidates.</summary>
+    private static int? ExtractShowYear(string show)
+    {
+        var normalized = Regex.Replace(show, @"[._\-]+", " ");
+        var years = Regex.Matches(normalized, @"\b(?:19|20)\d{2}\b");
+        return years.Count > 0 && int.TryParse(years[^1].Value, out var year) ? year : null;
     }
 
     private static string CleanShowName(string show)
     {
-        var cleaned = Regex.Replace(show, @"[._]+", " ");
+        var cleaned = Regex.Replace(show, @"\[[^\]]*\]", " ");
+        cleaned = Regex.Replace(cleaned, @"[._]+", " ");
         cleaned = Regex.Replace(cleaned, @"\s+", " ").Trim();
+        // Trailing release-encode junk ("Example Title 2023 1080p x265"):
+        // the year/quality tokens are not part of the show name and make
+        // TVMaze searches miss entirely, so strip them (the caller keeps
+        // the year separately via ExtractShowYear).
+        var junkTail = new Regex(
+            @"\s+((?:19|20)\d{2}|\((?:19|20)\d{2}\)|480p|720p|1080p|2160p|4k|x264|x265|h264|h265|hevc|aac|ac3|dts|hdtv|webrip|web-dl|bluray|bdrip)\s*$",
+            RegexOptions.IgnoreCase);
+        while (junkTail.Match(cleaned) is { Success: true } tail)
+        {
+            cleaned = cleaned[..tail.Index].TrimEnd();
+        }
+
         cleaned = cleaned.TrimEnd('-', ' ');
         return cleaned;
     }
