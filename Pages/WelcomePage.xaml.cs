@@ -57,6 +57,11 @@ public sealed partial class WelcomePage : Page
         ("0.3.1.0", new[]
         {
             "Compact-mode icons are now the official Fluent ones: Picture In Picture to enter compact mode, Window New to return, and a CD icon for Open Disc — consistent on Windows 10 and 11."
+        }),
+        ("0.3.2.0", new[]
+        {
+            "The Interface settings that showed as unavailable now work: system tray icon, track-change popup, playlist tree, window opacity, cover-art toggle, in-app file browser, changing app icon, and fullscreen controls opacity/sensitivity.",
+            "Settings header scrolls with the page (categories keep their own scroll), and skipping tracks from the taskbar/media keys now follows your queue and then the current list."
         })
     };
 

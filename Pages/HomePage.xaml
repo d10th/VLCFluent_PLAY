@@ -290,6 +290,26 @@
                 </Border>
             </StackPanel>
         </DataTemplate>
+        <!-- Queue tree rows (folder headers + indented tracks) and file
+             browser rows, built in code with these templates. -->
+        <DataTemplate x:Key="QueueRowTemplate">
+            <Grid Margin="{Binding IndentMargin}">
+                <TextBlock Text="{Binding Text}" FontWeight="{Binding Weight}"
+                           MaxLines="1" TextTrimming="CharacterEllipsis" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="BrowserRowTemplate">
+            <Grid Padding="4,6,4,6" ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding GlyphText}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                           FontSize="16" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="14" MaxLines="1"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </Grid>
+        </DataTemplate>
         <Storyboard x:Name="SkeletonPulse" RepeatBehavior="Forever" AutoReverse="True">
             <DoubleAnimation Storyboard.TargetName="SkeletonPanel" Storyboard.TargetProperty="Opacity"
                              From="0.45" To="1" Duration="0:0:1" />

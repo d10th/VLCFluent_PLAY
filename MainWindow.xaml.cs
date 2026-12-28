@@ -38,6 +38,15 @@ public sealed partial class MainWindow : Window
     private OverlappedPresenterState _lastWindowState = OverlappedPresenterState.Restored;
     private HomePage? _homePage;
     private bool _volumeNoticeShown;
+    private readonly TrayIconService _trayIcon = new();
+    private bool _forceExit;
+    private bool _isWindowInTray;
+    private bool _windowClosed;
+
+    internal bool IsMainWindowHiddenOrMinimized =>
+        _isWindowInTray
+        || (AppWindow.Presenter is OverlappedPresenter presenter
+            && presenter.State == OverlappedPresenterState.Minimized);
 
     public WellbeingService Wellbeing { get; } = new();
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _accentTransitionTimer;
@@ -89,6 +98,26 @@ public sealed partial class MainWindow : Window
         NavFrame.Navigated += NavFrame_Navigated;
         OpenDiscNavIcon.Loaded += (_, _) => UpdateOpenDiscIcon();
         OpenDiscNavIcon.ActualThemeChanged += (_, _) => UpdateOpenDiscIcon();
+        _trayIcon.RestoreRequested += ShowWindowFromTray;
+        _trayIcon.PlayPauseRequested += () => (NavFrame.Content as HomePage ?? _homePage)?.TogglePlayPauseFromTray();
+        _trayIcon.NextRequested += () => (NavFrame.Content as HomePage ?? _homePage)?.NextTrackFromShortcut();
+        _trayIcon.PreviousRequested += () => (NavFrame.Content as HomePage ?? _homePage)?.PreviousTrackFromShortcut();
+        _trayIcon.ExitRequested += () =>
+        {
+            _forceExit = true;
+            Close();
+        };
+        InstallSystemMenuSubclass();
+        _trayIcon.SetVisible(SettingsService.IsOn(SettingsService.InterfaceTrayIcon, true));
+        AppWindow.Closing += (_, args) =>
+        {
+            if (_trayIcon.IsVisible && !_forceExit)
+            {
+                args.Cancel = true;
+                AppWindow.Hide();
+                _isWindowInTray = true;
+            }
+        };
         var values = ApplicationData.Current.LocalSettings.Values;
         var material = PlayGlass.NormalizeMaterial(values[SettingsService.AppearanceMaterial] as string);
         values[SettingsService.AppearanceMaterial] = material;
@@ -130,6 +159,159 @@ public sealed partial class MainWindow : Window
                 _ = CheckForUpdatesAsync(interactive: false);
             }
         }
+    }
+
+    // --- Custom system window menu (replaces the legacy Win32 menu) ---
+    private static MainWindow? _systemMenuOwner;
+    private static readonly SubclassProcDelegate _systemMenuProc = SystemMenuSubclassProc;
+
+    private delegate IntPtr SubclassProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, UIntPtr dwRefData);
+
+    private void InstallSystemMenuSubclass()
+    {
+        _systemMenuOwner = this;
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        SetWindowSubclass(hwnd, System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(_systemMenuProc), (UIntPtr)1, UIntPtr.Zero);
+    }
+
+    private static IntPtr SystemMenuSubclassProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, UIntPtr dwRefData)
+    {
+        var owner = _systemMenuOwner;
+        if (owner is not null && msg == 0x0112 && (wParam.ToInt64() & 0xFFF0) == 0xF100)
+        {
+            owner.DispatcherQueue.TryEnqueue(() => owner.ShowSystemMenu(new Windows.Foundation.Point(8, 44)));
+            return IntPtr.Zero;
+        }
+
+        if (owner is not null && msg == 0x007B)
+        {
+            var x = (short)(lParam.ToInt64() & 0xFFFF);
+            var y = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
+            if (x == -1 && y == -1)
+            {
+                owner.DispatcherQueue.TryEnqueue(() => owner.ShowSystemMenu(new Windows.Foundation.Point(8, 44)));
+                return IntPtr.Zero;
+            }
+
+            var point = new NativePoint { X = x, Y = y };
+            if (ScreenToClient(hWnd, ref point))
+            {
+                var scale = owner.WindowRoot.XamlRoot?.RasterizationScale ?? 1;
+                if (point.Y / scale < owner.AppTitleBar.ActualHeight + 8)
+                {
+                    var dip = new Windows.Foundation.Point(point.X / scale, point.Y / scale);
+                    owner.DispatcherQueue.TryEnqueue(() => owner.ShowSystemMenu(dip));
+                    return IntPtr.Zero;
+                }
+            }
+        }
+
+        return DefSubclassProc(hWnd, msg, wParam, lParam);
+    }
+
+    private void ShowSystemMenu(Windows.Foundation.Point dip)
+    {
+        Canvas.SetLeft(SystemMenuAnchor, Math.Max(0, dip.X));
+        Canvas.SetTop(SystemMenuAnchor, Math.Max(0, dip.Y));
+        var presenter = AppWindow.Presenter as OverlappedPresenter;
+        var state = presenter?.State;
+        SystemMenuRestoreItem.IsEnabled = presenter is not null && state != OverlappedPresenterState.Restored;
+        SystemMenuMaximizeItem.IsEnabled = presenter is not null && state == OverlappedPresenterState.Restored;
+        SystemMenuMinimizeItem.IsEnabled = presenter is not null && state != OverlappedPresenterState.Minimized;
+        SystemMenuAlwaysOnTopItem.IsChecked = presenter?.IsAlwaysOnTop == true;
+        SystemMenuFlyout.ShowAt(SystemMenuAnchor);
+    }
+
+    private void SystemMenu_Restore_Click(object sender, RoutedEventArgs e)
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            if (presenter.State == OverlappedPresenterState.Minimized)
+            {
+                ShowWindowFromTray();
+            }
+            else
+            {
+                presenter.Restore();
+            }
+        }
+    }
+
+    private void SystemMenu_Minimize_Click(object sender, RoutedEventArgs e)
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.Minimize();
+        }
+    }
+
+    private void SystemMenu_Maximize_Click(object sender, RoutedEventArgs e)
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.Maximize();
+        }
+    }
+
+    private void SystemMenu_AlwaysOnTop_Click(object sender, RoutedEventArgs e)
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.IsAlwaysOnTop = SystemMenuAlwaysOnTopItem.IsChecked;
+            SettingsService.SetOn(SettingsService.InterfaceAlwaysOnTop, SystemMenuAlwaysOnTopItem.IsChecked);
+        }
+    }
+
+    private void SystemMenu_Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [System.Runtime.InteropServices.DllImport("comctl32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool SetWindowSubclass(IntPtr hWnd, IntPtr pfnSubclass, UIntPtr uIdSubclass, UIntPtr dwRefData);
+
+    [System.Runtime.InteropServices.DllImport("comctl32.dll")]
+    private static extern IntPtr DefSubclassProc(IntPtr hWnd, uint uMsg, IntPtr wParam, IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool ScreenToClient(IntPtr hWnd, ref NativePoint lpPoint);
+
+    public void SetWindowIcon(string path)
+    {
+        try
+        {
+            AppWindow.SetIcon(path);
+        }
+        catch (Exception)
+        {
+            // Icon swap is cosmetic; the default icon stays on failure.
+        }
+    }
+
+    public void ResetWindowIcon() => SetWindowIcon(
+        System.IO.Path.Combine(
+            Windows.ApplicationModel.Package.Current.InstalledLocation.Path, "Assets", "AppIcon.ico"));
+
+    private void ShowWindowFromTray()
+    {
+        _isWindowInTray = false;
+        if (AppWindow.Presenter is OverlappedPresenter presenter
+            && presenter.State == OverlappedPresenterState.Minimized)
+        {
+            presenter.Restore();
+        }
+        else
+        {
+            AppWindow.Show();
+        }
+
+        Activate();
     }
 
     /// <summary>Official Fluent CD icon (PNG ImageIcon in the nav Icon slot,
@@ -1114,6 +1296,52 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>Window opacity via layered-window alpha (Win32). At 100%
+    /// the layered style is removed so the acrylic/mica backdrop is
+    /// untouched; below that the whole window (backdrop included) fades.</summary>
+    private void ApplyWindowOpacity()
+    {
+        var percent = ParsePercent(SettingsService.Get(SettingsService.InterfaceWindowOpacity, "100%"));
+        var hwnd = App.MainWindowHandle;
+        if (hwnd == 0)
+        {
+            return;
+        }
+
+        var style = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
+        if (percent >= 100)
+        {
+            SetWindowLongPtr(hwnd, GwlExStyle, (IntPtr)(style & ~WsExLayered));
+            return;
+        }
+
+        SetWindowLongPtr(hwnd, GwlExStyle, (IntPtr)(style | WsExLayered));
+        SetLayeredWindowAttributes(hwnd, 0, (byte)Math.Clamp(percent / 100.0 * 255, 0, 255), LwaAlpha);
+    }
+
+    private static double ParsePercent(string text)
+    {
+        var cleaned = text.Trim().TrimEnd('%');
+        return double.TryParse(cleaned, System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? Math.Clamp(value, 0, 100)
+            : 100;
+    }
+
+    private const int GwlExStyle = -20;
+    private const long WsExLayered = 0x00080000L;
+    private const uint LwaAlpha = 0x00000002;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
     private void ApplyWindowPreferences()
     {
         if (AppWindow.Presenter is OverlappedPresenter presenter)
@@ -1126,6 +1354,8 @@ public sealed partial class MainWindow : Window
             {
                 presenter.Minimize();
             }
+
+            ApplyWindowOpacity();
         }
 
         ApplyVideoPictureSettings();
@@ -1432,6 +1662,7 @@ public sealed partial class MainWindow : Window
 
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
+        _windowClosed = true;
         if (!_shutdownStateSaveStarted && NavFrame.Content is HomePage homePage && homePage.IsPlayingFile)
         {
             _shutdownStateSaveStarted = true;
@@ -1443,6 +1674,7 @@ public sealed partial class MainWindow : Window
         _uiSettings.ColorValuesChanged -= UiSettings_ColorValuesChanged;
         _accentTransitionTimer?.Stop();
         _statusTimer?.Stop();
+        _trayIcon.Dispose();
         Wellbeing.Flush();
         (NavFrame.Content as HomePage ?? _homePage)?.ShutdownMediaSession();
         PersistWindowPlacement();
@@ -1658,6 +1890,12 @@ public sealed partial class MainWindow : Window
                 break;
             case SettingsService.InterfaceShowFileName:
                 SetPlaybackTitle(_lastPlaybackTitle);
+                break;
+            case SettingsService.InterfaceWindowOpacity:
+                ApplyWindowOpacity();
+                break;
+            case SettingsService.InterfaceTrayIcon:
+                _trayIcon.SetVisible(SettingsService.IsOn(key, true));
                 break;
             case SettingsService.InterfaceSkinEnabled:
             case SettingsService.InterfaceSkinPath:
@@ -2114,6 +2352,14 @@ public sealed partial class MainWindow : Window
 
     private void ApplyPlaybackChrome()
     {
+        // AppWindow.Changed can fire during/after close; touching the
+        // title bar on a closed window throws (and has CRASHED the process
+        // in coreclr at least once). Bail out quietly once closed.
+        if (_windowClosed)
+        {
+            return;
+        }
+
         var hideChrome = _isPlaybackFullScreen || _isImmersivePlayback;
         AppTitleBar.Visibility = hideChrome ? Visibility.Collapsed : Visibility.Visible;
         WindowRoot.RowDefinitions[0].Height = hideChrome ? new GridLength(0) : new GridLength(40);
@@ -2125,13 +2371,13 @@ public sealed partial class MainWindow : Window
             NavView.IsPaneOpen = false;
             if (_isImmersivePlayback && !_isPlaybackFullScreen && _immersiveTitleBar is not null)
             {
-                SetTitleBar(_immersiveTitleBar);
+                try { SetTitleBar(_immersiveTitleBar); } catch (System.Runtime.InteropServices.COMException) { }
             }
 
             return;
         }
 
-        SetTitleBar(AppTitleBar);
+        try { SetTitleBar(AppTitleBar); } catch (System.Runtime.InteropServices.COMException) { }
     }
 
     public void SetImmersivePlayback(bool immersive, UIElement? titleBar = null)

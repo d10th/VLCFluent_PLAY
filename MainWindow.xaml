@@ -15,6 +15,18 @@
     <Grid x:Name="WindowRoot" IsTabStop="True" AllowDrop="True"
           SizeChanged="WindowRoot_SizeChanged"
           DragOver="WindowRoot_DragOver" Drop="WindowRoot_Drop">
+        <Grid.Resources>
+        <MenuFlyout x:Name="SystemMenuFlyout" MenuFlyoutPresenterStyle="{StaticResource PlayCompactMenuFlyoutPresenterStyle}">
+            <MenuFlyoutItem x:Name="SystemMenuRestoreItem" Text="Restore" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="SystemMenu_Restore_Click" />
+            <MenuFlyoutItem Text="Move" IsEnabled="False" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" />
+            <MenuFlyoutItem Text="Size" IsEnabled="False" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" />
+            <MenuFlyoutItem x:Name="SystemMenuMinimizeItem" Text="Minimize" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="SystemMenu_Minimize_Click" />
+            <MenuFlyoutItem x:Name="SystemMenuMaximizeItem" Text="Maximize" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="SystemMenu_Maximize_Click" />
+            <MenuFlyoutSeparator Style="{StaticResource PlayMenuFlyoutSeparatorStyle}" />
+            <ToggleMenuFlyoutItem x:Name="SystemMenuAlwaysOnTopItem" Text="Always on top" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="SystemMenu_AlwaysOnTop_Click" />
+            <MenuFlyoutItem Text="Close" Style="{StaticResource PlayCompactMenuFlyoutItemStyle}" Click="SystemMenu_Close_Click" />
+        </MenuFlyout>
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="40" />
             <RowDefinition Height="Auto" />
@@ -235,5 +247,11 @@
                         AutomationProperties.Name="Return to player" />
             </Grid>
         </Border>
+
+        <!-- Anchor host for the custom system-window menu (replaces the
+             legacy Win32 window menu so it matches the app). -->
+        <Canvas x:Name="SystemMenuCanvas" Canvas.ZIndex="50" IsHitTestVisible="False">
+            <Border x:Name="SystemMenuAnchor" Width="1" Height="1" />
+        </Canvas>
     </Grid>
 </Window>

@@ -4,6 +4,18 @@ all notable changes to PLAY are documented here.
 
 changes since `v0.1.0.0`.
 
+## `v0.3.2.0`
+
+### New
+
+- **Interface settings are now available** (previously marked "Not available"): system tray icon with transport context menu (close hides to the tray; "Start minimized to the tray" honoured), track-change popup (Always / When minimized / Never, with duration), playlist-as-tree in the queue dialog, window opacity, show-cover-art toggle, in-app file browser for Open Files, app icon that changes to the current track's cover, and fullscreen controls opacity + sensitivity.
+- **Settings page:** the header now scrolls away with the content (no pinned shadow), while the category list keeps its own independent scroll.
+
+### Fixes
+
+- **Taskbar/media-key skipping:** Next/Previous from the system media controls (and in-app buttons) now consistently use the queue first, then the current list order — previously Next could be enabled in the media overlay yet do nothing after single-song playback. The queue dialog still shows only what you queued.
+- **Crash guard:** fixed a rare crash when the window closed while playback chrome was updating (title-bar access on a closed window).
+
 ## `v0.3.1.0`
 
 ### Fixes

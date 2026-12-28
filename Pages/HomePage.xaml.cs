@@ -1661,22 +1661,25 @@ public sealed partial class HomePage : Page
     private void PreviousButton_Click(object sender, RoutedEventArgs e)
     {
         // Repeat-all is an audio-player feature; video always stays sequential.
+        // Queue first when it has somewhere to go; otherwise fall through
+        // to the current view order (single-song playback has a one-item
+        // queue by design, so skip follows the list like other players).
         var repeatAll = _isAudioPlayback && _repeatMode == 1;
         var queueIndex = _playbackQueue.FindIndex(item => item.File?.Path == _currentFile?.Path);
-        if (queueIndex >= 0 && _playbackQueue.Count > 0)
+        if (queueIndex > 0)
         {
-            var previousQueueIndex = queueIndex - 1;
-            if (previousQueueIndex < 0)
+            if (_playbackQueue[queueIndex - 1].File is { } previousFile)
             {
-                if (!repeatAll)
-                {
-                    return;
-                }
-
-                previousQueueIndex = _playbackQueue.Count - 1;
+                ResetCurrentPosition();
+                PlayMediaFile(previousFile);
             }
 
-            if (_playbackQueue[previousQueueIndex].File is { } previousFile)
+            return;
+        }
+
+        if (queueIndex == 0 && repeatAll && _playbackQueue.Count > 1)
+        {
+            if (_playbackQueue[^1].File is { } previousFile)
             {
                 ResetCurrentPosition();
                 PlayMediaFile(previousFile);
@@ -1710,10 +1713,13 @@ public sealed partial class HomePage : Page
         var shuffle = _isAudioPlayback && _shuffleEnabled;
         var repeatAll = _isAudioPlayback && _repeatMode == 1;
         var queueIndex = _playbackQueue.FindIndex(item => item.File?.Path == _currentFile?.Path);
-        if (queueIndex >= 0 && _playbackQueue.Count > 0)
+        // Queue first when it has somewhere to go; a one-item queue (single
+        // song play) falls through to the current view order below, so
+        // skip behaves like other players without building a queue list.
+        if (queueIndex >= 0 && _playbackQueue.Count > 1)
         {
             int nextIndex;
-            if (shuffle && _playbackQueue.Count > 1)
+            if (shuffle)
             {
                 var choices = Enumerable.Range(0, _playbackQueue.Count)
                     .Where(candidate => candidate != queueIndex)
@@ -1867,19 +1873,86 @@ public sealed partial class HomePage : Page
         _playbackQueue.RemoveAll(entry => !string.Equals(entry.File?.Path, _currentFile?.Path, StringComparison.OrdinalIgnoreCase));
     }
 
+    private sealed record QueueRow(string Text, MediaItem? Item, int Depth, bool IsHeader)
+    {
+        public Thickness IndentMargin => new(Depth * 18, 0, 0, 0);
+        public Windows.UI.Text.FontWeight Weight =>
+            IsHeader ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+    }
+
+    private static MediaItem? UnwrapQueueItem(object? clicked) => clicked switch
+    {
+        MediaItem item => item,
+        QueueRow row => row.Item,
+        _ => null
+    };
+
     /// <summary>Builds the editable queue list used by both dialogs:
-    /// click plays, selected item can be removed, Clear empties the rest.</summary>
+    /// click plays, selected item can be removed, Clear empties the rest.
+    /// With "Show the playlist as a tree" on, rows group under folder
+    /// headers (display only; queue order and removal still operate on
+    /// the underlying item list).</summary>
     private (StackPanel Panel, ListView List) BuildQueuePanel(List<MediaItem> items)
     {
+        var treeMode = SettingsService.IsOn(SettingsService.InterfacePlaylistTree, true);
         var list = new ListView
         {
-            ItemsSource = items,
-            DisplayMemberPath = nameof(MediaItem.Title),
             IsItemClickEnabled = true,
             SelectionMode = ListViewSelectionMode.Single,
             MinHeight = 220,
             MaxHeight = 340
         };
+        if (treeMode)
+        {
+            list.ItemTemplate = (DataTemplate)Resources["QueueRowTemplate"];
+        }
+        else
+        {
+            list.ItemsSource = items;
+            list.DisplayMemberPath = nameof(MediaItem.Title);
+        }
+
+        void RebuildRows()
+        {
+            if (!treeMode)
+            {
+                list.ItemsSource = null;
+                list.ItemsSource = items;
+                return;
+            }
+
+            var rows = new List<QueueRow>();
+            var byFolder = new Dictionary<string, List<MediaItem>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in items)
+            {
+                var folder = item.File is null
+                    ? string.Empty
+                    : System.IO.Path.GetDirectoryName(item.File.Path) ?? string.Empty;
+                if (!byFolder.TryGetValue(folder, out var group))
+                {
+                    group = new List<MediaItem>();
+                    byFolder[folder] = group;
+                }
+
+                group.Add(item);
+            }
+
+            foreach (var (folder, group) in byFolder)
+            {
+                var header = string.IsNullOrWhiteSpace(folder)
+                    ? "(no folder)"
+                    : (System.IO.Path.GetFileName(folder.TrimEnd('\\', '/')) is { Length: > 0 } name ? name : folder);
+                rows.Add(new QueueRow(header, null, 0, true));
+                foreach (var item in group)
+                {
+                    rows.Add(new QueueRow(item.Title, item, 1, false));
+                }
+            }
+
+            list.ItemsSource = rows;
+        }
+
+        RebuildRows();
         var removeButton = new Button { Content = "Remove selected", IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Left };
         var clearButton = new Button { Content = "Clear queue", HorizontalAlignment = HorizontalAlignment.Left };
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -1891,7 +1964,7 @@ public sealed partial class HomePage : Page
 
         void RefreshButtons()
         {
-            var selected = list.SelectedItem as MediaItem;
+            var selected = UnwrapQueueItem(list.SelectedItem);
             removeButton.IsEnabled = selected?.File is not null
                 && !string.Equals(selected.File.Path, _currentFile?.Path, StringComparison.OrdinalIgnoreCase);
             clearButton.IsEnabled = _playbackQueue.Any(entry =>
@@ -1899,14 +1972,37 @@ public sealed partial class HomePage : Page
         }
 
         list.SelectionChanged += (_, _) => RefreshButtons();
+        list.Loaded += (_, _) =>
+        {
+            // Preselect the currently playing row (item or tree row) and
+            // scroll it into view, in either presentation mode.
+            object? currentRow = null;
+            if (treeMode && list.ItemsSource is IEnumerable<QueueRow> rows)
+            {
+                currentRow = rows.FirstOrDefault(row => row.Item is not null
+                    && string.Equals(row.Item.File?.Path, _currentFile?.Path, StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                currentRow = items.FirstOrDefault(item =>
+                    string.Equals(item.File?.Path, _currentFile?.Path, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (currentRow is not null)
+            {
+                list.SelectedItem = currentRow;
+                list.ScrollIntoView(currentRow);
+                RefreshButtons();
+            }
+        };
         removeButton.Click += (_, _) =>
         {
-            if (list.SelectedItem is MediaItem selected)
+            var selected = UnwrapQueueItem(list.SelectedItem);
+            if (selected is not null)
             {
                 RemoveFromPlaybackQueue(selected);
                 items.Remove(selected);
-                list.ItemsSource = null;
-                list.ItemsSource = items;
+                RebuildRows();
                 RefreshButtons();
             }
         };
@@ -1919,8 +2015,7 @@ public sealed partial class HomePage : Page
             var keep = _currentFile is null ? new List<MediaItem>() : items.Where(entry => string.Equals(entry.File?.Path, _currentFile.Path, StringComparison.OrdinalIgnoreCase)).ToList();
             items.Clear();
             items.AddRange(keep);
-            list.ItemsSource = null;
-            list.ItemsSource = items;
+            RebuildRows();
             RefreshButtons();
         };
         RefreshButtons();
@@ -1936,7 +2031,6 @@ public sealed partial class HomePage : Page
             var queueItems = _playbackQueue.Count > 0
                 ? _playbackQueue.ToList()
                 : _mediaItems.Where(item => item.File is not null).ToList();
-            var currentIndex = queueItems.FindIndex(item => item.File?.Path == _currentFile?.Path);
             var (queuePanel, queueList) = BuildQueuePanel(queueItems);
             var queueDialog = new ContentDialog
             {
@@ -1947,18 +2041,10 @@ public sealed partial class HomePage : Page
             };
             queueList.ItemClick += (_, args) =>
             {
-                if (args.ClickedItem is MediaItem { File: not null } item)
+                if (UnwrapQueueItem(args.ClickedItem) is { File: not null } item)
                 {
                     PlayMediaFile(item.File);
                     queueDialog.Hide();
-                }
-            };
-            queueList.Loaded += (_, _) =>
-            {
-                if (currentIndex >= 0 && currentIndex < queueItems.Count)
-                {
-                    queueList.SelectedIndex = currentIndex;
-                    queueList.ScrollIntoView(queueItems[currentIndex]);
                 }
             };
             await queueDialog.ShowAsync();
@@ -1974,7 +2060,7 @@ public sealed partial class HomePage : Page
         var (videoQueuePanel, queue) = BuildQueuePanel(videoQueueItems);
         queue.ItemClick += (_, args) =>
         {
-            if (args.ClickedItem is MediaItem { File: not null } item)
+            if (UnwrapQueueItem(args.ClickedItem) is { File: not null } item)
             {
                 PlayMediaFile(item.File);
             }
@@ -3218,6 +3304,25 @@ public sealed partial class HomePage : Page
             case SettingsService.InterfaceShowFullscreenControls:
                 ShowPlaybackControls();
                 break;
+            case SettingsService.InterfaceShowCoverArt:
+                // Re-apply cover visibility for the current track.
+                AudioCoverImage.Visibility = AudioCoverImage.Source is not null
+                    && SettingsService.IsOn(key, true)
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
+                UpdateImmersiveLyricsSurface();
+                break;
+            case SettingsService.InterfaceFullscreenControlsOpacity:
+            case SettingsService.InterfaceFullscreenControlsSensitivity:
+                SetPlaybackChromeVisible(_isPlaybackChromeVisible);
+                break;
+            case SettingsService.InterfaceAppIconChange:
+                if (_currentFile is not null)
+                {
+                    _ = TrySetAppIconFromCoverAsync(_currentFile);
+                }
+
+                break;
             case SettingsService.InterfacePlayerBarLayout:
                 ApplyPlayerBarLayout();
                 break;
@@ -3399,6 +3504,14 @@ public sealed partial class HomePage : Page
         StopCurrentPlayback();
         UpdatePlaybackTimeline();
         UpdatePlayButton();
+    }
+
+    public void TogglePlayPauseFromTray()
+    {
+        if (HasPlaybackSource)
+        {
+            PlayButton_Click(this, new RoutedEventArgs());
+        }
     }
 
     public void NextTrackFromShortcut()
@@ -5169,9 +5282,50 @@ public sealed partial class HomePage : Page
     private void SetPlaybackChromeVisible(bool visible)
     {
         _isPlaybackChromeVisible = visible;
+        // Fullscreen controls opacity applies to the header bar and the
+        // floating transport deck (never the immersive surface's own deck,
+        // whose cover/waveform must stay full-strength).
+        var opacity = _isFullScreen ? FullscreenControlsOpacity() : 1.0;
+        if (PlaybackHeaderBar is not null)
+        {
+            PlaybackHeaderBar.Opacity = opacity;
+        }
+
+        if (TransportBar is not null)
+        {
+            TransportBar.Opacity = opacity;
+        }
+
+        if (!visible)
+        {
+            _pointerMoveSinceShow = 0;
+            _lastPointerPosition = null;
+        }
+
         UpdatePlaybackHeaderVisibility();
         UpdateCompactChromeVisibility();
     }
+
+    private double FullscreenControlsOpacity()
+    {
+        var text = SettingsService.Get(SettingsService.InterfaceFullscreenControlsOpacity, "100%")
+            .Trim().TrimEnd('%');
+        return double.TryParse(text, System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? Math.Clamp(value / 100.0, 0.1, 1.0)
+            : 1.0;
+    }
+
+    private double FullscreenSensitivityPixels => SettingsService.Get(
+            SettingsService.InterfaceFullscreenControlsSensitivity, "Medium") switch
+        {
+            "Low" => 24,
+            "High" => 0,
+            _ => 8
+        };
+
+    private Windows.Foundation.Point? _lastPointerPosition;
+    private double _pointerMoveSinceShow;
 
     /// <summary>Compact (PiP) chrome follows the same auto-hide rule as the
     /// immersive/fullscreen chrome: visible on hover/touch/interaction and
@@ -5580,6 +5734,28 @@ public sealed partial class HomePage : Page
         if (LibraryView.Visibility == Visibility.Visible || PlaybackView.Visibility != Visibility.Visible)
         {
             return;
+        }
+
+        // Fullscreen sensitivity: while chrome is hidden, require the
+        // pointer to travel the configured distance before revealing it;
+        // while visible, any move refreshes the auto-hide timer.
+        if (_isFullScreen && !_isPlaybackChromeVisible)
+        {
+            var position = e.GetCurrentPoint(PlaybackView).Position;
+            if (_lastPointerPosition is { } last)
+            {
+                var dx = position.X - last.X;
+                var dy = position.Y - last.Y;
+                _pointerMoveSinceShow += Math.Sqrt(dx * dx + dy * dy);
+            }
+
+            _lastPointerPosition = position;
+            if (_pointerMoveSinceShow < FullscreenSensitivityPixels)
+            {
+                return;
+            }
+
+            _pointerMoveSinceShow = 0;
         }
 
         ShowPlaybackControls();
@@ -9649,6 +9825,8 @@ public sealed partial class HomePage : Page
     {
         _mediaSession?.Dispose();
         _mediaSession = null;
+        _trackPopup?.Dispose();
+        _trackPopup = null;
     }
 
     private void PublishMediaSessionMetadata(StorageFile file, MediaItem? item)
@@ -9745,6 +9923,118 @@ public sealed partial class HomePage : Page
         }
     }
 
+    private TrackPopup? _trackPopup;
+
+    /// <summary>Track-change popup per Interface settings: Always shows on
+    /// every track change, When minimized only while the main window is
+    /// minimized/hidden-to-tray, Never suppresses. Duration comes from the
+    /// Popup duration slider (tick text like "5 s").</summary>
+    private void ShowTrackPopupIfNeeded(StorageFile file, MediaItem? item)
+    {
+        var mode = SettingsService.Get(SettingsService.InterfaceTrackPopup, "When minimized");
+        if (string.Equals(mode, "Never", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (string.Equals(mode, "When minimized", StringComparison.OrdinalIgnoreCase)
+            && App.MainWindow is { } main
+            && !main.IsMainWindowHiddenOrMinimized)
+        {
+            return;
+        }
+
+        var durationText = SettingsService.Get(SettingsService.InterfacePopupDuration, "5 s");
+        var digits = new string(durationText.Where(char.IsDigit).ToArray());
+        var duration = int.TryParse(digits, out var seconds) ? seconds : 5;
+        _trackPopup ??= new TrackPopup();
+        _trackPopup.Show(
+            item?.Title ?? file.DisplayName,
+            item?.Artist,
+            item?.Thumbnail,
+            duration);
+    }
+
+    /// <summary>When "Allow the app icon to change" is on, the window/taskbar
+    /// icon becomes the current track's cover (thumbnail PNG wrapped in an
+    /// ICO container); when off (or playback stops) the default icon is
+    /// restored. All failures are cosmetic-only.</summary>
+    private async Task TrySetAppIconFromCoverAsync(StorageFile file)
+    {
+        try
+        {
+            if (!SettingsService.IsOn(SettingsService.InterfaceAppIconChange, true))
+            {
+                App.MainWindow?.ResetWindowIcon();
+                return;
+            }
+
+            using var thumbnail = await file.GetThumbnailAsync(
+                ThumbnailMode.MusicView, 256, ThumbnailOptions.ResizeThumbnail);
+            if (thumbnail is null || thumbnail.Size == 0 || thumbnail.Type != ThumbnailType.Image)
+            {
+                return;
+            }
+
+            var memory = new InMemoryRandomAccessStream();
+            await RandomAccessStream.CopyAsync(thumbnail, memory);
+            memory.Seek(0);
+            var reader = new Windows.Storage.Streams.DataReader(memory.GetInputStreamAt(0));
+            await reader.LoadAsync((uint)memory.Size);
+            var png = new byte[memory.Size];
+            reader.ReadBytes(png);
+            if (!IsPng(png))
+            {
+                return;
+            }
+
+            var (width, height) = ReadPngSize(png);
+            var folder = Windows.Storage.ApplicationData.Current.LocalFolder;
+            var iconFile = await folder.CreateFileAsync("now-playing.ico", Windows.Storage.CreationCollisionOption.ReplaceExisting);
+            using (var stream = await iconFile.OpenStreamForWriteAsync())
+            using (var writer = new System.IO.BinaryWriter(stream))
+            {
+                writer.Write((ushort)0); // reserved
+                writer.Write((ushort)1); // type: icon
+                writer.Write((ushort)1); // image count
+                writer.Write((byte)(width >= 256 ? 0 : width));
+                writer.Write((byte)(height >= 256 ? 0 : height));
+                writer.Write((byte)0); // palette colors
+                writer.Write((byte)0); // reserved
+                writer.Write((ushort)1); // color planes
+                writer.Write((ushort)32); // bits per pixel
+                writer.Write((uint)png.Length);
+                writer.Write((uint)22); // offset of PNG data
+                writer.Write(png);
+            }
+
+            if (string.Equals(_currentFile?.Path, file.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                App.MainWindow?.SetWindowIcon(iconFile.Path);
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"App icon from cover failed: {exception.Message}");
+        }
+    }
+
+    private static bool IsPng(byte[] bytes) =>
+        bytes.Length > 8
+        && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+
+    private static (int Width, int Height) ReadPngSize(byte[] png)
+    {
+        if (png.Length < 24)
+        {
+            return (32, 32);
+        }
+
+        var width = (png[16] << 24) | (png[17] << 16) | (png[18] << 8) | png[19];
+        var height = (png[20] << 24) | (png[21] << 16) | (png[22] << 8) | png[23];
+        return (width, height);
+    }
+
     /// <summary>Shows the track's fetched/embedded cover on the audio player
     /// surface, falling back to the generated artwork when there is none.</summary>
     private async Task LoadAudioCoverAsync(StorageFile file, MediaItem? item)
@@ -9760,7 +10050,10 @@ public sealed partial class HomePage : Page
         }
 
         AudioCoverImage.Source = bitmap;
-        AudioCoverImage.Visibility = bitmap is null ? Visibility.Collapsed : Visibility.Visible;
+        AudioCoverImage.Visibility = bitmap is null || !SettingsService.IsOn(SettingsService.InterfaceShowCoverArt, true)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        _ = TrySetAppIconFromCoverAsync(file);
         RefreshNowPlayingPanel();
         var coverPath = _libraryData.Media.FirstOrDefault(record =>
             string.Equals(record.Path, file.Path, StringComparison.OrdinalIgnoreCase))?.CoverPath;
@@ -10369,8 +10662,147 @@ public sealed partial class HomePage : Page
     private static bool IsSubtitleFile(StorageFile file) => file.FileType.ToLowerInvariant() is
         ".srt" or ".vtt" or ".ass" or ".ssa" or ".sub";
 
+    private sealed record BrowserRow(IStorageItem Item, string Name, bool IsFolder)
+    {
+        public string GlyphText => IsFolder ? "\uE8B7" : "\uE8A5";
+    }
+
+    /// <summary>In-app file browser (Settings: "Show the file browser inside
+    /// the open dialog"): folder navigation with multi-select of media
+    /// files. Returns null when cancelled.</summary>
+    private async Task<IReadOnlyList<StorageFile>?> PickFilesInAppBrowserAsync()
+    {
+        StorageFolder? startFolder = null;
+        try
+        {
+            startFolder = _activeSection == "Music"
+                ? Windows.Storage.KnownFolders.MusicLibrary
+                : Windows.Storage.KnownFolders.VideosLibrary;
+        }
+        catch (Exception)
+        {
+            // Fall through to the home directory below.
+        }
+
+        startFolder ??= Windows.Storage.KnownFolders.DocumentsLibrary;
+        var history = new List<StorageFolder>();
+        var current = startFolder;
+        var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var pathText = new TextBlock
+        {
+            FontSize = 12,
+            MaxLines = 1,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = ResolveThemeBrush("TextFillColorSecondaryBrush")
+        };
+        var upButton = new Button { Content = "Up folder", Padding = new Thickness(10, 5, 10, 5) };
+        var navRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        navRow.Children.Add(upButton);
+        var list = new ListView
+        {
+            SelectionMode = ListViewSelectionMode.Multiple,
+            IsItemClickEnabled = true,
+            MinHeight = 240,
+            MaxHeight = 340
+        };
+        list.ItemTemplate = (DataTemplate)Resources["BrowserRowTemplate"];
+
+        async Task RefreshListingAsync()
+        {
+            pathText.Text = current.Path;
+            upButton.IsEnabled = history.Count > 0;
+            var items = await current.GetItemsAsync();
+            var rows = items
+                .Where(item => item is StorageFolder || (item is StorageFile file && IsSupportedMediaFile(file)))
+                .OrderByDescending(item => item is StorageFolder)
+                .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(item => new BrowserRow(item, item.Name, item is StorageFolder))
+                .ToList();
+            list.ItemsSource = rows;
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = "Open file(s)",
+            PrimaryButtonText = "Open",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+        dialog.IsPrimaryButtonEnabled = false;
+        var panel = new StackPanel { Spacing = 8, Width = 520 };
+        panel.Children.Add(navRow);
+        panel.Children.Add(pathText);
+        panel.Children.Add(list);
+        dialog.Content = panel;
+
+        list.ItemClick += async (_, args) =>
+        {
+            if (args.ClickedItem is BrowserRow { IsFolder: true, Item: StorageFolder folder })
+            {
+                history.Add(current);
+                current = folder;
+                selected.Clear();
+                list.SelectedItems.Clear();
+                dialog.IsPrimaryButtonEnabled = false;
+                await RefreshListingAsync();
+            }
+        };
+        list.SelectionChanged += (_, _) =>
+        {
+            selected.Clear();
+            foreach (var entry in list.SelectedItems.OfType<BrowserRow>())
+            {
+                if (entry.Item is StorageFile file)
+                {
+                    selected.Add(file.Path);
+                }
+            }
+
+            dialog.IsPrimaryButtonEnabled = selected.Count > 0;
+        };
+        upButton.Click += async (_, _) =>
+        {
+            if (history.Count == 0)
+            {
+                return;
+            }
+
+            current = history[^1];
+            history.RemoveAt(history.Count - 1);
+            selected.Clear();
+            list.SelectedItems.Clear();
+            dialog.IsPrimaryButtonEnabled = false;
+            await RefreshListingAsync();
+        };
+
+        await RefreshListingAsync();
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return null;
+        }
+
+        return list.SelectedItems.OfType<BrowserRow>()
+            .Select(row => row.Item)
+            .OfType<StorageFile>()
+            .ToList();
+    }
+
     public async Task OpenFilesAsync()
     {
+        if (SettingsService.IsOn(SettingsService.InterfaceFileBrowserInDialog, true))
+        {
+            var picked = await PickFilesInAppBrowserAsync();
+            if (picked is null || picked.Count == 0)
+            {
+                return;
+            }
+
+            await AddFilesAsync(picked, playFirst: picked.Count == 1);
+            return;
+        }
+
         var picker = new FileOpenPicker
         {
             ViewMode = PickerViewMode.Thumbnail,
@@ -12817,6 +13249,7 @@ public sealed partial class HomePage : Page
         UpdateLibraryNowPlayingBar();
         UpdatePictureInPictureTitle();
         PublishMediaSessionMetadata(file, audioItem);
+        ShowTrackPopupIfNeeded(file, audioItem);
         if (_isAudioPlayback)
         {
             // Seed the dark fallback wash immediately: the deck's white
@@ -13719,6 +14152,7 @@ public sealed partial class HomePage : Page
     private void StopCurrentPlayback()
     {
         MarkCurrentSmartResume(false);
+        App.MainWindow?.ResetWindowIcon();
         if (IsWindowsEngineActive)
         {
             if (_windowsMediaPlayer is not null)
@@ -13819,13 +14253,45 @@ public sealed partial class HomePage : Page
         await Task.CompletedTask;
     }
 
-    private void UpdateNavigationButtons()
+    // Navigation availability mirrors PlayNextMedia/PreviousButton_Click:
+    // queue first (when it has somewhere to go), else current view order.
+    // In-app buttons and SMTC (taskbar/media keys) share this state.
+    private bool CanGoNext()
     {
-        PreviousButton.IsEnabled = _currentMediaIndex > 0 || (_currentMediaIndex == 0 && _isAudioPlayback && _repeatMode == 1);
-        CompactPreviousButton.IsEnabled = PreviousButton.IsEnabled;
-        NextButton.IsEnabled = _currentMediaIndex >= 0
+        var queueIndex = _playbackQueue.FindIndex(item => item.File?.Path == _currentFile?.Path);
+        if (queueIndex >= 0 && _playbackQueue.Count > 1)
+        {
+            return (_isAudioPlayback && _shuffleEnabled)
+                || queueIndex < _playbackQueue.Count - 1
+                || (_isAudioPlayback && _repeatMode == 1);
+        }
+
+        return _currentMediaIndex >= 0
             && (_currentMediaIndex < _mediaItems.Count - 1
                 || (_isAudioPlayback && (_repeatMode == 1 || _shuffleEnabled)));
+    }
+
+    private bool CanGoPrevious()
+    {
+        var queueIndex = _playbackQueue.FindIndex(item => item.File?.Path == _currentFile?.Path);
+        if (queueIndex > 0)
+        {
+            return true;
+        }
+
+        if (queueIndex == 0 && _isAudioPlayback && _repeatMode == 1 && _playbackQueue.Count > 1)
+        {
+            return true;
+        }
+
+        return _currentMediaIndex > 0 || (_currentMediaIndex == 0 && _isAudioPlayback && _repeatMode == 1);
+    }
+
+    private void UpdateNavigationButtons()
+    {
+        PreviousButton.IsEnabled = CanGoPrevious();
+        CompactPreviousButton.IsEnabled = PreviousButton.IsEnabled;
+        NextButton.IsEnabled = CanGoNext();
         CompactNextButton.IsEnabled = NextButton.IsEnabled;
         if (ImmersivePrevButton is not null)
         {

@@ -44,6 +44,12 @@ public static class SettingsService
     public const string InterfaceNowPlayingPanelSide = "Interface.NowPlayingPanelSide";
     public const string InterfaceNowPlayingPanelCollapsed = "Interface.NowPlayingPanelCollapsed";
     public const string InterfaceNowPlayingPanelWidth = "Interface.NowPlayingPanelWidth";
+    public const string InterfaceWindowOpacity = "Interface.WindowOpacity";
+    public const string InterfaceShowCoverArt = "Interface.ShowCoverArtInWindow";
+    public const string InterfaceFileBrowserInDialog = "Interface.FileBrowserInOpenDialog";
+    public const string InterfaceAppIconChange = "Interface.AllowAppIconChange";
+    public const string InterfaceFullscreenControlsOpacity = "Interface.FullscreenControlsOpacity";
+    public const string InterfaceFullscreenControlsSensitivity = "Interface.FullscreenControlsSensitivity";
 
     public const string PrivacySaveRecents = "Privacy.SaveRecentlyPlayed";
     public const string PrivacyRememberPosition = "Privacy.RememberPlaybackPosition";

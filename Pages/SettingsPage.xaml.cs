@@ -141,19 +141,19 @@ public sealed partial class SettingsPage : Page
                 K(SettingsService.InterfaceTrayIcon, T("Show a system tray icon", true)),
                 K(SettingsService.InterfaceStartMinimized, T("Start minimized to the tray")),
                 K(SettingsService.InterfaceTrackPopup, C("Show a popup when the track changes", "When minimized", "Never", "When minimized", "Always")),
-                K(SettingsService.InterfacePopupDuration, S("Popup duration", "0 s", "5 s", "10 s") with { DefaultNumber = 1 })),
+                K(SettingsService.InterfacePopupDuration, S("Popup duration", "2 s", "5 s", "10 s", "15 s") with { DefaultNumber = 1 })),
             Sec("Playlist",
                 K(SettingsService.InterfacePlaylistTree, T("Show the playlist as a tree", true))),
             new SettingSection("Advanced Options", new[]
             {
-                S("Window opacity", "10%", "100%"),
+                K(SettingsService.InterfaceWindowOpacity, S("Window opacity", "40%", "60%", "80%", "90%", "100%") with { DefaultNumber = 4 }),
                 T("Pause video when window is minimized"),
                 C("Bring PLAY to the front when playback starts", "Video", "Never", "Audio", "Video"),
-                T("Show cover art in the window when playing audio", true),
-                T("Show the file browser inside the open dialog", true),
-                T("Allow the app icon to change", true),
-                S("Fullscreen controls opacity", "10%", "100%"),
-                S("Fullscreen controls sensitivity", "Low", "Medium", "High")
+                K(SettingsService.InterfaceShowCoverArt, T("Show cover art in the window when playing audio", true)),
+                K(SettingsService.InterfaceFileBrowserInDialog, T("Show the file browser inside the open dialog", true)),
+                K(SettingsService.InterfaceAppIconChange, T("Allow the app icon to change", true)),
+                K(SettingsService.InterfaceFullscreenControlsOpacity, S("Fullscreen controls opacity", "25%", "50%", "75%", "100%") with { DefaultNumber = 3 }),
+                K(SettingsService.InterfaceFullscreenControlsSensitivity, C("Fullscreen controls sensitivity", "Medium", "Low", "Medium", "High"))
             }, Advanced: true)
         }),
 
@@ -613,17 +613,7 @@ public sealed partial class SettingsPage : Page
         "Include debug messages in the system log",
         "System log identity",
         "System log facility",
-        "Window opacity",
-        "Show cover art in the window when playing audio",
-        "Show the file browser inside the open dialog",
-        "Allow the app icon to change",
-        "Fullscreen controls opacity",
-        "Fullscreen controls sensitivity",
-        "Show the playlist as a tree",
-        "Show a system tray icon",
-        "Start minimized to the tray",
-        "Show a popup when the track changes",
-        "Popup duration",
+
         "Web remote control",
         "Port",
         "Only allow one PLAY window",
@@ -792,9 +782,6 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private void SettingsScrollViewer_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
-        => SettingsHeaderShadow.Opacity = Math.Clamp(SettingsScrollViewer.VerticalOffset / 40.0, 0, 1);
-
     private void SettingsRoot_Loaded(object sender, RoutedEventArgs e) => ApplySettingsPaneLayout(SettingsRoot.ActualWidth);
 
     private void SettingsRoot_SizeChanged(object sender, SizeChangedEventArgs e) => ApplySettingsPaneLayout(e.NewSize.Width);
@@ -804,8 +791,11 @@ public sealed partial class SettingsPage : Page
         var compact = width < 960;
         SettingsCategoryColumn.Width = new GridLength(compact ? 0 : 200);
         SettingsCategoryScrollViewer.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        SettingsHeaderBorder.Padding = new Thickness(compact ? 56 : 264, 0, 32, 0);
-        SettingsScrollViewer.Padding = new Thickness(compact ? 24 : 32, 0, 32, 32);
+        // Categories scroll independently of the page/header: cap their
+        // scroller to the viewport height minus the header area.
+        SettingsCategoryScrollViewer.MaxHeight = Math.Max(200, SettingsRoot.ActualHeight - 96);
+        SettingsHeaderBorder.Padding = new Thickness(compact ? 56 : 32, 0, 32, 0);
+        SettingsScrollViewer.Padding = new Thickness(0, 0, 0, 32);
         SettingsSearchBox.Width = Math.Clamp(width * 0.22, 200, 320);
         SettingsContentHost.MaxWidth = compact ? double.PositiveInfinity : 1200;
         // Size the host explicitly: relying on presenter stretch/MaxWidth

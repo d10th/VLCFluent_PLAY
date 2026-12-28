@@ -4,102 +4,88 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <Grid x:Name="SettingsRoot" SizeChanged="SettingsRoot_SizeChanged" Loaded="SettingsRoot_Loaded">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="64" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+        <!-- The header scrolls with the content (it is the first item in
+             the page scroller, not a pinned bar), so there is no pinned
+             header shadow to maintain. -->
+        <ScrollViewer
+            x:Name="SettingsScrollViewer"
+            Padding="0,0,0,32"
+            HorizontalContentAlignment="Left"
+            HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <Border
+                    x:Name="SettingsHeaderBorder"
+                    MinHeight="64"
+                    Padding="32,0,32,0"
+                    Style="{StaticResource PlayStickyHeaderStyle}">
+                    <Grid x:Name="HeaderContentGrid">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-        <Border
-            x:Name="SettingsHeaderBorder"
-            Padding="32,0,32,0"
-            Style="{StaticResource PlayStickyHeaderStyle}">
-            <Grid x:Name="HeaderContentGrid">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                        <TextBlock
+                            x:Name="CategoryTitle"
+                            Text="General"
+                            FontSize="28"
+                            FontWeight="SemiBold"
+                            VerticalAlignment="Center"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
 
-                <TextBlock
-                    x:Name="CategoryTitle"
-                    Text="General"
-                    FontSize="28"
-                    FontWeight="SemiBold"
-                    VerticalAlignment="Center"
-                    Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                        <ComboBox
+                            x:Name="CompactCategoryPicker"
+                            Grid.Column="1"
+                            MinWidth="180"
+                            Margin="16,0,0,0"
+                            VerticalAlignment="Center"
+                            DisplayMemberPath="Title"
+                            SelectedValuePath="Id"
+                            SelectionChanged="CompactCategoryPicker_SelectionChanged"
+                            Visibility="Collapsed"
+                            AutomationProperties.Name="Settings category" />
 
-                <ComboBox
-                    x:Name="CompactCategoryPicker"
-                    Grid.Column="1"
-                    MinWidth="180"
-                    Margin="16,0,0,0"
-                    VerticalAlignment="Center"
-                    DisplayMemberPath="Title"
-                    SelectedValuePath="Id"
-                    SelectionChanged="CompactCategoryPicker_SelectionChanged"
-                    Visibility="Collapsed"
-                    AutomationProperties.Name="Settings category" />
+                        <AutoSuggestBox
+                            x:Name="SettingsSearchBox"
+                            Grid.Column="3"
+                            Width="320"
+                            MinWidth="200"
+                            Height="32"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed"
+                            PlaceholderText="Find a setting"
+                            QueryIcon="Find"
+                            TextChanged="SettingsSearchBox_TextChanged"
+                            AutomationProperties.Name="Search settings" />
+                    </Grid>
+                </Border>
 
-                <AutoSuggestBox
-                    x:Name="SettingsSearchBox"
-                    Grid.Column="3"
-                    Width="320"
-                    MinWidth="200"
-                    Height="32"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Center"
-                    Visibility="Collapsed"
-                    PlaceholderText="Find a setting"
-                    QueryIcon="Find"
-                    TextChanged="SettingsSearchBox_TextChanged"
-                    AutomationProperties.Name="Search settings" />
-            </Grid>
-        </Border>
+                <Grid x:Name="SettingsBodyGrid" ColumnSpacing="32" Margin="32,24,32,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="SettingsCategoryColumn" Width="200" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
 
-        <Grid x:Name="SettingsBodyGrid" Grid.Row="1" ColumnSpacing="32">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="SettingsCategoryColumn" Width="200" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+                    <ScrollViewer
+                        x:Name="SettingsCategoryScrollViewer"
+                        Padding="0,0,12,24"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+                        <StackPanel
+                            x:Name="SettingsCategoryHost"
+                            Spacing="4" />
+                    </ScrollViewer>
 
-            <ScrollViewer
-                x:Name="SettingsCategoryScrollViewer"
-                Padding="24,24,0,24"
-                HorizontalScrollBarVisibility="Disabled"
-                VerticalScrollBarVisibility="Auto">
-                <StackPanel
-                    x:Name="SettingsCategoryHost"
-                    Spacing="4" />
-            </ScrollViewer>
-
-            <ScrollViewer
-                x:Name="SettingsScrollViewer"
-                Grid.Column="1"
-                Padding="32,0,32,32"
-                HorizontalContentAlignment="Left"
-                HorizontalScrollBarVisibility="Disabled"
-                ViewChanged="SettingsScrollViewer_ViewChanged">
-                <StackPanel
-                    x:Name="SettingsContentHost"
-                    MaxWidth="1200"
-                    HorizontalAlignment="Left"
-                    Spacing="{StaticResource SettingsCardSpacing}" />
-            </ScrollViewer>
-
-            <!-- Drop shadow under the sticky settings header (same smooth-
-                 canvas treatment as the library): fades in on scroll. -->
-            <Border x:Name="SettingsHeaderShadow" Grid.Column="1" Canvas.ZIndex="2" Height="14"
-                    VerticalAlignment="Top" IsHitTestVisible="False" Opacity="0">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <!-- Near-invisible: just enough to separate the pinned
-                             header from content sliding under it. -->
-                        <GradientStop Offset="0" Color="#14000000" />
-                        <GradientStop Offset="1" Color="#00000000" />
-                    </LinearGradientBrush>
-                </Border.Background>
-            </Border>
-        </Grid>
+                    <StackPanel
+                        x:Name="SettingsContentHost"
+                        Grid.Column="1"
+                        MaxWidth="1200"
+                        HorizontalAlignment="Left"
+                        Spacing="{StaticResource SettingsCardSpacing}" />
+                </Grid>
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </Page>
