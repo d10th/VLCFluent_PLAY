@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Windows.Storage;
 
@@ -8,8 +7,11 @@ namespace VLCFluent;
 /// Opt-in, on-device playback activity tracking and reminder timers.
 /// Counts only playback inside PLAY; it cannot measure device sound
 /// pressure, so volume guidance is based on PLAY's own volume slider.
-/// Stored through <see cref="SettingsService"/> (local settings) and
-/// pruned to the last 90 days.
+/// Stored in a LocalFolder file (like the library and playlists) rather
+/// than LocalSettings: the settings hive is wiped by remove/reinstall
+/// cycles, which used to turn wellbeing off and erase its history
+/// while file-based data survived. Legacy LocalSettings values are
+/// migrated on first load. Pruned to the last 90 days.
 /// </summary>
 public sealed class WellbeingService
 {
@@ -34,20 +36,49 @@ public sealed class WellbeingService
     public DateTimeOffset? SleepUntil { get; private set; }
     public IReadOnlyList<WellbeingDay> Days => _days;
 
+    private sealed class WellbeingState
+    {
+        public bool Enabled { get; set; }
+        public bool BreakReminders { get; set; } = true;
+        public bool VisualReminders { get; set; }
+        public bool BedtimeReminders { get; set; }
+        public bool VolumeReminder { get; set; }
+        public int BreakMinutes { get; set; } = 60;
+        public int VisualMinutes { get; set; } = 20;
+        public int BedtimeHour { get; set; } = 23;
+        public int BedtimeMinute { get; set; }
+        public string? LastBedtime { get; set; }
+        public List<WellbeingDay> Days { get; set; } = new();
+    }
+
+    private static string StatePath =>
+        System.IO.Path.Combine(ApplicationData.Current.LocalFolder.Path, "Wellbeing.json");
+
     public WellbeingService()
     {
-        Enabled = Read("Enabled", false);
-        BreakReminders = Read("BreakReminders", true);
-        VisualReminders = Read("VisualReminders", false);
-        BedtimeReminders = Read("BedtimeReminders", false);
-        VolumeReminder = Read("VolumeReminder", false);
-        BreakMinutes = Math.Clamp(Read("BreakMinutes", 60), 5, 240);
-        VisualMinutes = Math.Clamp(Read("VisualMinutes", 20), 5, 120);
-        BedtimeHour = Math.Clamp(Read("BedtimeHour", 23), 0, 23);
-        BedtimeMinute = Math.Clamp(Read("BedtimeMinute", 0), 0, 59);
+        var state = LoadStateFile();
+        if (state is not null)
+        {
+            Apply(state);
+            return;
+        }
+
+        // No state file yet: migrate the legacy LocalSettings values
+        // (pre-file-storage builds kept everything in the settings hive).
+        Enabled = ReadLegacy("Enabled", false);
+        BreakReminders = ReadLegacy("BreakReminders", true);
+        VisualReminders = ReadLegacy("VisualReminders", false);
+        BedtimeReminders = ReadLegacy("BedtimeReminders", false);
+        VolumeReminder = ReadLegacy("VolumeReminder", false);
+        BreakMinutes = Math.Clamp(ReadLegacy("BreakMinutes", 60), 5, 240);
+        VisualMinutes = Math.Clamp(ReadLegacy("VisualMinutes", 20), 5, 120);
+        BedtimeHour = Math.Clamp(ReadLegacy("BedtimeHour", 23), 0, 23);
+        BedtimeMinute = Math.Clamp(ReadLegacy("BedtimeMinute", 0), 0, 59);
+        var legacyDates = new List<string>();
         try
         {
-            foreach (var date in JsonSerializer.Deserialize<List<string>>(SettingsService.Get("Wellbeing.Dates", "[]")) ?? new List<string>())
+            legacyDates = JsonSerializer.Deserialize<List<string>>(SettingsService.Get("Wellbeing.Dates", "[]")) ?? new List<string>();
+            foreach (var date in legacyDates)
             {
                 var day = JsonSerializer.Deserialize<WellbeingDay>(SettingsService.Get("Wellbeing.Day." + date, "null"));
                 if (day is not null)
@@ -62,9 +93,98 @@ public sealed class WellbeingService
         _lastBedtimeDate = DateTime.TryParse(SettingsService.Get("Wellbeing.LastBedtime"), out var parsed)
             ? parsed.Date
             : DateTime.MinValue;
+        if (SaveStateFile())
+        {
+            // Migration landed in the file; drop the legacy hive keys so
+            // a later hive wipe cannot resurrect stale values.
+            try
+            {
+                foreach (var key in new[]
+                {
+                    "Enabled", "BreakReminders", "VisualReminders", "BedtimeReminders",
+                    "VolumeReminder", "BreakMinutes", "VisualMinutes", "BedtimeHour",
+                    "BedtimeMinute", "Dates", "LastBedtime"
+                })
+                {
+                    SettingsService.Remove("Wellbeing." + key);
+                }
+
+                foreach (var date in legacyDates)
+                {
+                    SettingsService.Remove("Wellbeing.Day." + date);
+                }
+            }
+            catch (Exception)
+            {
+                // Stale legacy keys are harmless; the file wins on load.
+            }
+        }
     }
 
-    private static T Read<T>(string key, T fallback)
+    private void Apply(WellbeingState state)
+    {
+        Enabled = state.Enabled;
+        BreakReminders = state.BreakReminders;
+        VisualReminders = state.VisualReminders;
+        BedtimeReminders = state.BedtimeReminders;
+        VolumeReminder = state.VolumeReminder;
+        BreakMinutes = Math.Clamp(state.BreakMinutes, 5, 240);
+        VisualMinutes = Math.Clamp(state.VisualMinutes, 5, 120);
+        BedtimeHour = Math.Clamp(state.BedtimeHour, 0, 23);
+        BedtimeMinute = Math.Clamp(state.BedtimeMinute, 0, 59);
+        _days.AddRange(state.Days);
+        _lastBedtimeDate = DateTime.TryParse(state.LastBedtime, out var parsed)
+            ? parsed.Date
+            : DateTime.MinValue;
+    }
+
+    private static WellbeingState? LoadStateFile()
+    {
+        try
+        {
+            var path = StatePath;
+            return System.IO.File.Exists(path)
+                ? JsonSerializer.Deserialize<WellbeingState>(System.IO.File.ReadAllText(path))
+                : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private bool SaveStateFile()
+    {
+        try
+        {
+            var state = new WellbeingState
+            {
+                Enabled = Enabled,
+                BreakReminders = BreakReminders,
+                VisualReminders = VisualReminders,
+                BedtimeReminders = BedtimeReminders,
+                VolumeReminder = VolumeReminder,
+                BreakMinutes = BreakMinutes,
+                VisualMinutes = VisualMinutes,
+                BedtimeHour = BedtimeHour,
+                BedtimeMinute = BedtimeMinute,
+                LastBedtime = _lastBedtimeDate == DateTime.MinValue ? null : _lastBedtimeDate.ToString("O"),
+                Days = _days
+            };
+            var path = StatePath;
+            var tempPath = path + ".tmp";
+            System.IO.File.WriteAllText(tempPath, JsonSerializer.Serialize(state));
+            System.IO.File.Move(tempPath, path, true);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Wellbeing state could not be saved: {exception.Message}");
+            return false;
+        }
+    }
+
+    private static T ReadLegacy<T>(string key, T fallback)
     {
         try
         {
@@ -75,9 +195,6 @@ public sealed class WellbeingService
             return fallback;
         }
     }
-
-    private static void Write<T>(string key, T value) =>
-        SettingsService.Set("Wellbeing." + key, JsonSerializer.Serialize(value));
 
     public void Configure(bool enabled, bool breaks, bool visual, bool bedtime, bool volume,
         int breakMinutes, int visualMinutes, int hour, int minute)
@@ -91,15 +208,6 @@ public sealed class WellbeingService
         VisualMinutes = Math.Clamp(visualMinutes, 5, 120);
         BedtimeHour = Math.Clamp(hour, 0, 23);
         BedtimeMinute = Math.Clamp(minute, 0, 59);
-        Write("Enabled", Enabled);
-        Write("BreakReminders", BreakReminders);
-        Write("VisualReminders", VisualReminders);
-        Write("BedtimeReminders", BedtimeReminders);
-        Write("VolumeReminder", VolumeReminder);
-        Write("BreakMinutes", BreakMinutes);
-        Write("VisualMinutes", VisualMinutes);
-        Write("BedtimeHour", BedtimeHour);
-        Write("BedtimeMinute", BedtimeMinute);
         if (!enabled)
         {
             ResetSession();
@@ -128,23 +236,7 @@ public sealed class WellbeingService
 
     public void Flush()
     {
-        var dates = _days.Select(d => d.Date.ToString("yyyyMMdd", CultureInfo.InvariantCulture)).ToList();
-        try
-        {
-            var stored = JsonSerializer.Deserialize<List<string>>(SettingsService.Get("Wellbeing.Dates", "[]")) ?? new List<string>();
-            foreach (var stale in stored.Except(dates))
-            {
-                ApplicationData.Current.LocalSettings.Values.Remove("Wellbeing.Day." + stale);
-            }
-        }
-        catch (JsonException)
-        {
-        }
-        foreach (var day in _days)
-        {
-            Write("Day." + day.Date.ToString("yyyyMMdd", CultureInfo.InvariantCulture), day);
-        }
-        Write("Dates", dates);
+        SaveStateFile();
         _lastSave = DateTimeOffset.Now;
     }
 
@@ -203,7 +295,7 @@ public sealed class WellbeingService
             && _lastBedtimeDate != now.LocalDateTime.Date)
         {
             _lastBedtimeDate = now.LocalDateTime.Date;
-            SettingsService.Set("Wellbeing.LastBedtime", _lastBedtimeDate.ToString("O"));
+            SaveStateFile();
             return "It is your scheduled bedtime. Consider setting a sleep timer.";
         }
         if (BreakReminders && _breakSeconds >= BreakMinutes * 60.0)

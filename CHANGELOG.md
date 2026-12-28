@@ -10,6 +10,7 @@ changes since `v0.1.0.0`.
 
 - **About section full width:** the About content now stretches across the Settings content column like every other category.
 - **Episode metadata for year-tagged file names:** files named with a release year before the episode marker (e.g. `Show.2023.S01E01.…`) now resolve to the real show/episode titles — the year previously poisoned the TVMaze name query, which returned no matches.
+- **Digital Wellbeing survives updates:** wellbeing settings and history now live in their own data file (migrated automatically from the old location) instead of the settings store that remove/reinstall cycles wipe — it no longer turns itself off and loses history.
 
 ## `v0.3.3.0`
 

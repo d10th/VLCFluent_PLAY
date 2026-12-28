@@ -69,7 +69,8 @@ public sealed partial class WelcomePage : Page
         }),
         ("0.3.4.0", new[]
         {
-            "About now spans the full Settings width, and episode files with a year in the name (Show.2023.S01E01 style) now resolve to the real show and episode titles."
+            "About now spans the full Settings width, and episode files with a year in the name (Show.2023.S01E01 style) now resolve to the real show and episode titles.",
+            "Digital Wellbeing no longer turns off and loses its history after updates — its settings and activity now live in their own file, migrated automatically."
         })
     };
 
