@@ -971,7 +971,6 @@ public sealed partial class SettingsPage : Page
         new(label, RowKind.Slider, Options: ticks);
     private static SettingRow I(string label, bool advanced = false) =>
         new(label, RowKind.Info, Advanced: advanced);
-    private static SettingRow U(SettingRow row) => row with { Unsupported = true };
 
     private static void MigrateSliderSettings()
     {

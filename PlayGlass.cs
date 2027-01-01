@@ -687,9 +687,6 @@ public static class PlayGlass
     private static void RemoveDead<T>(List<WeakReference<T>> references) where T : class =>
         references.RemoveAll(reference => !reference.TryGetTarget(out _));
 
-    private static DependencyObject? FirstVisualChild(DependencyObject parent) =>
-        VisualTreeHelper.GetChildrenCount(parent) > 0 ? VisualTreeHelper.GetChild(parent, 0) : null;
-
     private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
     {
         if (root is T match)

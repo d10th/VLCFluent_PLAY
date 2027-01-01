@@ -904,9 +904,6 @@ public sealed partial class HomePage : Page
             ? brush
             : new SolidColorBrush(ParseColor(App.DefaultAccent));
 
-    private static Brush GetContainerBrush() =>
-        new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-
     public void RefreshBrandBrushes()
     {
         _waveformPlayedBrush = GetBrandAccentBrush();
@@ -2583,6 +2580,35 @@ public sealed partial class HomePage : Page
 
     private static MenuFlyoutItem CreateMenuItem(string text, RoutedEventHandler handler) => CreateMenuItem(text, null, handler);
 
+    /// <summary>When immersive/fullscreen video chrome is dark, menu
+    /// items over the picture need explicit light foregrounds: popup
+    /// islands don't inherit the transport's forced-Dark theme, and
+    /// presenter-level theme forcing proved unreliable for item text
+    /// (verified live: Light-theme items stayed black on dark acrylic).
+    /// Applied recursively (submenus included) at flyout creation.</summary>
+    private void ApplyDarkChromeForegrounds(MenuFlyout flyout)
+    {
+        if (_isAudioPlayback || !(_isImmersivePlayer || _isFullScreen))
+        {
+            return;
+        }
+
+        var white = new SolidColorBrush(Microsoft.UI.Colors.White);
+        void Walk(IList<MenuFlyoutItemBase> items)
+        {
+            foreach (var item in items)
+            {
+                item.Foreground = white;
+                if (item is MenuFlyoutSubItem subItem)
+                {
+                    Walk(subItem.Items);
+                }
+            }
+        }
+
+        Walk(flyout.Items);
+    }
+
     private void SubtitlesButton_Click(object sender, RoutedEventArgs e)
     {
         // Subtitles belong to the video player only.
@@ -2679,6 +2705,7 @@ public sealed partial class HomePage : Page
             Text = $"Caption style: {(SubtitleRendererPreference.Equals("Windows", StringComparison.OrdinalIgnoreCase) ? "Windows" : "PLAY")} · Engine: {PlaybackEnginePreference}",
             IsEnabled = false
         });
+        ApplyDarkChromeForegrounds(flyout);
         flyout.ShowAt(SubtitlesButton);
     }
 
@@ -3471,6 +3498,7 @@ public sealed partial class HomePage : Page
         flyout.Items.Add(subtitles);
         }
 
+        ApplyDarkChromeForegrounds(flyout);
         flyout.ShowAt((FrameworkElement)sender);
     }
 
@@ -3617,6 +3645,30 @@ public sealed partial class HomePage : Page
         // (found by walking up from this content panel). A bare Flyout
         // presenter is transparent over video and washes out.
         panel.Margin = new Thickness(16);
+
+        // Over immersive/fullscreen video the presenter resolves Light
+        // theme text on dark acrylic; force light foregrounds on the
+        // panel's text when dark chrome is active.
+        if (!_isAudioPlayback && (_isImmersivePlayer || _isFullScreen))
+        {
+            var white = new SolidColorBrush(Microsoft.UI.Colors.White);
+            void TintText(DependencyObject node)
+            {
+                if (node is TextBlock text)
+                {
+                    text.Foreground = white;
+                }
+
+                var count = VisualTreeHelper.GetChildrenCount(node);
+                for (var i = 0; i < count; i++)
+                {
+                    TintText(VisualTreeHelper.GetChild(node, i));
+                }
+            }
+
+            TintText(panel);
+        }
+
         var flyout = new Flyout
         {
             Content = panel,
@@ -8247,14 +8299,6 @@ public sealed partial class HomePage : Page
         return HslToRgb(bestHsl.H, Math.Max(bestHsl.S, 0.55), Math.Clamp(bestHsl.L, 0.38, 0.6));
     }
 
-    private static Brush ContrastForeground(Windows.UI.Color color)
-    {
-        var luminance = 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B;
-        return new SolidColorBrush(luminance > 140
-            ? Windows.UI.Color.FromArgb(255, 26, 26, 26)
-            : Microsoft.UI.Colors.White);
-    }
-
     private static (double H, double S, double L) RgbToHsl(Windows.UI.Color color)
     {
         var r = color.R / 255d;
@@ -8596,6 +8640,15 @@ public sealed partial class HomePage : Page
         && AudioPlaybackSurface is not null
         && ReferenceEquals(AudioPlaybackSurface.Background, _immersiveGradientBrush);
 
+    /// <summary>True when immersive/fullscreen chrome floats over a dark
+    /// surface (audio cover gradient OR the video picture itself), so
+    /// header/status foregrounds must use the white family regardless
+    /// of app theme. Single condition shared by the deck foregrounds,
+    /// battery and network status stamps.</summary>
+    private bool ImmersiveDarkSurfaceActive =>
+        ImmersiveGradientActive
+        || (!_isAudioPlayback && (_isImmersivePlayer || _isFullScreen));
+
     private void UpdateImmersiveDeckForegrounds()
     {
         // Immersive/fullscreen VIDEO also floats over the picture: its
@@ -8605,8 +8658,7 @@ public sealed partial class HomePage : Page
         // which then overrode the header's forcedDark ThemeResource
         // resolution. Verified via dump/devtools: Foreground #E4000000
         // Local with ActualTheme Dark.)
-        var onGradient = ImmersiveGradientActive
-            || (!_isAudioPlayback && (_isImmersivePlayer || _isFullScreen));
+        var onGradient = ImmersiveDarkSurfaceActive;
         Brush primary = onGradient
             ? new SolidColorBrush(Microsoft.UI.Colors.White)
             : ResolveThemeBrush("TextFillColorPrimaryBrush") ?? new SolidColorBrush(Microsoft.UI.Colors.White);
@@ -10530,8 +10582,6 @@ public sealed partial class HomePage : Page
         ShowPlaybackControls();
     }
 
-    private void ShowMiniPlayer() => ShowLibraryPreview();
-
     private void ShowLibraryPreview()
     {
         TransportRow.Height = new GridLength(0);
@@ -10950,48 +11000,118 @@ public sealed partial class HomePage : Page
         try
         {
             _mediaSession = new MediaSessionController(DispatcherQueue);
-            _mediaSession.PlayRequested += () =>
-            {
-                ResumeCurrentPlayback();
-                UpdatePlayButton();
-            };
-            _mediaSession.PauseRequested += () =>
-            {
-                PauseCurrentPlayback();
-                UpdatePlayButton();
-            };
-            _mediaSession.StopRequested += () =>
-            {
-                StopCurrentPlayback();
-                UpdatePlaybackTimeline();
-                UpdatePlayButton();
-            };
-            _mediaSession.NextRequested += PlayNextMedia;
-            _mediaSession.PreviousRequested += () => PreviousButton_Click(this, new RoutedEventArgs());
-            _mediaSession.SeekRequested += position =>
-            {
-                if (!HasPlaybackSource)
-                {
-                    return;
-                }
-
-                if (IsWindowsEngineActive && _windowsMediaPlayer is not null)
-                {
-                    _windowsMediaPlayer.PlaybackSession.Position = position;
-                }
-                else if (_mediaPlayer is not null)
-                {
-                    _mediaPlayer.Time = (long)position.TotalMilliseconds;
-                }
-
-                UpdatePlaybackTimeline();
-            };
+            WireMediaSession(_mediaSession);
         }
         catch (Exception exception)
         {
             AppLogger.Log("Warning", $"System media controls are unavailable: {exception.Message}");
             _mediaSession = null;
         }
+    }
+
+    private void WireMediaSession(MediaSessionController session)
+    {
+        session.PlayRequested += () =>
+        {
+            ResumeCurrentPlayback();
+            UpdatePlayButton();
+        };
+        session.PauseRequested += () =>
+        {
+            PauseCurrentPlayback();
+            UpdatePlayButton();
+        };
+        session.StopRequested += () =>
+        {
+            StopCurrentPlayback();
+            UpdatePlaybackTimeline();
+            UpdatePlayButton();
+        };
+        session.NextRequested += PlayNextMedia;
+        session.PreviousRequested += () => PreviousButton_Click(this, new RoutedEventArgs());
+        session.SeekRequested += position =>
+        {
+            if (!HasPlaybackSource)
+            {
+                return;
+            }
+
+            if (IsWindowsEngineActive && _windowsMediaPlayer is not null)
+            {
+                _windowsMediaPlayer.PlaybackSession.Position = position;
+            }
+            else if (_mediaPlayer is not null)
+            {
+                _mediaPlayer.Time = (long)position.TotalMilliseconds;
+            }
+
+            UpdatePlaybackTimeline();
+        };
+    }
+
+    /// <summary>Rebinds the media session to the Windows engine's real
+    /// MediaPlayer (attached to the visible element). The shell only
+    /// surfaces taskbar media controls for a session owned by a
+    /// window's player; a private host player's session never got them.
+    /// Metadata/status are re-published on the new session.</summary>
+    private void AttachMediaSessionToWindowsPlayer()
+    {
+        if (_windowsMediaPlayer is null || _mediaSession?.IsBoundToExternalPlayer == true)
+        {
+            return;
+        }
+
+        try
+        {
+            _mediaSession?.Dispose();
+            _mediaSession = new MediaSessionController(DispatcherQueue, _windowsMediaPlayer);
+            WireMediaSession(_mediaSession);
+            RepublishMediaSessionMetadata();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Media session rebind to Windows player failed: {exception.Message}");
+            _mediaSession = null;
+            EnsureMediaSession();
+        }
+    }
+
+    private void DetachMediaSessionToHostPlayer()
+    {
+        if (_mediaSession?.IsBoundToExternalPlayer != true)
+        {
+            return;
+        }
+
+        try
+        {
+            _mediaSession.Dispose();
+            _mediaSession = null;
+            EnsureMediaSession();
+            RepublishMediaSessionMetadata();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Media session rebind to host player failed: {exception.Message}");
+            _mediaSession = null;
+            EnsureMediaSession();
+        }
+    }
+
+    private void RepublishMediaSessionMetadata()
+    {
+        if (_currentFile is not null)
+        {
+            var item = _mediaItems.FirstOrDefault(
+                candidate => candidate.File?.Path == _currentFile.Path);
+            PublishMediaSessionMetadata(_currentFile, item);
+        }
+        else if (_currentNetworkUri is not null)
+        {
+            PublishMediaSessionMetadata(PlaybackTitle.Text, _currentNetworkUri.Host);
+        }
+
+        _mediaSession?.SetPlaybackStatus(HasPlaybackSource, IsPlaybackPlaying);
     }
 
     /// <summary>
@@ -11348,10 +11468,51 @@ public sealed partial class HomePage : Page
         }
     }
 
+    /// <summary>Popup islands (menus/flyouts over immersive video) don't
+    /// inherit the transport's forced-Dark chrome and resolved Light
+    /// theme brushes — black text on dark acrylic, verified live for
+    /// the Subtitles menu. Force Dark on every open popup root while
+    /// immersive/fullscreen video is up; runs on the playback tick so
+    /// submenus opened later are covered too.</summary>
+    private void ForceDarkOnOpenPopups()
+    {
+        try
+        {
+            foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot))
+            {
+                if (popup.Child is FrameworkElement element
+                    && element.RequestedTheme != ElementTheme.Dark
+                    && !element.GetType().Name.Contains("ContentDialog"))
+                {
+                    element.RequestedTheme = ElementTheme.Dark;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Popup enumeration races popup teardown; try again next tick.
+        }
+    }
+
+    private long _lastTickPositionMs = -1;
+
     private void PlaybackTimer_Tick(DispatcherQueueTimer sender, object args)
     {
-        UpdatePlaybackTimeline();
-        UpdatePlayOverlayCues();
+        // Paused at a standstill nothing on the timeline can change:
+        // skip the per-tick UI work (seek/pause handlers update the
+        // timeline directly). Playing and seeking always run.
+        var positionMs = CurrentPositionMs;
+        var standstill = !IsPlaybackPlaying && !_isSeeking && positionMs == _lastTickPositionMs;
+        _lastTickPositionMs = positionMs;
+        if (!standstill)
+        {
+            UpdatePlaybackTimeline();
+            UpdatePlayOverlayCues();
+            if (!_isAudioPlayback && (_isImmersivePlayer || _isFullScreen))
+            {
+                ForceDarkOnOpenPopups();
+            }
+        }
         if (HasPlaybackSource)
         {
             UpdateLibraryCardProgress();
@@ -12480,7 +12641,7 @@ public sealed partial class HomePage : Page
         // On the dark cover gradient the theme-derived status gray is
         // unreadable; use white shades there.
         ImmersiveNetworkStatusIcon.Foreground = new SolidColorBrush(
-            ImmersiveGradientActive ? Microsoft.UI.Colors.White : color);
+            ImmersiveDarkSurfaceActive ? Microsoft.UI.Colors.White : color);
         ToolTipService.SetToolTip(ImmersiveNetworkStatusIcon, toolTip);
     }
 
@@ -12493,7 +12654,7 @@ public sealed partial class HomePage : Page
             ImmersiveGradientActive ? Microsoft.UI.Colors.White : fillColor);
         // Outline, nub and % text follow the same rule (white shades on the
         // dark gradient, theme secondary otherwise).
-        Brush secondary = ImmersiveGradientActive
+        Brush secondary = ImmersiveDarkSurfaceActive
             ? new SolidColorBrush(Windows.UI.Color.FromArgb(0xB3, 255, 255, 255))
             : ResolveThemeBrush("TextFillColorSecondaryBrush") ?? ImmersiveBatteryText.Foreground;
         ImmersiveBatteryText.Foreground = secondary;
@@ -14768,6 +14929,7 @@ public sealed partial class HomePage : Page
         _currentMedia?.Dispose();
         _currentMedia = media;
         _activeEngine = PlaybackEngineKind.LibVLC;
+        DetachMediaSessionToHostPlayer();
         TryLoadEmbeddedOverlayCues();
         SetWindowsPlayerVisibility(Visibility.Collapsed);
         SetPreviewPlayerVisibility(_isAudioPlayback ? Visibility.Collapsed : Visibility.Visible);
@@ -15043,14 +15205,28 @@ public sealed partial class HomePage : Page
             // already playing happily (the "dialog over working playback"
             // bug users hit after switching engines). If playback is
             // progressing now, this failure was not for the current source.
-            if (IsPlaybackPlaying || CurrentPositionMs > 2000)
+            // NOTE: position alone proves nothing — resume restores a
+            // >2000 ms position before the source even opens, which made
+            // this guard swallow REAL failures (SourceNotSupported) and
+            // wedge the player paused/black at the resume point with a
+            // 00:00 duration until Stop was pressed (verified live).
+            // Require an actually-playing source with a known duration.
+            if (IsPlaybackPlaying && CurrentDurationMs > 0)
             {
                 AppLogger.Log("Debug", "Windows media failed event ignored: playback is progressing on the current source.");
                 return;
             }
 
-            if (!_windowsEngineFailedForCurrentSource
-                && PlaybackEnginePreference.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
+            if (_windowsEngineFailedForCurrentSource)
+            {
+                // Fallback already handled this source (or the user was
+                // already told): repeat failures from the dead Windows
+                // player must not dialog over working libVLC playback.
+                AppLogger.Log("Debug", "Windows media failed event ignored: fallback already handled this source.");
+                return;
+            }
+
+            if (PlaybackEnginePreference.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
             {
                 _windowsEngineFailedForCurrentSource = true;
                 // Stop the failed Windows source before the libVLC
@@ -15267,30 +15443,6 @@ public sealed partial class HomePage : Page
             ? PlaybackEngineKind.Windows
             : PlaybackEngineKind.LibVLC;
     }
-
-
-    private static bool ShouldUseWindowsPlayback(StorageFile? file, Uri? uri)
-    {
-        if (uri is not null && !uri.IsFile)
-        {
-            var scheme = uri.Scheme?.ToLowerInvariant();
-            if (scheme is "http" or "https")
-            {
-                return true;
-            }
-        }
-
-        var ext = file is not null ? System.IO.Path.GetExtension(file.Path) : System.IO.Path.GetExtension(uri?.LocalPath ?? string.Empty);
-        if (string.IsNullOrWhiteSpace(ext)) return false;
-        ext = ext.ToLowerInvariant();
-        string[] windowsFriendly = [".mp4", ".m4v", ".mov", ".wmv", ".asf", ".avi", ".mkv", ".mp3", ".aac", ".m4a", ".wav", ".wma", ".flac"];
-        return windowsFriendly.Contains(ext);
-    }
-
-    private static string GetEngineSource(StorageFile? file, Uri? uri) =>
-        file is not null ? file.Path : uri?.AbsoluteUri ?? string.Empty;
-
-
 
 
     private void ResetPlaybackEngineFallbacks()
@@ -15589,6 +15741,7 @@ public sealed partial class HomePage : Page
         }
 
         _activeEngine = PlaybackEngineKind.Windows;
+        AttachMediaSessionToWindowsPlayer();
         _resumePosition = startAt ?? _resumePosition;
         ClearWindowsPlayback();
         SetWindowsPlayerVisibility(_isAudioPlayback ? Visibility.Collapsed : Visibility.Visible);

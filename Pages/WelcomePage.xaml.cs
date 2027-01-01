@@ -90,6 +90,11 @@ public sealed partial class WelcomePage : Page
         ("0.4.3.0", new[]
         {
             "Menus opened over immersive/fullscreen video (Subtitles, player options, enhancements) are readable again in the Light theme, and the battery percentage in the immersive status cluster is back."
+        }),
+        ("0.4.4.0", new[]
+        {
+            "Files the Windows engine can't open (it shows a black screen at your resume point) now fall back to libVLC automatically instead of wedging until you press Stop.",
+            "Closing PLAY while something is playing now asks whether to keep playing in the tray or close the app; closing while paused just exits. Taskbar media controls are wired to the real player as well."
         })
     };
 

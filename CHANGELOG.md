@@ -4,6 +4,16 @@ all notable changes to PLAY are documented here.
 
 changes since `v0.1.0.0`.
 
+## `v0.4.4.0`
+
+### Fixes
+
+- **Files the Windows engine can't open now fall back properly:** a failure guard mistook the restored resume position for “already playing”, so unsupported files (e.g. this MP4) wedged paused/black at the resume point with a 00:00 duration until Stop was pressed. Failures are now detected reliably and fall back to libVLC under Automatic; repeat failure dialogs after a successful fallback are suppressed.
+- **All immersive menus readable:** popups over immersive/fullscreen video (player options, enhancements, submenus — not just Subtitles) get explicit light foregrounds, and the battery/network status stamps share the same dark-surface condition.
+- **Closing asks before hiding:** closing the window during playback now offers “Keep playing in tray / Close app / Cancel” instead of silently hiding to the tray; closing while paused exits immediately.
+- **Taskbar media controls:** the Windows-engine media session now binds to the real player attached to the window (required for taskbar thumbnail transport controls to surface).
+- **Lighter idle:** the 500 ms playback timer skips timeline/overlay work while paused at a standstill; dead code removed across the shell (unused caption-style API, stale helpers).
+
 ## `v0.4.3.0`
 
 ### Fixes

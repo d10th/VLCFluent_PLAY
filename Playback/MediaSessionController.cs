@@ -16,15 +16,25 @@ namespace VLCFluent.Playback;
 public sealed class MediaSessionController : IDisposable
 {
     private readonly MediaPlayer _host;
+    private readonly bool _ownsHost;
     private readonly SystemMediaTransportControls _controls;
     private readonly DispatcherQueue _dispatcher;
     private long _lastTimelineUpdate;
     private bool _disposed;
 
-    public MediaSessionController(DispatcherQueue dispatcher)
+    /// <summary>True when bound to the Windows engine's real MediaPlayer
+    /// (the one attached to the visible MediaPlayerElement) rather than
+    /// a private host player. The shell only surfaces taskbar media
+    /// controls for sessions associated with a window's player, so the
+    /// Windows engine binds here; libVLC playback uses the host.</summary>
+    public bool IsBoundToExternalPlayer { get; }
+
+    public MediaSessionController(DispatcherQueue dispatcher, MediaPlayer? externalPlayer = null)
     {
         _dispatcher = dispatcher;
-        _host = new MediaPlayer();
+        _host = externalPlayer ?? new MediaPlayer();
+        _ownsHost = externalPlayer is null;
+        IsBoundToExternalPlayer = externalPlayer is not null;
         _host.CommandManager.IsEnabled = false;
         _controls = _host.SystemMediaTransportControls;
         _controls.IsEnabled = false;
@@ -244,6 +254,9 @@ public sealed class MediaSessionController : IDisposable
         _controls.ButtonPressed -= Controls_ButtonPressed;
         _controls.PlaybackPositionChangeRequested -= Controls_PlaybackPositionChangeRequested;
         Clear();
-        _host.Dispose();
+        if (_ownsHost)
+        {
+            _host.Dispose();
+        }
     }
 }

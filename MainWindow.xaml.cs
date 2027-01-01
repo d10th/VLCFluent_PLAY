@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
     private bool _volumeNoticeShown;
     private readonly TrayIconService _trayIcon = new();
     private bool _forceExit;
+    private bool _closeDialogOpen;
     private bool _isWindowInTray;
     private bool _windowClosed;
 
@@ -176,19 +177,57 @@ public sealed partial class MainWindow : Window
         InstallSystemMenuSubclass();
         WindowRoot.Loaded += (_, _) => InstallSystemMenuSubclass();
         _trayIcon.SetVisible(SettingsService.IsOn(SettingsService.InterfaceTrayIcon, true));
-        AppWindow.Closing += (_, args) =>
+        AppWindow.Closing += async (_, args) =>
         {
-            // Hide to tray ONLY while actively playing (so playback
-            // continues after closing the window). A normal close must
-            // exit cleanly — hiding unconditionally stranded one
-            // window-less process per launch/close cycle (reported:
-            // three background instances after closing the player).
+            // Closing must close. While playback is active and the tray
+            // icon is enabled, ask instead of silently hiding (hiding
+            // unconditionally stranded one window-less process per
+            // launch/close cycle — reported: three background
+            // instances after closing the player).
             var homePage = NavFrame.Content as HomePage ?? _homePage;
-            if (_trayIcon.IsVisible && !_forceExit && homePage?.IsPlayingFile == true)
+            if (!_trayIcon.IsVisible || _forceExit || homePage?.IsPlayingFile != true)
             {
-                args.Cancel = true;
-                AppWindow.Hide();
-                _isWindowInTray = true;
+                return;
+            }
+
+            args.Cancel = true;
+            if (_closeDialogOpen)
+            {
+                return;
+            }
+
+            _closeDialogOpen = true;
+            try
+            {
+                var dialog = new ContentDialog
+                {
+                    Title = "Close PLAY?",
+                    Content = "Playback is active. Keep PLAY running in the system tray, or close the app?",
+                    PrimaryButtonText = "Keep playing in tray",
+                    SecondaryButtonText = "Close app",
+                    CloseButtonText = "Cancel",
+                    DefaultButton = ContentDialogButton.Close,
+                    XamlRoot = WindowRoot.XamlRoot
+                };
+                var result = await dialog.ShowAsync();
+                if (result == ContentDialogResult.Primary)
+                {
+                    AppWindow.Hide();
+                    _isWindowInTray = true;
+                }
+                else if (result == ContentDialogResult.Secondary)
+                {
+                    _forceExit = true;
+                    Close();
+                }
+            }
+            catch (Exception exception)
+            {
+                AppLogger.Log("Warning", $"Close dialog failed: {exception.Message}");
+            }
+            finally
+            {
+                _closeDialogOpen = false;
             }
         };
         var values = ApplicationData.Current.LocalSettings.Values;
@@ -575,19 +614,6 @@ public sealed partial class MainWindow : Window
         }
 
         (NavFrame.Content as SettingsPage)?.OpenCategory(categoryId);
-    }
-
-    private void AddShortcut(VirtualKey key, VirtualKeyModifiers modifiers,
-        TypedEventHandler<KeyboardAccelerator, KeyboardAcceleratorInvokedEventArgs> handler)
-    {
-        var accelerator = new KeyboardAccelerator
-        {
-            Key = key,
-            Modifiers = modifiers
-        };
-        accelerator.Invoked += handler;
-        WindowRoot.KeyboardAccelerators.Add(accelerator);
-        _customAccelerators.Add(accelerator);
     }
 
     private void AddKeyboardShortcuts()
