@@ -4,6 +4,13 @@ all notable changes to PLAY are documented here.
 
 changes since `v0.1.0.0`.
 
+## `v0.4.1.0`
+
+### New
+
+- **Subtitle colors are picked, not typed:** Text, Outline, Shadow and Background colors now open a color picker (spectrum, sliders, RGB/Hex fields) with one-tap presets — no more HEX codes to remember. The swatch in each row always shows the current color.
+- **Subtitle fonts list every installed font:** the Font and Monospace font dropdowns now enumerate all font families installed on the PC (monospace families are filtered by their fixed-pitch flag), with Segoe UI/Consolas first. Previously chosen or typed values stay selectable.
+
 ## `v0.4.0.0`
 
 ### New

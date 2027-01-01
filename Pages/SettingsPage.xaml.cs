@@ -376,7 +376,9 @@ public sealed partial class SettingsPage : Page
                     Description = "Searches OpenSubtitles for the playing video and attaches the subtitle you choose."
                 }),
             Sec("Appearance",
-                K(SettingsService.SubtitlesFont, X("Font", "System, sans-serif")),
+                K(SettingsService.SubtitlesFont, CA("Font", "Segoe UI", "font",
+                    key: SettingsService.SubtitlesFont,
+                    options: GetInstalledFontFamilies(monospaceOnly: false))),
                 K(SettingsService.SubtitlesSizeValues, C("Size values", "Relative", "Relative", "Pixels")),
                 K(SettingsService.SubtitlesFontSize, C("Font size", "Automatic", "Automatic", "Medium", "Large")),
                 K(SettingsService.SubtitlesBold, T("Bold")),
@@ -404,7 +406,9 @@ public sealed partial class SettingsPage : Page
                 K(SettingsService.SubtitlesIgnoreAssStyling, T("Ignore styling in ASS and SSA subtitles")),
                 K(SettingsService.SubtitlesShadowAngle, X("Shadow angle", "0")),
                 K(SettingsService.SubtitlesTextDirection, C("Text direction", "Automatic", "Automatic", "Left to right", "Right to left")),
-                K(SettingsService.SubtitlesMonospaceFont, X("Monospace font", "System monospace"))
+                K(SettingsService.SubtitlesMonospaceFont, CA("Monospace font", "Consolas", "font",
+                    key: SettingsService.SubtitlesMonospaceFont,
+                    options: GetInstalledFontFamilies(monospaceOnly: true)))
             }, Advanced: true)
         }),
 
@@ -671,6 +675,251 @@ public sealed partial class SettingsPage : Page
     {
         var name = SettingsService.Get(SettingsService.AudioOutputDeviceName);
         return string.IsNullOrWhiteSpace(name) ? "System default" : name;
+    }
+
+    /// <summary>Enumerates installed font families by reading the
+    /// sfnt name/post tables of font files in the Windows and
+    /// per-user font folders (WinUI has no font-enumeration API).
+    /// Preferred defaults first, the rest alphabetical; monospaced
+    /// families only (post.isFixedPitch) when requested. Cached:
+    /// enumeration runs once per process. Falls back to a curated
+    /// list when no usable font files are found.</summary>
+    private static string[]? _installedFontsCache;
+    private static string[]? _installedMonoFontsCache;
+
+    private static string[] GetInstalledFontFamilies(bool monospaceOnly)
+    {
+        if (monospaceOnly && _installedMonoFontsCache is not null)
+        {
+            return _installedMonoFontsCache;
+        }
+
+        if (!monospaceOnly && _installedFontsCache is not null)
+        {
+            return _installedFontsCache;
+        }
+
+        string[] fallback = monospaceOnly
+            ? new[] { "Consolas", "Courier New", "Lucida Console", "Cascadia Mono", "Cascadia Code" }
+            : new[] { "Segoe UI", "Arial", "Verdana", "Tahoma", "Times New Roman", "Georgia", "Courier New", "Consolas", "Comic Sans MS", "Segoe UI Symbol" };
+        string[] result = fallback;
+
+        try
+        {
+            var families = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var monoFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var fontFolders = new[]
+            {
+                System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Fonts"),
+                System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    @"Microsoft\Windows\Fonts")
+            };
+            foreach (var folder in fontFolders)
+            {
+                if (!System.IO.Directory.Exists(folder))
+                {
+                    continue;
+                }
+
+                foreach (var file in System.IO.Directory.EnumerateFiles(folder, "*.*", System.IO.SearchOption.TopDirectoryOnly))
+                {
+                    var extension = System.IO.Path.GetExtension(file);
+                    if (!extension.Equals(".ttf", StringComparison.OrdinalIgnoreCase)
+                        && !extension.Equals(".otf", StringComparison.OrdinalIgnoreCase)
+                        && !extension.Equals(".ttc", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        if (TryReadFontFamily(file, out var familyName, out var isFixedPitch))
+                        {
+                            families.Add(familyName);
+                            if (isFixedPitch)
+                            {
+                                monoFamilies.Add(familyName);
+                            }
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // Skip corrupt/foreign font files.
+                    }
+                }
+            }
+
+            var source = (monospaceOnly ? monoFamilies : families)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (source.Count >= 5)
+            {
+                var preferred = monospaceOnly
+                    ? new[] { "Consolas", "Courier New" }
+                    : new[] { "Segoe UI", "Arial" };
+                result = preferred
+                    .Where(p => source.Contains(p, StringComparer.OrdinalIgnoreCase))
+                    .Concat(source.Where(o => !preferred.Contains(o, StringComparer.OrdinalIgnoreCase)))
+                    .ToArray();
+            }
+        }
+        catch (Exception)
+        {
+            // Enumeration unavailable: curated fallback above stands.
+        }
+
+        if (monospaceOnly)
+        {
+            _installedMonoFontsCache = result;
+        }
+        else
+        {
+            _installedFontsCache = result;
+        }
+
+        return result;
+    }
+
+    /// <summary>Reads the typographic (or legacy) family name and the
+    /// fixed-pitch flag from the first face in a TTF/OTF/TTC file.</summary>
+    private static bool TryReadFontFamily(string path, out string familyName, out bool isFixedPitch)
+    {
+        familyName = string.Empty;
+        isFixedPitch = false;
+        using var stream = System.IO.File.OpenRead(path);
+        var fontOffset = 0L;
+        Span<byte> header = stackalloc byte[4];
+        if (stream.Read(header) < 4)
+        {
+            return false;
+        }
+
+        if (System.Text.Encoding.ASCII.GetString(header).Equals("ttcf", StringComparison.Ordinal))
+        {
+            // TTC: face offsets follow the 12-byte header.
+            var offsetBytes = new byte[4];
+            if (stream.Read(offsetBytes) < 4)
+            {
+                return false;
+            }
+
+            fontOffset = (offsetBytes[0] << 24) | (offsetBytes[1] << 16) | (offsetBytes[2] << 8) | offsetBytes[3];
+            stream.Position = fontOffset;
+            if (stream.Read(header) < 4)
+            {
+                return false;
+            }
+        }
+
+        if (stream.Read(header) < 2)
+        {
+            return false;
+        }
+
+        var tableCount = (header[0] << 8) | header[1];
+        long nameOffset = -1;
+        long postOffset = -1;
+        var directory = new byte[tableCount * 16];
+        if (stream.Read(directory) < directory.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < tableCount; i++)
+        {
+            var entry = directory.AsSpan(i * 16, 16);
+            var tag = System.Text.Encoding.ASCII.GetString(entry[..4]);
+            var offset = (entry[8] << 24) | (entry[9] << 16) | (entry[10] << 8) | entry[11];
+            if (tag.Equals("name", StringComparison.Ordinal))
+            {
+                nameOffset = offset;
+            }
+            else if (tag.Equals("post", StringComparison.Ordinal))
+            {
+                postOffset = offset;
+            }
+        }
+
+        if (postOffset >= 0)
+        {
+            stream.Position = postOffset + 12;
+            var fixedBytes = new byte[4];
+            if (stream.Read(fixedBytes) == 4)
+            {
+                isFixedPitch = ((fixedBytes[0] << 24) | (fixedBytes[1] << 16) | (fixedBytes[2] << 8) | fixedBytes[3]) != 0;
+            }
+        }
+
+        if (nameOffset < 0)
+        {
+            return false;
+        }
+
+        stream.Position = nameOffset;
+        var nameHeader = new byte[6];
+        if (stream.Read(nameHeader) < 6)
+        {
+            return false;
+        }
+
+        var recordCount = (nameHeader[2] << 8) | nameHeader[3];
+        var stringOffset = (nameHeader[4] << 8) | nameHeader[5];
+        var recordsStart = stream.Position;
+        string? typographic = null;
+        string? legacy = null;
+        for (var i = 0; i < recordCount; i++)
+        {
+            var record = new byte[12];
+            stream.Position = recordsStart + i * 12;
+            if (stream.Read(record) < 12)
+            {
+                break;
+            }
+
+            var platformId = (record[0] << 8) | record[1];
+            var languageId = (record[4] << 8) | record[5];
+            var nameId = (record[6] << 8) | record[7];
+            var length = (record[8] << 8) | record[9];
+            var offset = (record[10] << 8) | record[11];
+            if (nameId is not (1 or 16) || length == 0 || length > 256)
+            {
+                continue;
+            }
+
+            stream.Position = nameOffset + stringOffset + offset;
+            var bytes = new byte[length];
+            if (stream.Read(bytes) < length)
+            {
+                continue;
+            }
+
+            var text = platformId is 0 or 3
+                ? System.Text.Encoding.BigEndianUnicode.GetString(bytes)
+                : System.Text.Encoding.ASCII.GetString(bytes);
+            text = text.Trim();
+            if (text.Length == 0)
+            {
+                continue;
+            }
+
+            if (nameId == 16 && typographic is null)
+            {
+                typographic = text;
+            }
+            else if (nameId == 1 && legacy is null && languageId == 0x0409)
+            {
+                legacy = text;
+            }
+            else if (nameId == 1 && legacy is null)
+            {
+                legacy = text;
+            }
+        }
+
+        familyName = typographic ?? legacy ?? string.Empty;
+        return familyName.Length > 0;
     }
 
     /// <summary>
@@ -1583,8 +1832,9 @@ public sealed partial class SettingsPage : Page
             case RowKind.Choice:
                 return CreateChoiceRow(row, categoryId);
             case RowKind.Text:
-            case RowKind.Color:
                 return CreateTextRow(row, categoryId);
+            case RowKind.Color:
+                return CreateColorRow(row, categoryId);
             case RowKind.Password:
                 return CreatePasswordRow(row, categoryId);
             case RowKind.Button:
@@ -1663,7 +1913,20 @@ public sealed partial class SettingsPage : Page
         }
         else
         {
-            foreach (var option in row.Options ?? Array.Empty<string>())
+            var options = (row.Options ?? Array.Empty<string>()).ToList();
+            if (string.Equals(row.Action, "font", StringComparison.Ordinal))
+            {
+                // Keep a previously typed/stored family selectable even
+                // though it isn't in the curated list.
+                var currentFont = GetString(categoryId, row);
+                if (!string.IsNullOrWhiteSpace(currentFont)
+                    && !options.Contains(currentFont, StringComparer.OrdinalIgnoreCase))
+                {
+                    options.Insert(0, currentFont);
+                }
+            }
+
+            foreach (var option in options)
             {
                 combo.Items.Add(option);
             }
@@ -1730,6 +1993,157 @@ public sealed partial class SettingsPage : Page
         textBox.TextChanged += (_, _) => SaveSetting(categoryId, row, textBox.Text);
         return CreateSettingCard(row, textBox);
     }
+
+    /// <summary>Color row: a live swatch plus the hex value, opening a
+    /// ColorPicker flyout (with one-tap presets) — users should never
+    /// have to type a HEX code to recolor subtitles.</summary>
+    private UIElement CreateColorRow(SettingRow row, string categoryId)
+    {
+        var fallback = ParseHexColor(row.Value, Windows.UI.Color.FromArgb(255, 255, 255, 255));
+        var current = ParseHexColor(GetString(categoryId, row), fallback);
+
+        var swatchBrush = new Microsoft.UI.Xaml.Media.SolidColorBrush(current);
+        var swatch = new Border
+        {
+            Width = 44,
+            Height = 28,
+            CornerRadius = new CornerRadius(6),
+            Background = swatchBrush,
+            BorderBrush = GetBrush("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var hexLabel = new TextBlock
+        {
+            Text = FormatHex(current),
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = GetBrush("TextFillColorSecondaryBrush"),
+            FontSize = 12
+        };
+        var pickButton = new Button
+        {
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children = { swatch, hexLabel }
+            }
+        };
+        SetAutomationId(pickButton, row, categoryId);
+        AutomationProperties.SetName(pickButton, $"{row.Label}: {FormatHex(current)}");
+
+        var picker = new ColorPicker
+        {
+            Color = current,
+            IsAlphaEnabled = false,
+            IsColorSliderVisible = true,
+            IsHexInputVisible = true,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        picker.ColorChanged += (_, args) =>
+        {
+            swatchBrush.Color = args.NewColor;
+            hexLabel.Text = FormatHex(args.NewColor);
+        };
+
+        var presetPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        foreach (var (name, hex) in SubtitleColorPresets)
+        {
+            var presetColor = ParseHexColor(hex, current);
+            var preset = new Border
+            {
+                Width = 28,
+                Height = 28,
+                CornerRadius = new CornerRadius(6),
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(presetColor),
+                BorderBrush = GetBrush("CardStrokeColorDefaultBrush"),
+                BorderThickness = new Thickness(1)
+            };
+            ToolTipService.SetToolTip(preset, name);
+            var presetButton = new Button
+            {
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                Content = preset,
+                Tag = presetColor
+            };
+            presetButton.Click += (_, _) =>
+            {
+                if (presetButton.Tag is Windows.UI.Color chosen)
+                {
+                    picker.Color = chosen;
+                }
+            };
+            presetPanel.Children.Add(presetButton);
+        }
+
+        var flyoutPanel = new StackPanel { Spacing = 10, Padding = new Thickness(4) };
+        flyoutPanel.Children.Add(picker);
+        flyoutPanel.Children.Add(presetPanel);
+
+        var flyout = new Flyout
+        {
+            Content = flyoutPanel,
+            FlyoutPresenterStyle = (Style)Application.Current.Resources["PlayOpaqueFlyoutPresenterStyle"]
+        };
+        flyout.Opened += (_, _) => PlayGlass.ApplyToPresenter(flyoutPanel);
+        flyout.Closed += (_, _) =>
+        {
+            swatchBrush.Color = picker.Color;
+            hexLabel.Text = FormatHex(picker.Color);
+            SaveSetting(categoryId, row, FormatHex(picker.Color));
+        };
+        pickButton.Click += (_, _) => flyout.ShowAt(pickButton);
+
+        return CreateSettingCard(row, pickButton);
+    }
+
+    private static readonly (string Name, string Hex)[] SubtitleColorPresets =
+    {
+        ("White", "#FFFFFF"), ("Black", "#000000"), ("Yellow", "#FFFF00"),
+        ("Red", "#FF0000"), ("Green", "#00C853"), ("Cyan", "#00BCD4"),
+        ("Blue", "#2979FF"), ("Magenta", "#D500F9"), ("Orange", "#FF6500"),
+        ("Gray", "#808080")
+    };
+
+    private static Windows.UI.Color ParseHexColor(string? hex, Windows.UI.Color fallback)
+    {
+        var digits = (hex ?? string.Empty).Trim().TrimStart('#');
+        try
+        {
+            return digits.Length switch
+            {
+                6 => Windows.UI.Color.FromArgb(255,
+                    Convert.ToByte(digits[0..2], 16),
+                    Convert.ToByte(digits[2..4], 16),
+                    Convert.ToByte(digits[4..6], 16)),
+                8 => Windows.UI.Color.FromArgb(
+                    Convert.ToByte(digits[0..2], 16),
+                    Convert.ToByte(digits[2..4], 16),
+                    Convert.ToByte(digits[4..6], 16),
+                    Convert.ToByte(digits[6..8], 16)),
+                _ => fallback
+            };
+        }
+        catch (Exception)
+        {
+            return fallback;
+        }
+    }
+
+    private static string FormatHex(Windows.UI.Color color) =>
+        $"#{color.R:X2}{color.G:X2}{color.B:X2}";
 
     private UIElement CreatePasswordRow(SettingRow row, string categoryId)
     {

@@ -77,6 +77,11 @@ public sealed partial class WelcomePage : Page
             "Subtitles are now rendered by PLAY itself on both engines — subtitle files and embedded MKV/MP4 text tracks look and behave identically, with PLAY as the default renderer. The app executable and packages are also now named PLAY (PLAY.exe) instead of VLCFluent.",
             "Automatic is now the default playback engine (Windows with libVLC fallback). Recording works in both modes and actually writes files, chapters work on the Windows engine for MKV files, adaptive (HLS/DASH) quality preference works on Windows, and deinterlacing gains YADIF-lite + Auto modes.",
             "Fixes: the Now Playing preview no longer goes black after leaving and returning to the library, engine-switch restarts reliably, the Video enhancements menu renders like every other flyout, and a crash when changing the Windows accent while Settings was open is fixed."
+        }),
+        ("0.4.1.0", new[]
+        {
+            "Subtitle colors no longer need HEX codes: Text, Outline, Shadow and Background now open a color picker with presets, showing the current color as a swatch.",
+            "The subtitle Font and Monospace font dropdowns now list every font installed on your PC."
         })
     };
 
