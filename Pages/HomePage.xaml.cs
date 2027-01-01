@@ -6521,6 +6521,7 @@ public sealed partial class HomePage : Page
 
 
         var darkChrome = overPicture && !_isAudioPlayback;
+        PlayGlass.DarkPopupThemeOverride = darkChrome;
         TransportBar.RequestedTheme = darkChrome ? ElementTheme.Dark : ElementTheme.Default;
         PlaybackHeaderBar.RequestedTheme = _isImmersivePlayer && !_isAudioPlayback
             ? ElementTheme.Dark

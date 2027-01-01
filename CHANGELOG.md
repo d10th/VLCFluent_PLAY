@@ -4,6 +4,12 @@ all notable changes to PLAY are documented here.
 
 changes since `v0.1.0.0`.
 
+## `v0.4.3.0`
+
+### Fixes
+
+- **Immersive menus readable in the Light theme:** flyouts opened over immersive/fullscreen video (Subtitles, player options, enhancements) rendered dark text on the dark acrylic and were effectively invisible. Menu/flyout popups now follow the immersive dark chrome while video is over the picture. This also fixes the battery percentage and clock in the immersive status cluster, which had the same cause.
+
 ## `v0.4.2.0`
 
 ### Fixes

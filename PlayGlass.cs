@@ -51,7 +51,7 @@ public static class PlayGlass
             {
                 try
                 {
-                    element.RequestedTheme = theme;
+                    element.RequestedTheme = EffectiveThemeFor(element);
                 }
                 catch
                 {
@@ -92,16 +92,31 @@ public static class PlayGlass
         RemoveDead(MaterialWindows);
     }
 
+    /// <summary>While immersive/fullscreen video is playing, menus and
+    /// flyouts opened over the picture must use Dark popup theme: popup
+    /// islands don't inherit the transport's forced-Dark chrome, so in a
+    /// Light app theme they rendered black text on the dark acrylic
+    /// (verified live: subtitles menu text invisible). HomePage sets
+    /// this from its dark-chrome state; SyncTheme applies it only to
+    /// menu/flyout presenters.</summary>
+    public static bool DarkPopupThemeOverride { get; set; }
+
+    private static ElementTheme EffectiveThemeFor(FrameworkElement element) =>
+        DarkPopupThemeOverride && element is MenuFlyoutPresenter or FlyoutPresenter
+            ? ElementTheme.Dark
+            : _theme;
+
     private static void SyncTheme(FrameworkElement element)
     {
-        if (_theme == ElementTheme.Default)
+        var theme = EffectiveThemeFor(element);
+        if (theme == ElementTheme.Default)
         {
             return;
         }
 
         try
         {
-            element.RequestedTheme = _theme;
+            element.RequestedTheme = theme;
         }
         catch
         {

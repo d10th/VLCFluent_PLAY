@@ -86,6 +86,10 @@ public sealed partial class WelcomePage : Page
         ("0.4.2.0", new[]
         {
             "Fixed the immersive player's back button and status icons disappearing in the Light theme, and closing the window now exits cleanly instead of hiding to the tray and leaving background copies running (it still hides to the tray while playback is active)."
+        }),
+        ("0.4.3.0", new[]
+        {
+            "Menus opened over immersive/fullscreen video (Subtitles, player options, enhancements) are readable again in the Light theme, and the battery percentage in the immersive status cluster is back."
         })
     };
 
