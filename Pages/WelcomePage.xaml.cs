@@ -82,6 +82,10 @@ public sealed partial class WelcomePage : Page
         {
             "Subtitle colors no longer need HEX codes: Text, Outline, Shadow and Background now open a color picker with presets, showing the current color as a swatch.",
             "The subtitle Font and Monospace font dropdowns now list every font installed on your PC."
+        }),
+        ("0.4.2.0", new[]
+        {
+            "Fixed the immersive player's back button and status icons disappearing in the Light theme, and closing the window now exits cleanly instead of hiding to the tray and leaving background copies running (it still hides to the tray while playback is active)."
         })
     };
 

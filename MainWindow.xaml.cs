@@ -178,7 +178,13 @@ public sealed partial class MainWindow : Window
         _trayIcon.SetVisible(SettingsService.IsOn(SettingsService.InterfaceTrayIcon, true));
         AppWindow.Closing += (_, args) =>
         {
-            if (_trayIcon.IsVisible && !_forceExit)
+            // Hide to tray ONLY while actively playing (so playback
+            // continues after closing the window). A normal close must
+            // exit cleanly — hiding unconditionally stranded one
+            // window-less process per launch/close cycle (reported:
+            // three background instances after closing the player).
+            var homePage = NavFrame.Content as HomePage ?? _homePage;
+            if (_trayIcon.IsVisible && !_forceExit && homePage?.IsPlayingFile == true)
             {
                 args.Cancel = true;
                 AppWindow.Hide();

@@ -4,6 +4,13 @@ all notable changes to PLAY are documented here.
 
 changes since `v0.1.0.0`.
 
+## `v0.4.2.0`
+
+### Fixes
+
+- **Immersive player header visible in Light theme:** the back button, title, clock and battery indicators in immersive/fullscreen could render black on black and disappear. Header foregrounds now use the light family over the picture, as the transport already did.
+- **Closing the window exits cleanly:** the window now only hides to the tray while playback is actively playing. Previously every close hid to the tray (when the tray icon was enabled), stranding window-less background processes accumulating with each launch.
+
 ## `v0.4.1.0`
 
 ### New

@@ -6526,6 +6526,12 @@ public sealed partial class HomePage : Page
             ? ElementTheme.Dark
             : ElementTheme.Default;
 
+        // Re-stamp header/deck foregrounds on every chrome transition
+        // so immersive video gets white-family brushes (local values
+        // from the last stamp would otherwise override the forced
+        // Dark theme resolution above).
+        UpdateImmersiveDeckForegrounds();
+
         // The waveform belongs to music only. Video keeps the same slider and
         // accent playhead, backed by a thin seek line instead of audio bars.
         var showWaveform = _isAudioPlayback
@@ -8591,7 +8597,15 @@ public sealed partial class HomePage : Page
 
     private void UpdateImmersiveDeckForegrounds()
     {
-        var onGradient = ImmersiveGradientActive;
+        // Immersive/fullscreen VIDEO also floats over the picture: its
+        // header must use the white family regardless of app theme.
+        // (Root cause of invisible back/status in Light theme: this
+        // method stamped page-theme brushes — black — as LOCAL values,
+        // which then overrode the header's forcedDark ThemeResource
+        // resolution. Verified via dump/devtools: Foreground #E4000000
+        // Local with ActualTheme Dark.)
+        var onGradient = ImmersiveGradientActive
+            || (!_isAudioPlayback && (_isImmersivePlayer || _isFullScreen));
         Brush primary = onGradient
             ? new SolidColorBrush(Microsoft.UI.Colors.White)
             : ResolveThemeBrush("TextFillColorPrimaryBrush") ?? new SolidColorBrush(Microsoft.UI.Colors.White);
