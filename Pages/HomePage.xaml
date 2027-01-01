@@ -465,16 +465,15 @@
                         <Border x:Name="NowPlayingButtonSlot" />
                     </StackPanel>
                 </Grid>
-                <Border Padding="16" Style="{StaticResource PlayContainerStyle}">
+                <Border Padding="0" CornerRadius="0" Style="{StaticResource PlayContainerStyle}">
                 <Grid ColumnSpacing="24">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="288" x:Name="LibraryPreviewColumn" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="LibraryPreviewHost" Width="288" Height="162" CornerRadius="12" Tapped="LibraryPreviewHost_Tapped"
-                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <Border x:Name="LibraryPreviewHost" Width="288" Height="162" CornerRadius="0" Tapped="LibraryPreviewHost_Tapped"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                         <Grid>
                             <Grid x:Name="LibraryResumePreview" Visibility="Collapsed">
                                 <Image x:Name="LibraryResumeImage" Stretch="UniformToFill" />
@@ -484,7 +483,7 @@
                             </Grid>
                         </Grid>
                     </Border>
-                    <Grid Grid.Column="1" RowSpacing="5" VerticalAlignment="Center">
+                    <Grid Grid.Column="1" RowSpacing="5" VerticalAlignment="Center" Margin="0,16,0,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -513,7 +512,7 @@
                             </Grid>
                         </StackPanel>
                     </Grid>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,16,0">
                         <Button x:Name="LibraryPlayPauseButton" Style="{StaticResource PlayerPillButtonStyle}"
                                 Content="&#xE768;" Click="PlayButton_Click"
                                 AutomationProperties.AutomationId="LibraryPlayPauseButton"
@@ -594,7 +593,7 @@
             <!-- Audio Now Playing: built like the audio Smart Resume card
                  above, but with the full audio control set (waveform seek,
                  transport, volume, like/queue/lyrics/output/options). -->
-            <Border x:Name="AudioNowPlayingCard" Padding="16" Style="{StaticResource PlayContainerStyle}" Visibility="Collapsed">
+            <Border x:Name="AudioNowPlayingCard" Padding="0" CornerRadius="0" Style="{StaticResource PlayContainerStyle}" Visibility="Collapsed" SizeChanged="AudioNowPlayingCard_SizeChanged">
                 <!-- Sketch layout: tall preview/cover on the left; right
                      panel = Now Playing/Title/Artist at top-left with the
                      icon cluster top-right, waveform across the full
@@ -602,12 +601,12 @@
                      bottom-right on the same row. -->
                 <Grid ColumnSpacing="24">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="168" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Border Width="168" Height="168" CornerRadius="12" VerticalAlignment="Center"
-                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <Border x:Name="AudioNowPlayingCoverBorder" Width="168" CornerRadius="0" VerticalAlignment="Stretch"
+                            SizeChanged="AudioCoverBorder_SizeChanged"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                         <Grid>
                             <Image x:Name="AudioNowPlayingImage" Stretch="UniformToFill" />
                             <TextBlock x:Name="AudioNowPlayingFallback" Text="&#xEC4F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
@@ -615,7 +614,7 @@
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </Grid>
                     </Border>
-                    <Grid Grid.Column="1" RowSpacing="8" VerticalAlignment="Center">
+                    <Grid Grid.Column="1" RowSpacing="8" VerticalAlignment="Center" Margin="0,16,16,16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -708,6 +707,11 @@
                                     AutomationProperties.AutomationId="AudioNowPlayingStopButton" AutomationProperties.Name="Stop"
                                     ToolTipService.ToolTip="Stop">
 <controls:FilledIcon Glyph="stop" Variant="Auto" IconSize="20" /></Button>
+                            <Button x:Name="AudioNowPlayingRecordButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    IsEnabled="False" Click="RecordButton_Click"
+                                    AutomationProperties.AutomationId="AudioNowPlayingRecordButton" AutomationProperties.Name="Record"
+                                    ToolTipService.ToolTip="Record">
+                                <Ellipse x:Name="AudioNowPlayingRecordDot" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorPrimaryBrush}" /></Button>
                             <Button x:Name="AudioNowPlayingNextButton" Style="{StaticResource PlayerIconButtonStyle}" 
                                     IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next">
 <controls:FilledIcon Glyph="next" Variant="Auto" IconSize="20" /></Button>
@@ -1225,7 +1229,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="420" Spacing="14">
-                    <Border x:Name="AudioCoverBorder" Width="360" Height="360" CornerRadius="16"
+                    <Border x:Name="AudioCoverBorder" Width="360" Height="360" CornerRadius="0" SizeChanged="AudioCoverBorder_SizeChanged"
                             HorizontalAlignment="Center"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}">
@@ -1290,6 +1294,11 @@
                                 AutomationProperties.AutomationId="CenteredStopButton" AutomationProperties.Name="Stop"
                                 ToolTipService.ToolTip="Stop">
 <controls:FilledIcon Glyph="stop" Variant="White" IconSize="24" /></Button>
+                        <Button x:Name="CenteredRecordButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                IsEnabled="False" Click="RecordButton_Click"
+                                AutomationProperties.AutomationId="CenteredRecordButton" AutomationProperties.Name="Record"
+                                ToolTipService.ToolTip="Record">
+                            <Ellipse x:Name="CenteredRecordDot" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorPrimaryBrush}" /></Button>
                         <Button x:Name="CenteredNextButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="20"
                                 IsEnabled="False" 
                                 Click="NextButton_Click" AutomationProperties.Name="Next">
@@ -1463,6 +1472,11 @@
                                 AutomationProperties.AutomationId="ImmersiveStopButton" AutomationProperties.Name="Stop"
                                 ToolTipService.ToolTip="Stop">
 <controls:FilledIcon Glyph="stop" Variant="Auto" IconSize="24" /></Button>
+                        <Button x:Name="ImmersiveRecordButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                IsEnabled="False" Click="RecordButton_Click"
+                                AutomationProperties.AutomationId="ImmersiveRecordButton" AutomationProperties.Name="Record"
+                                ToolTipService.ToolTip="Record">
+                            <Ellipse x:Name="ImmersiveRecordDot" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorPrimaryBrush}" /></Button>
                         <Button x:Name="ImmersiveNextButton" Style="{StaticResource PlayerIconButtonStyle}" FontSize="20" 
                                 IsEnabled="False" Click="NextButton_Click" AutomationProperties.Name="Next">
 <controls:FilledIcon Glyph="next" Variant="Auto" IconSize="24" /></Button>
@@ -2153,6 +2167,11 @@
                                     IsEnabled="False"  Click="StopButton_Click"
                                     AutomationProperties.AutomationId="StopButton" AutomationProperties.Name="Stop">
 <controls:FilledIcon Glyph="stop" Variant="Auto" IconSize="20" /></Button>
+                            <Button x:Name="RecordButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                    IsEnabled="False" Click="RecordButton_Click"
+                                    AutomationProperties.AutomationId="RecordButton" AutomationProperties.Name="Record"
+                                    ToolTipService.ToolTip="Record">
+                                <Ellipse x:Name="RecordButtonDot" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorPrimaryBrush}" /></Button>
                             <Button x:Name="NextButton" Style="{StaticResource PlayerIconButtonStyle}"
                                     IsEnabled="False" 
                                     Click="NextButton_Click" AutomationProperties.Name="Next">
@@ -2249,6 +2268,11 @@
                                 AutomationProperties.AutomationId="MusicStopButton" AutomationProperties.Name="Stop"
                                 ToolTipService.ToolTip="Stop">
 <controls:FilledIcon Glyph="stop" Variant="Auto" IconSize="20" /></Button>
+                        <Button x:Name="MusicRecordButton" Style="{StaticResource PlayerIconButtonStyle}"
+                                IsEnabled="False" Click="RecordButton_Click"
+                                AutomationProperties.AutomationId="MusicRecordButton" AutomationProperties.Name="Record"
+                                ToolTipService.ToolTip="Record">
+                            <Ellipse x:Name="MusicRecordDot" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorPrimaryBrush}" /></Button>
                         <Button x:Name="MusicNextButton" Style="{StaticResource PlayerIconButtonStyle}"
                                 IsEnabled="False" 
                                 Click="NextButton_Click" AutomationProperties.Name="Next">

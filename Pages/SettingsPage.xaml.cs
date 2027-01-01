@@ -111,10 +111,10 @@ public sealed partial class SettingsPage : Page
             }, Advanced: true),
             new SettingSection("Developer Options", new[]
             {
-                T("Write to the system log"),
-                T("Include debug messages in the system log"),
-                X("System log identity"),
-                C("System log facility", "User", "User", "Local0", "Local1")
+                K(SettingsService.GeneralSystemLog, T("Write to the system log") with { Description = "Also mirror PLAY's log to the Windows Event Log (Application)." }),
+                K(SettingsService.GeneralSystemLogDebug, T("Include debug messages in the system log")),
+                K(SettingsService.GeneralSystemLogIdentity, X("System log identity", "PLAY")),
+                K(SettingsService.GeneralSystemLogFacility, C("System log facility", "User", "Kern", "User", "Mail", "Daemon", "Cron", "Local0", "Local1", "Local2", "Local3", "Local4", "Local5", "Local6", "Local7"))
             }, Advanced: true)
         }),
 
@@ -125,7 +125,6 @@ public sealed partial class SettingsPage : Page
                 B("Skin file", "Browse", "browse")),
             Sec("Window",
                 K(SettingsService.InterfacePlayInMainWindow, T("Play video inside main window", true)),
-                C("Resize window to fit video", "Never", "Never", "Always", "On fullscreen"),
                 K(SettingsService.InterfaceRememberWindow, T("Remember window size and position", true)),
                 K(SettingsService.InterfaceAlwaysOnTop, T("Keep window above other windows")),
                 K(SettingsService.InterfaceShowDecorations, T("Show window decorations", true)),
@@ -147,8 +146,6 @@ public sealed partial class SettingsPage : Page
             new SettingSection("Advanced Options", new[]
             {
                 K(SettingsService.InterfaceWindowOpacity, S("Window opacity", "40%", "60%", "80%", "90%", "100%") with { DefaultNumber = 4 }),
-                T("Pause video when window is minimized"),
-                C("Bring PLAY to the front when playback starts", "Video", "Never", "Audio", "Video"),
                 K(SettingsService.InterfaceShowCoverArt, T("Show cover art in the window when playing audio", true)),
                 K(SettingsService.InterfaceFileBrowserInDialog, T("Show the file browser inside the open dialog", true)),
                 K(SettingsService.InterfaceAppIconChange, T("Allow the app icon to change", true)),
@@ -196,24 +193,24 @@ public sealed partial class SettingsPage : Page
                 K(SettingsService.ControlsHorizontalWheel, C("Horizontal scroll", "Seek", "Seek", "Volume", "Nothing")),
                 K(SettingsService.ControlsReverseScroll, T("Reverse scroll direction"))),
             Sec("Remotes",
-                U(T("Web remote control")),
-                U(X("Port")),
-                U(C("Remote scroll wheel", "Volume", "Volume", "Seek", "Nothing")),
-                U(C("Remote horizontal scroll", "Seek", "Seek", "Volume", "Nothing")),
-                U(T("Remote reverse scroll"))),
+                K(SettingsService.ControlsWebRemote, T("Web remote control") with { Description = "Serve a small control page for this computer at http://127.0.0.1:<port>." }),
+                K(SettingsService.ControlsWebRemotePort, X("Port", "8080")),
+                K(SettingsService.ControlsWheel, C("Remote scroll wheel", "Volume", "Volume", "Seek", "Nothing")),
+                K(SettingsService.ControlsHorizontalWheel, C("Remote horizontal scroll", "Seek", "Seek", "Volume", "Nothing")),
+                K(SettingsService.ControlsReverseScroll, T("Remote reverse scroll"))),
             new SettingSection("Advanced Options", new[] { I("No additional control options are available.") }, Advanced: true)
         }),
 
         new SettingsCategory("playback", "Playback", "Playback Preferences", new[]
         {
             Sec("Engine",
-                K(SettingsService.PlaybackEngine, CA("Playback engine", "Windows", "playback-engine",
+                K(SettingsService.PlaybackEngine, CA("Playback engine", "Automatic", "playback-engine",
                     key: SettingsService.PlaybackEngine,
-                    options: new[] { "Windows", "libVLC", "Automatic" }) with
+                    options: new[] { "Automatic", "Windows", "libVLC" }) with
                 {
                     Description = "Choose which engine decodes and renders media."
                 }),
-                I("Windows is the default for broad compatibility. libVLC remains available when installed. Automatic falls back to libVLC when needed.")),
+                I("Automatic (the default) uses the Windows engine for broad compatibility and falls back to libVLC for media it cannot handle. libVLC remains available when installed.")),
             Sec("Startup",
                 K(SettingsService.PlaybackContinue, C("Continue where you left off", "Always", "Never", "Ask", "Always")),
                 K(SettingsService.PlaybackAutoplay, T("Start playing as soon as a file opens", true)),
@@ -317,7 +314,7 @@ public sealed partial class SettingsPage : Page
                 },
                 K(SettingsService.AudioSpeakerSetup, C("Speaker setup", "Automatic", "Automatic", "Stereo", "5.1", "7.1", "Quad", "Mono")) with
                 {
-                    Description = "Non-default layouts use the DirectSound output so the chosen speaker configuration is honoured."
+                    Description = "Folds multichannel audio down to the chosen layout on the Windows engine; uses the DirectSound output layout on libVLC."
                 }),
             Sec("Volume",
                 K(SettingsService.AudioMaxVolume, S("Maximum volume", "100%", "200%", "300%") with { DefaultNumber = 0 }),
@@ -360,8 +357,8 @@ public sealed partial class SettingsPage : Page
         new SettingsCategory("subtitles", "Subtitles", "Subtitle Defaults", new[]
         {
             Sec("Tracks & Languages",
-                K(SettingsService.SubtitlesRenderer, CA("Subtitle renderer", "Windows", "subtitle-renderer", options: new[] { "Windows", "libVLC" }) with { Description = "Choose which caption style is used. Media playback uses the Playback engine setting." }),
-                I("Windows uses the system caption style. libVLC uses the subtitle appearance settings below."),
+                K(SettingsService.SubtitlesRenderer, CA("Subtitle renderer", "PLAY", "subtitle-renderer", options: new[] { "PLAY", "Windows" }) with { Description = "Choose which caption style is used. Media playback uses the Playback engine setting." }),
+                I("PLAY renders subtitles itself on both engines using the appearance settings below. Windows uses the system caption style instead."),
                 K(SettingsService.SubtitlesEnabled, T("Enable subtitles", true)),
                 K(SettingsService.SubtitlesPreferredLanguage, C("Preferred language", "System language", "System language",
                     "English", "Spanish", "French", "German", "Italian", "Portuguese", "Dutch", "Polish",
@@ -414,8 +411,8 @@ public sealed partial class SettingsPage : Page
         new SettingsCategory("library", "Library", "Playlists, Folders & Files", new[]
         {
             Sec("Opening Files",
-                T("Only allow one PLAY window"),
-                T("Apply to files opened from the file manager"),
+                K(SettingsService.LibraryOnlyOneWindow, T("Only allow one PLAY window") with { Description = "Reuse the running PLAY window instead of opening another one." }),
+                K(SettingsService.LibraryApplyExternal, T("Apply to files opened from the file manager", true) with { Description = "Files opened via Explorer/file associations honour \"Add to the playlist instead of replacing it\" below." }),
                 K(SettingsService.LibraryAddToPlaylist, T("Add to the playlist instead of replacing it") with { Description = "Append opened media instead of replacing the current queue." }),
                 K(SettingsService.LibraryFolderRecursion, C("When opening a folder", "Include subfolders", "Include subfolders", "Ignore subfolders")),
                 K(SettingsService.LibraryShowHidden, T("Show hidden files"))),
@@ -424,7 +421,7 @@ public sealed partial class SettingsPage : Page
                 {
                     Description = "Where titles and cover art come from. \u201cFrom the internet\u201d also requires Privacy \u201cFetch titles and cover art from the internet\u201d to be on."
                 }),
-                T("Use the media library", true)),
+                K(SettingsService.LibraryUseMediaLibrary, T("Use the media library", true) with { Description = "Persist the scanned library between launches. When off, folders are rescanned every launch and playback history is not kept." })),
             new SettingSection("Advanced Options", new[] { I("No additional library options are available.") }, Advanced: true)
         }),
 
@@ -441,7 +438,7 @@ public sealed partial class SettingsPage : Page
                 K(SettingsService.NetworkHttpProxyAddress, X("HTTP proxy address"))),
             Sec("Security",
                 K(SettingsService.NetworkVerifyCertificates, T("Verify certificates against the system trust store", true)),
-                C("Cipher preference", "Balanced", "Balanced", "Fast", "Secure")),
+                K(SettingsService.NetworkCipherPreference, C("Cipher preference", "Balanced", "Balanced", "Fast", "Secure") with { Description = "TLS cipher suites for PLAY's own HTTPS requests (metadata, updates, lyrics). \"Fast\" prefers AES-GCM/ChaCha20; \"Secure\" allows only TLS 1.3 and ECDHE AES-GCM suites." })),
             new SettingSection("Advanced Options", new[] { I("No additional network options are available.") }, Advanced: true)
         }),
 
@@ -449,30 +446,29 @@ public sealed partial class SettingsPage : Page
         {
             Sec("Decoding",
                 K(SettingsService.PerformanceHardwareDecoding, C("Hardware-accelerated decoding", "Automatic", "Automatic", "Off", "On")),
-                C("Video post-processing", "Off", "Off", "On"),
-                C("Skip the H.264 loop filter", "Never", "Never", "Always"),
+                K(SettingsService.PerformancePostProcessing, C("Video post-processing", "Off", "Off", "On")),
+                K(SettingsService.PerformanceSkipLoopFilter, C("Skip the H.264 loop filter", "Never", "Never", "Always")),
                 K(SettingsService.PerformanceDecodingThreads, X("Decoding threads", "0"))),
             Sec("Smooth Playback",
-                T("Drop frames when the system can't keep up", true),
-                T("Give PLAY real-time priority"),
-                X("Process priority", "0"),
+                K(SettingsService.PerformanceDropFrames, T("Drop frames when the system can't keep up", true)),
+                K(SettingsService.PerformanceRealTimePriority, T("Give PLAY real-time priority")),
+                K(SettingsService.PerformanceProcessPriority, X("Process priority", "0") with { Description = "Nice-style priority from -20 (idle) to 19 (highest); 0 is normal. The real-time toggle above overrides this." }),
                 B("Rescan plugins", "Rescan", "rescan")),
             new SettingSection("Advanced Options", new[]
             {
-                C("Encoder", "Automatic", "Automatic", "Hardware", "Software"),
-                C("Decoder", "Automatic", "Automatic", "Hardware", "Software"),
-                C("Clock synchronisation", "Default", "Default", "Audio", "System"),
-                X("Clock jitter", "5000 ms"),
-                X("Clock reference averaging", "40")
+                K(SettingsService.PerformanceEncoder, C("Encoder", "Automatic", "Automatic", "Hardware", "Software") with { Description = "Encoder used when recording without stream copy (re-encode mode)." }),
+                K(SettingsService.PerformanceDecoder, C("Decoder", "Automatic", "Automatic", "Hardware", "Software") with { Description = "When not Automatic, overrides Hardware-accelerated decoding above (libVLC engine)." }),
+                K(SettingsService.PerformanceClockSynchro, C("Clock synchronisation", "Default", "Default", "Audio", "System")),
+                K(SettingsService.PerformanceClockJitter, X("Clock jitter", "5000 ms"))
             }, Advanced: true)
         }),
 
         new SettingsCategory("recording", "Recording", "Recording", new[]
         {
             Sec("Recording",
-                U(X("Save recordings to", "~/Videos")),
+                K(SettingsService.RecordingSaveFolder, X("Save recordings to", "~/Videos")),
                 B("Save folder", "Browse", "browse"),
-                T("Record without re-encoding when possible", true)),
+                K(SettingsService.RecordingNoReencode, T("Record without re-encoding when possible", true) with { Description = "Stream-copy recordings (bit-exact, fast). When off, recordings are transcoded to MP4 with the Encoder setting." })),
             new SettingSection("Advanced Options", new[] { I("No additional recording options are available.") }, Advanced: true)
         }),
 
@@ -609,31 +605,7 @@ public sealed partial class SettingsPage : Page
 
     private static readonly HashSet<string> UnsupportedLabels = new(StringComparer.Ordinal)
     {
-        "Write to the system log",
-        "Include debug messages in the system log",
-        "System log identity",
-        "System log facility",
-
-        "Web remote control",
-        "Port",
-        "Only allow one PLAY window",
-        "Apply to files opened from the file manager",
-        "Use the media library",
-        "Cipher preference",
-        "HTTP proxy password",
-        "Video post-processing",
-        "Skip the H.264 loop filter",
-        "Drop frames when the system can't keep up",
-        "Give PLAY real-time priority",
-        "Process priority",
-        "Encoder",
-        "Decoder",
-        "Clock synchronisation",
-        "Clock jitter",
-        "Clock reference averaging",
-        "Save recordings to",
-        "Save folder",
-        "Record without re-encoding when possible"
+        "HTTP proxy password"
     };
 
     private string _currentCategoryId = "general";
@@ -970,7 +942,7 @@ public sealed partial class SettingsPage : Page
             Text = category.Header,
             FontSize = 28,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Margin = new Thickness(0, 28, 0, 8)
+            Margin = new Thickness(0, 10, 0, 8)
         });
 
         if (category.Id == "about")
@@ -1133,8 +1105,10 @@ public sealed partial class SettingsPage : Page
         content.Children.Add(CreateCreditsCard("Playback", new (string Name, string Usage, string License, string? LicenseBody, string? Url)[]
         {
             ("VideoLAN LibVLC", "Media decoding and the libVLC playback engine. PLAY dynamically links LibVLC; its source is available from VideoLAN.", "LGPL-2.1-or-later", null, "https://www.videolan.org/vlc/"),
-            ("LibVLCSharp", "C# bindings for LibVLC.", "LGPL-2.1-or-later", null, "https://docs.videolan.me/libvlcsharp/")
-        }));
+            ("LibVLCSharp", "C# bindings for LibVLC.", "LGPL-2.1-or-later", null, "https://docs.videolan.me/libvlcsharp/"),
+            ("YADIF deinterlacing (concept)", "PLAY's Windows YADIF-lite temporal-median effect is an independent simplification inspired by YADIF, originally written by Michal Militký for VideoLAN. No YADIF code is copied; libVLC's full YADIF runs on the libVLC engine.", "Concept attribution (no code copied)", null, null)
+        },
+        "PLAY's subtitle, chapter and container parsers (SRT, WebVTT, ASS/SSA, MicroDVD, Matroska/EBML, ISO/IEC 14496 tx3g/wvtt) are independent implementations written to the public format specifications."));
         content.Children.Add(CreateCreditsCard("Icons", new (string Name, string Usage, string License, string? LicenseBody, string? Url)[]
         {
             ("Fluent UI System Icons", "Icon set, converted to native paths/PNGs (browsed via fluenticons.co, an independent viewer not affiliated with Microsoft).", "MIT License", MitLicense("Microsoft Corporation"), "https://github.com/microsoft/fluentui-system-icons")
@@ -1149,6 +1123,7 @@ public sealed partial class SettingsPage : Page
             ("iTunes Search API", "Music artwork and metadata (Apple).", "Apple API terms", null, "https://developer.apple.com/itunes-store/search-api/"),
             ("Deezer API", "Music search and artwork.", "Deezer API terms", null, "https://developers.deezer.com/api"),
             ("Last.fm API", "Scrobbling (opt-in).", "Last.fm API terms", null, "https://www.last.fm/api"),
+            ("OpenSubtitles", "Subtitle search and download (legacy REST endpoint).", "OpenSubtitles terms", null, "https://www.opensubtitles.org"),
             ("GitHub", "Release hosting and in-app update checks (PLAY.appinstaller feed).", "GitHub terms", null, "https://github.com")
         }));
         return content;
@@ -1287,7 +1262,7 @@ public sealed partial class SettingsPage : Page
             return null;
         }
 
-        var engine = SettingsService.Get(SettingsService.PlaybackEngine, "Windows");
+        var engine = SettingsService.Get(SettingsService.PlaybackEngine, "Automatic");
         if (!engine.Equals("Windows", StringComparison.OrdinalIgnoreCase))
         {
             return null;
@@ -1307,10 +1282,10 @@ public sealed partial class SettingsPage : Page
         {
             Text = categoryId switch
             {
-                "audio" => "Output device selection, media role, preferred audio language and the audio processing chain (equalizer, loudness, night mode, replay gain, spatial audio, stereo widening, compressor, chorus, karaoke and pitch) work on both engines. Speaker setup, pass-through, Dolby Surround detection and resampling quality are rendered by libVLC.",
-                "video" => "Framing (aspect ratio, crop, zoom and position), snapshots and screensaver blocking work on both engines. Deinterlacing, picture adjustments, monitor pixel aspect, preferred quality and desktop wallpaper are rendered by libVLC.",
-                "subtitles" => "Subtitle font, size, colours, outline and background apply on both engines. Shadow, text direction and embedded-track encoding are rendered by libVLC; the Windows caption style has no shadow or direction settings.",
-                _ => "Pausing when another app plays audio, default audio and subtitle track selection and the default optical drive work on both engines. Disc menu language, AVI repair and preloading matching .mkv files are rendered by libVLC."
+                "audio" => "Output device selection, media role, preferred audio language, the audio processing chain (equalizer, loudness, night mode, replay gain, spatial audio, stereo widening, compressor, chorus, karaoke and pitch), audio delay and speaker fold-down work on both engines. Pass-through, Dolby Surround detection and resampling quality are rendered by libVLC.",
+                "video" => "Framing (aspect ratio, crop, zoom, position and monitor pixel aspect), picture adjustments (brightness, contrast, saturation, hue and gamma), deinterlacing (PLAY's YADIF-lite/Auto on Windows; full YADIF on libVLC), preferred quality, snapshots and screensaver blocking work on both engines. Desktop wallpaper is handled by libVLC.",
+                "subtitles" => "Font, size, colours, opacity, outline, shadow, background, position, text direction and delay apply on both engines. External and embedded text subtitle files are parsed and rendered by PLAY on both engines; embedded-track text encoding remains libVLC-only.",
+                _ => "Pausing when another app plays audio, default audio and subtitle track selection and the default optical drive work on both engines. Disc menu language and AVI repair are rendered by libVLC."
             },
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.85
@@ -1500,15 +1475,42 @@ public sealed partial class SettingsPage : Page
         return word;
     }
 
+    private bool _refreshingThemeBrushes;
+
     public void RefreshThemeBrushes()
     {
-        if (!string.IsNullOrWhiteSpace(SettingsSearchBox.Text))
+        // Crash fix (dumps 01:01 / 01:41 / 02:34, coreclr AV at
+        // UIElementCollection.Clear inside RenderCategory): a system
+        // accent change re-renders the whole category (Clear + rebuild)
+        // — doing that re-entrantly or mid-layout corrupts the native
+        // collection. Guard both: skip when a refresh is already
+        // running (ThemeResource brushes update live anyway, so the
+        // in-flight render picks the new accent up) or the page is not
+        // loaded, and never let a refresh failure take the app down.
+        if (_refreshingThemeBrushes || !IsLoaded || SettingsContentHost is null)
         {
-            RenderSearchResults(SettingsSearchBox.Text);
+            return;
         }
-        else
+
+        _refreshingThemeBrushes = true;
+        try
         {
-            RenderCategory(_currentCategoryId);
+            if (!string.IsNullOrWhiteSpace(SettingsSearchBox.Text))
+            {
+                RenderSearchResults(SettingsSearchBox.Text);
+            }
+            else
+            {
+                RenderCategory(_currentCategoryId);
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Settings theme refresh failed: {exception.Message}");
+        }
+        finally
+        {
+            _refreshingThemeBrushes = false;
         }
     }
 
@@ -1838,7 +1840,22 @@ public sealed partial class SettingsPage : Page
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = App.MainWindow?.Content is FrameworkElement root ? root.XamlRoot : null
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        // Let the combo popup finish closing first: showing a dialog
+        // while its popup tears down can throw, and the app's unhandled
+        // handler would swallow it — the prompt silently never appeared.
+        await Task.Delay(350);
+        ContentDialogResult result;
+        try
+        {
+            result = await dialog.ShowAsync();
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Engine-change restart prompt failed: {exception.Message}");
+            return;
+        }
+
+        if (result != ContentDialogResult.Primary)
         {
             return;
         }
@@ -1855,47 +1872,52 @@ public sealed partial class SettingsPage : Page
             AppLogger.Log("Warning", $"Engine-change restart request failed: {exception.Message}");
         }
 
-        // Relaunch fallback: starting our own exe directly dies without
-        // package identity in an MSIX install (the process just vanishes),
-        // which read as "restart just closes the app". Activate the package
-        // properly through the AppsFolder shell instead; only exit once a
-        // relaunch actually started.
+        // Free the single-instance key: the replacement process checks
+        // it on startup. (Its startup also polls briefly as a second
+        // guard.)
+        App.ReleaseSingleInstanceForRelaunch();
+
+        // Relaunch fallback. Starting our own exe directly dies without
+        // package identity in an MSIX install, and activating while this
+        // process is still shutting down can redirect the activation
+        // into us (then it is lost when we exit). So spawn a detached
+        // watcher that waits for THIS process to fully exit, then
+        // activates the package through the AppsFolder shell.
         var relaunched = false;
         try
         {
             var familyName = Windows.ApplicationModel.Package.Current.Id.FamilyName;
+            var pid = Environment.ProcessId;
+            // Installed MSIX: activate via AppsFolder (direct exe launch
+            // dies without package identity). Dev/loose-file runs from
+            // bin\\ have no AppsFolder entry, so launch the exe directly.
+            var exePath = Environment.ProcessPath ?? string.Empty;
+            var launch = exePath.Contains("\\bin\\", StringComparison.OrdinalIgnoreCase)
+                ? $"Start-Process '{exePath}'"
+                : $"Start-Process explorer.exe -ArgumentList 'shell:AppsFolder\\{familyName}!App'";
+            var script =
+                $"$p = Get-Process -Id {pid} -ErrorAction SilentlyContinue; " +
+                "if ($p) { $p.WaitForExit(30000) }; " +
+                launch;
             var startInfo = new System.Diagnostics.ProcessStartInfo(
-                "explorer.exe", $"shell:AppsFolder\\{familyName}!App")
-            { UseShellExecute = true };
+                "powershell.exe", $"-NoProfile -WindowStyle Hidden -Command \"{script}\"")
+            { UseShellExecute = true, CreateNoWindow = true };
             System.Diagnostics.Process.Start(startInfo);
             relaunched = true;
         }
         catch (Exception exception)
         {
-            AppLogger.Log("Warning", $"Engine-change AppsFolder relaunch failed: {exception.Message}");
-        }
-
-        if (!relaunched)
-        {
-            try
-            {
-                var exe = Environment.ProcessPath;
-                if (!string.IsNullOrWhiteSpace(exe))
-                {
-                    System.Diagnostics.Process.Start(exe);
-                    relaunched = true;
-                }
-            }
-            catch (Exception exception)
-            {
-                AppLogger.Log("Warning", $"Engine-change relaunch failed: {exception.Message}");
-            }
+            AppLogger.Log("Warning", $"Engine-change deferred relaunch failed: {exception.Message}");
         }
 
         if (relaunched)
         {
-            await Task.Delay(800);
-            Application.Current.Exit();
+            // Hard exit, deliberately: graceful shutdown tears down the
+            // libVLC player on the UI thread and can hang windowless for
+            // tens of seconds (observed), which also stalls the watcher.
+            // Settings are already persisted at this point and the OS
+            // reclaims everything else on process exit.
+            Environment.Exit(0);
         }
         else
         {
@@ -2046,6 +2068,15 @@ public sealed partial class SettingsPage : Page
                 {
                     SettingsService.Set(SettingsService.VideoSnapshotFolder, snapshotFolder.Path);
                     await ShowInfoDialogAsync("Snapshots", $"Snapshots will be saved to {snapshotFolder.Path}.");
+                }
+                break;
+            case "Save folder":
+                var recordFolder = await PickFolderAsync("Choose where recordings are saved");
+                if (recordFolder is not null)
+                {
+                    SettingsService.Set(SettingsService.RecordingSaveFolder, recordFolder.Path);
+                    RenderCategory(_currentCategoryId);
+                    await ShowInfoDialogAsync("Recordings", $"Recordings will be saved to {recordFolder.Path}.");
                 }
                 break;
             default:

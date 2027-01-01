@@ -109,7 +109,9 @@ public static class UpdateService
 
     private static HttpClient CreateClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var handler = new HttpClientHandler();
+        SettingsService.ConfigureHttpHandler(handler);
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd(
             "PLAY-Updater/1.0 (+https://github.com/d10th/VLCFluent_PLAY)");
         return client;

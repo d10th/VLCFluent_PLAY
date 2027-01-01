@@ -152,7 +152,7 @@ New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 
 $packages = @()
 foreach ($arch in $Architectures) {
-    $packagePath = Join-Path $OutputDirectory "VLCFluent_${Version}_${arch}.msix"
+    $packagePath = Join-Path $OutputDirectory "PLAY_${Version}_${arch}.msix"
     $packages += $packagePath
 
     if ($SkipBuild) {
@@ -185,7 +185,7 @@ $appInstallerPath = Join-Path $OutputDirectory 'PLAY.appinstaller'
 
 $bundlePath = $null
 if ($Architectures.Count -gt 1) {
-    $bundleName = "VLCFluent_${Version}_$($Architectures -join '_').msixbundle"
+    $bundleName = "PLAY_${Version}_$($Architectures -join '_').msixbundle"
     $bundlePath = Join-Path $OutputDirectory $bundleName
 
     # Create AND sign the bundle in one winapp package operation. Do NOT

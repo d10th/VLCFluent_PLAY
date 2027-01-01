@@ -40,7 +40,9 @@ public static class OnlineMetadataService
 
     private static HttpClient CreateClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        var handler = new HttpClientHandler();
+        SettingsService.ConfigureHttpHandler(handler);
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd(
             "PLAY/0.1.0.0 (VLCFluent; https://github.com/d10th/VLCFluent_PLAY)");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/json");

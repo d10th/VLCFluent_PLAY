@@ -4,6 +4,30 @@ all notable changes to PLAY are documented here.
 
 changes since `v0.1.0.0`.
 
+## `v0.4.0.0`
+
+### New
+
+- **Engine-independent subtitles:** PLAY now parses subtitle files itself (SRT, WebVTT, ASS/SSA, MicroDVD) and renders them through its own overlay on both engines — same appearance, delay and direction everywhere. Embedded text subtitles in MKV and MP4/MOV (tx3g/wvtt) files are extracted by PLAY on libVLC too, instead of libVLC's native renderer. PLAY is the default subtitle renderer; choosing Windows still gives OS captions.
+- **Automatic is the default playback engine:** Windows for broad compatibility, automatic fallback to libVLC for media it can't handle (discs included).
+- **Recording works on both engines and both modes:** stream-copy (bit-exact, container-matched) and transcode-to-MP4 recordings now actually write files to the recording folder. Starting a recording on the Windows engine transparently continues the same playback under libVLC and returns afterwards.
+- **Chapters on the Windows engine:** PLAY parses Matroska chapters itself; chapter list and jump work the same on both engines for local MKV files.
+- **Adaptive quality on Windows:** HLS/DASH streams play through adaptive streaming, driven by the same Preferred-quality setting as libVLC, now also switchable mid-playback from Video → Preferred quality.
+- **YADIF-lite + Auto deinterlacing on Windows:** PLAY's CPU effect gains a temporal-median YADIF-lite mode and combing-based Auto detection (progressive content passes through untouched).
+- **Speaker setup on Windows:** multichannel audio folds down to the chosen layout (Stereo/5.1/7.1/Quad/Mono) inside PLAY's audio DSP chain.
+- **Video-track selection on Windows**, plus the previously stubbed settings wired up: system log sink, web remote controls, TLS cipher preference, process priority and performance options, recording folder/no-reencode, and the full Interface settings set.
+- **Credits updated:** OpenSubtitles and the YADIF concept attribution added; engine notices now describe what's actually shared.
+
+### Fixes
+
+- **App and packages renamed to PLAY:** the executable is now `PLAY.exe` and install packages/bundles use `PLAY_<version>_…` names (previously `VLCFluent…`), so Windows Search no longer matches PLAY when searching “VLC”. Package identity is unchanged, so updates and app data carry over normally.
+- **Now Playing preview survives navigation:** going to Settings and back no longer leaves the preview black (both engines, playing or paused).
+- **Engine-switch restart:** the restart prompt reliably appears, and restarting no longer races the single-instance check into closing the app.
+- **Video enhancements flyout** renders with the same opaque material, padding and radius as every other menu (previously washed out over video).
+- **Settings accent-change crash fixed:** changing the Windows accent/theme while Settings was open could crash natively during the theme re-render; the refresh is now guarded and deferred.
+- **Tighter Settings spacing** between the Settings header and the category heading.
+- **Live streams** show “Live” instead of an absurd end time, and audio streams (radio/podcasts) open in the audio player rather than a black video surface.
+
 ## `v0.3.4.0`
 
 ### Fixes

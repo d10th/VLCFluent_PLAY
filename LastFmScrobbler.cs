@@ -35,7 +35,9 @@ public static class LastFmScrobbler
 
     private static HttpClient CreateClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var handler = new HttpClientHandler();
+        SettingsService.ConfigureHttpHandler(handler);
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("PLAY/0.1.0.0");
         return client;
     }

@@ -37,6 +37,7 @@ using MediaPlaybackState = Windows.Media.Playback.MediaPlaybackState;
 using MediaPlayerAudioCategory = Windows.Media.Playback.MediaPlayerAudioCategory;
 using TimedMetadataTrackPresentationMode = Windows.Media.Playback.TimedMetadataTrackPresentationMode;
 using MediaSource = Windows.Media.Core.MediaSource;
+using AdaptiveMediaSource = Windows.Media.Streaming.Adaptive.AdaptiveMediaSource;
 using TimedTextSource = Windows.Media.Core.TimedTextSource;
 using TimedMetadataKind = Windows.Media.Core.TimedMetadataKind;
 using TimedMetadataTrack = Windows.Media.Core.TimedMetadataTrack;
@@ -73,6 +74,15 @@ public sealed partial class HomePage : Page
     private string? _preferredWindowsCaptionName;
     private bool _isPositioningLivePreview;
 
+    // Natural aspect of the current video (0 = unknown). The library
+    // Now Playing preview host sizes itself to this so cinematic or
+    // portrait frames fill the preview with no letterbox bands.
+    private double _libraryPreviewAspect;
+
+    // Recording (transport Record buttons): libVLC-only, applied as a
+    // per-media option when playback (re)starts.
+    private bool _isRecording;
+
     private TimeSpan? _resumePosition;
     private readonly List<StorageFile> _subtitleFiles = new();
     private StorageFile? _pendingFile;
@@ -92,6 +102,9 @@ public sealed partial class HomePage : Page
     private bool _libVlcPausedByUnload;
     private long _libVlcPausedByUnloadPosition;
     private (long PositionMs, bool Resume)? _libVlcRestart;
+    // Bumped on every explicit play/pause so a deferred paused-restart
+    // (see VideoView_Initialized) can tell the user has since taken over.
+    private int _transportToggleSerial;
     private long? _pendingLibVlcSeekMs;
     private ScrobbleItem? _scrobbleCandidate;
     private string _scrobblePath = string.Empty;
@@ -128,6 +141,11 @@ public sealed partial class HomePage : Page
     private bool _libraryRestored;
     private bool _libraryRestoreCompleted;
     private bool _isAudioPlayback;
+
+    // Subtitle delay on the Windows engine: cue timings are shifted by
+    // this many seconds in the overlay before display (libVLC gets the
+    // equivalent via SetSpuDelay). PlatformPresented cues can't shift.
+    private double _windowsSubtitleDelaySeconds;
     private bool _pausedForMinimize;
     private bool _isPictureInPicture;
     private bool _isImmersivePlayer;
@@ -963,6 +981,13 @@ public sealed partial class HomePage : Page
     private TextBlock[] _subtitleOverlayBlocks = Array.Empty<TextBlock>();
     private TimedMetadataTrack? _overlaySubtitleTrack;
 
+    // PLAY-owned subtitle cues parsed from a subtitle *file* (adjacent,
+    // opened or downloaded). When active, neither engine renders
+    // subtitles itself: the shared overlay shows these cues, driven by
+    // the playback timer — identical appearance/delay on both engines.
+    private readonly List<PlaySubtitleCue> _playOverlayCues = new();
+    private bool _playOverlayCuesActive;
+
     /// <summary>Shows transient on-screen feedback (play/pause, seek,
     /// volume, filename at start) for the configured duration.</summary>
     private void ShowPlaybackFeedback(string text, string gateKey, string durationKey, double fallbackSeconds)
@@ -1117,6 +1142,196 @@ public sealed partial class HomePage : Page
             : Visibility.Visible;
     }
 
+    /// <summary>Replaces the shared overlay's cue source with a subtitle
+    /// file parsed by PLAY itself (assumes any ASS-styling/direction
+    /// transform the caller already applied via
+    /// <see cref="PrepareSubtitleFileAsync"/>). Returns false when the
+    /// file yields no text cues (binary/image formats), leaving engine
+    /// rendering as the fallback.</summary>
+    private async Task<bool> TryLoadPlayOverlayCuesAsync(StorageFile file)
+    {
+        try
+        {
+            var text = await FileIO.ReadTextAsync(file);
+            var cues = PlaySubtitleParser.Parse(
+                text, System.IO.Path.GetExtension(file.Path));
+            if (cues.Count == 0)
+            {
+                return false;
+            }
+
+            _playOverlayCues.Clear();
+            _playOverlayCues.AddRange(cues);
+            _playOverlayCuesActive = true;
+            ApplyWindowsCaptionStyle();
+            UpdatePlayOverlayCues();
+            return true;
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"PLAY subtitle parse failed for {file.Name}: {exception.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>Embedded subtitles, extracted by PLAY itself when
+    /// libVLC is the engine: libVLC exposes no cue API, so without this
+    /// its native renderer would show them instead of the shared
+    /// overlay. Covers Matroska text tracks and MP4/MOV timed-text
+    /// (tx3g/wvtt) tracks. (On the Windows engine the existing
+    /// cue-event overlay path already covers embedded tracks.)</summary>
+    private void TryLoadEmbeddedOverlayCues()
+    {
+        if (_playOverlayCuesActive
+            || _isAudioPlayback
+            || _currentFile is null
+            || !SettingsService.UsePlayCaptionStyle)
+        {
+            return;
+        }
+
+        try
+        {
+            (IReadOnlyList<PlaySubtitleCue> Cues, string Label)? loaded = null;
+            if (_currentFile.FileType.Equals(".mkv", StringComparison.OrdinalIgnoreCase))
+            {
+                var tracks = MkvSubtitleParser.Parse(_currentFile.Path);
+                var track = tracks.FirstOrDefault(candidate => candidate.IsDefault)
+                    ?? tracks.FirstOrDefault();
+                if (track is not null && track.Cues.Count > 0)
+                {
+                    loaded = (track.Cues, $"MKV track {track.TrackNumber}");
+                }
+            }
+            else if (_currentFile.FileType is ".mp4" or ".m4v" or ".mov")
+            {
+                var tracks = Mp4SubtitleParser.Parse(_currentFile.Path);
+                var track = tracks.FirstOrDefault(candidate => candidate.IsDefault)
+                    ?? tracks.FirstOrDefault();
+                if (track is not null && track.Cues.Count > 0)
+                {
+                    loaded = (track.Cues, $"MP4 track {track.TrackId} ({track.Format})");
+                }
+            }
+
+            if (loaded is not { } selected)
+            {
+                return;
+            }
+
+            _playOverlayCues.Clear();
+            _playOverlayCues.AddRange(selected.Cues);
+            _playOverlayCuesActive = true;
+            AppLogger.Log("Info", $"Embedded subtitles via PLAY overlay: {selected.Label} ({selected.Cues.Count} cues)");
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Embedded subtitle extraction failed: {exception.Message}");
+        }
+    }
+
+    private void ClearPlayOverlayCues()
+    {
+        _playOverlayCues.Clear();
+        _playOverlayCuesActive = false;
+        SetSubtitleOverlayText(string.Empty);
+    }
+
+    /// <summary>Shows the PLAY-parsed cue active at the current position
+    /// (shifted by the shared subtitle-delay setting), or hides the
+    /// overlay. Driven by the playback timer, so it tracks seeks and
+    /// pauses on both engines identically.</summary>
+    private void UpdatePlayOverlayCues()
+    {
+        if (!_playOverlayCuesActive)
+        {
+            return;
+        }
+
+        if (!HasPlaybackSource
+            || !SettingsService.IsOn(SettingsService.SubtitlesEnabled, true))
+        {
+            SetSubtitleOverlayText(string.Empty);
+            return;
+        }
+
+        // Keep libVLC's own rendering off for the whole playback, not
+        // just at start: it re-selects its auto-discovered/embedded
+        // track on seeks and input changes, which otherwise renders
+        // the same cue natively underneath the PLAY overlay.
+        if (IsLibVlcEngineActive && _mediaPlayer is not null)
+        {
+            _mediaPlayer.SetSpu(-1);
+        }
+
+        var shifted = CurrentPositionMs
+            - SettingsService.GetSubtitleDelayMicroseconds() / 1000;
+        var position = TimeSpan.FromMilliseconds(shifted);
+        var cue = _playOverlayCues.LastOrDefault(
+            candidate => candidate.Start <= position && position < candidate.End);
+        SetSubtitleOverlayText(
+            cue is null ? string.Empty : string.Join("\n", cue.Lines));
+    }
+
+    /// <summary>Keeps libVLC's own subtitle rendering off while PLAY
+    /// overlay cues are active. A single SetSpu(-1) right after Play()
+    /// is not enough: libVLC selects its auto-discovered/embedded track
+    /// when the input starts, after that call — so keep re-applying
+    /// "no SPU" briefly until the input has settled (verified live:
+    /// without this the same cue renders twice).</summary>
+    private async void SuppressLibVlcSpusWhileOverlayActive()
+    {
+        for (var attempt = 0; attempt < 24; attempt++)
+        {
+            await Task.Delay(250);
+            if (!_playOverlayCuesActive || !IsLibVlcEngineActive || _mediaPlayer is null)
+            {
+                return;
+            }
+
+            _mediaPlayer.SetSpu(-1);
+        }
+    }
+
+    /// <summary>Windows-engine subtitle delay: the overlay only shows a
+    /// cue inside its (shifted) active window, so a positive delay keeps
+    /// the previous cue visible until its shifted end, and a negative
+    /// delay hides cues until their shifted start.</summary>
+    private void ApplyWindowsSubtitleDelayToOverlay(
+        TimedMetadataTrack sender, Windows.Media.Core.MediaCueEventArgs args, bool entered)
+    {
+        if (!entered)
+        {
+            if (_windowsSubtitleDelaySeconds <= 0)
+            {
+                SetSubtitleOverlayText(string.Empty);
+            }
+
+            return;
+        }
+
+        if (args.Cue is not Windows.Media.Core.TimedTextCue cue)
+        {
+            SetSubtitleOverlayText(string.Empty);
+            return;
+        }
+
+        // Negative delay: suppress until the shifted start. Positive
+        // delay shows immediately and holds via the exit path above.
+        var delay = TimeSpan.FromSeconds(_windowsSubtitleDelaySeconds);
+        if (delay < TimeSpan.Zero)
+        {
+            var now = _windowsMediaPlayer?.PlaybackSession.Position ?? TimeSpan.Zero;
+            if (now < cue.StartTime + delay)
+            {
+                SetSubtitleOverlayText(string.Empty);
+                return;
+            }
+        }
+
+        SetSubtitleOverlayText(string.Join("\n", cue.Lines.Select(line => line.Text)));
+    }
+
     private static string CleanCueText(string text)
     {
         var stripped = new StringBuilder();
@@ -1144,15 +1359,39 @@ public sealed partial class HomePage : Page
         return stripped.ToString().Replace("\\N", "\n").Trim();
     }
 
+    private void RefreshOverlayCurrentCue()
+    {
+        var track = _overlaySubtitleTrack;
+        if (track is null || _windowsMediaPlayer is null)
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var cue in track.ActiveCues)
+            {
+                if (cue is Windows.Media.Core.TimedTextCue textCue)
+                {
+                    SetSubtitleOverlayText(string.Join("\n", textCue.Lines.Select(line => line.Text)));
+                    return;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // ActiveCues may be empty mid-switch; the next CueEntered
+            // will populate the overlay.
+        }
+    }
+
     private void WindowsSubtitleCueEntered(
         TimedMetadataTrack sender, Windows.Media.Core.MediaCueEventArgs args)
-        => SetSubtitleOverlayText((args.Cue as Windows.Media.Core.TimedTextCue) is { } cue
-            ? string.Join("\n", cue.Lines.Select(line => line.Text))
-            : string.Empty);
+        => ApplyWindowsSubtitleDelayToOverlay(sender, args, entered: true);
 
     private void WindowsSubtitleCueExited(
         TimedMetadataTrack sender, Windows.Media.Core.MediaCueEventArgs args)
-        => SetSubtitleOverlayText(string.Empty);
+        => ApplyWindowsSubtitleDelayToOverlay(sender, args, entered: false);
 
     private void UnsubscribeSubtitleOverlayCues()
     {
@@ -1180,6 +1419,7 @@ public sealed partial class HomePage : Page
     private void ApplySubtitleDelayToEngine()
     {
         var microseconds = SettingsService.GetSubtitleDelayMicroseconds();
+        _windowsSubtitleDelaySeconds = microseconds / 1_000_000.0;
         if (IsLibVlcEngineActive)
         {
             _mediaPlayer?.SetSpuDelay(microseconds);
@@ -1199,10 +1439,10 @@ public sealed partial class HomePage : Page
     }
 
     private static string SubtitleRendererPreference =>
-        SettingsService.Get(SettingsService.SubtitlesRenderer, "Windows");
+        SettingsService.Get(SettingsService.SubtitlesRenderer, "PLAY");
 
     private static string PlaybackEnginePreference =>
-        SettingsService.Get(SettingsService.PlaybackEngine, "Windows");
+        SettingsService.Get(SettingsService.PlaybackEngine, "Automatic");
 
     private bool HasPlaybackSource => _activeEngine switch
     {
@@ -1229,6 +1469,153 @@ public sealed partial class HomePage : Page
         {
             PauseCurrentPlayback();
             UpdatePlayButton();
+        }
+    }
+
+    // Web remote control hooks (RemoteControlService, UI-thread dispatched).
+    public string RemoteTitle => !string.IsNullOrWhiteSpace(NowPlayingTitle?.Text)
+        ? NowPlayingTitle.Text
+        : _currentFile?.Name ?? "No media selected";
+
+    public long RemotePositionMs => CurrentPositionMs;
+
+    public long RemoteDurationMs => CurrentDurationMs;
+
+    public void RemoteStop() => StopButton_Click(this, new RoutedEventArgs());
+
+    public void RemoteSetVolume(double volume)
+    {
+        if (VolumeSlider is not null)
+        {
+            VolumeSlider.Value = Math.Clamp(volume, VolumeSlider.Minimum, VolumeSlider.Maximum);
+        }
+    }
+
+    public void RemoteSeekMs(long positionMs) =>
+        SetPositionMs(Math.Clamp(positionMs, 0, Math.Max(0, CurrentDurationMs)));
+
+    private string ResolveRecordingFolder()
+    {
+        var setting = SettingsService.Get(SettingsService.RecordingSaveFolder, "~/Videos").Trim();
+        if (setting.StartsWith("~/") || setting.StartsWith("~\\"))
+        {
+            setting = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), setting[2..]);
+        }
+
+        return string.IsNullOrWhiteSpace(setting)
+            ? Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)
+            : setting;
+    }
+
+    private async void RecordButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!HasPlaybackSource)
+        {
+            await ShowActionDialogAsync("Nothing to record", "Open media first, then press Record.");
+            return;
+        }
+
+        _isRecording = !_isRecording;
+        UpdateRecordButton();
+        // Recording is a libVLC capability (per-media record options);
+        // the Windows engine has no equivalent. Feature parity: turning
+        // recording on transparently restarts this playback under
+        // libVLC, and turning it off returns to the preferred engine.
+        // libVLC record options are per-media, so toggling restarts the
+        // current source (position preserved) with recording on/off.
+        await RestartCurrentSourceAsync(forceLibVLC: _isRecording);
+    }
+
+    private void UpdateRecordButton()
+    {
+        var recordingBrush = new SolidColorBrush(Microsoft.UI.Colors.Red);
+        Brush? primaryBrush = Application.Current.Resources.TryGetValue("TextFillColorPrimaryBrush", out var brush)
+            ? brush as Brush
+            : null;
+        foreach (var (button, dot) in new[]
+        {
+            (RecordButton, RecordButtonDot),
+            (MusicRecordButton, MusicRecordDot),
+            (CenteredRecordButton, CenteredRecordDot),
+            (ImmersiveRecordButton, ImmersiveRecordDot),
+            (AudioNowPlayingRecordButton, AudioNowPlayingRecordDot)
+        })
+        {
+            if (button is null)
+            {
+                continue;
+            }
+
+            button.IsEnabled = HasPlaybackSource;
+            if (dot is not null)
+            {
+                dot.Fill = _isRecording ? recordingBrush : primaryBrush;
+            }
+
+            AutomationProperties.SetName(button, _isRecording ? "Stop recording" : "Record");
+            ToolTipService.SetToolTip(button, _isRecording
+                ? "Stop recording"
+                : "Record to the recording folder");
+        }
+    }
+
+    private void ApplyRecordingOption(Media media)
+    {
+        if (!_isRecording)
+        {
+            return;
+        }
+
+        try
+        {
+            var folder = ResolveRecordingFolder();
+            System.IO.Directory.CreateDirectory(folder);
+            if (SettingsService.IsOn(SettingsService.RecordingNoReencode, true))
+            {
+                // Stream copy via sout (verified live; the per-media
+                // ":record=<dir>" option silently wrote nothing through
+                // LibVLCSharp in every configuration tried). The muxer
+                // matches the source container so the copied streams
+                // stay bit-exact; unknown containers fall back to MP4.
+                var sourceExtension = (
+                    _currentFile is not null
+                        ? System.IO.Path.GetExtension(_currentFile.Path)
+                        : System.IO.Path.GetExtension(_currentNetworkUri?.AbsolutePath ?? string.Empty))
+                    .ToLowerInvariant();
+                var (extension, mux) = sourceExtension switch
+                {
+                    ".mkv" => (".mkv", "mkv"),
+                    ".avi" => (".avi", "avi"),
+                    ".ts" => (".ts", "ts"),
+                    ".webm" => (".webm", "webm"),
+                    _ => (".mp4", "mp4")
+                };
+                var dst = System.IO.Path.Combine(
+                    folder, $"PLAY-recording-{DateTime.Now:yyyyMMdd-HHmmss}{extension}");
+                media.AddOption(
+                    $":sout=#std{{access=file,mux={mux},dst='{dst.Replace('\\', '/')}'}}");
+                AppLogger.Log("Info", $"Recording (stream copy) to {dst}");
+            }
+            else
+            {
+                var dst = System.IO.Path.Combine(
+                    folder, $"PLAY-recording-{DateTime.Now:yyyyMMdd-HHmmss}.mp4");
+                var encoder = SettingsService.Get(SettingsService.PerformanceEncoder, "Automatic");
+                var venc = encoder.Equals("Hardware", StringComparison.OrdinalIgnoreCase)
+                    || encoder.Equals("Software", StringComparison.OrdinalIgnoreCase)
+                    ? ",venc=x264"
+                    : string.Empty;
+                media.AddOption(
+                    $":sout=#transcode{{vcodec=h264{venc},vb=2500,acodec=mp4a,ab=128}}:file{{dst='{dst.Replace('\\', '/')}'}}");
+                AppLogger.Log("Info", $"Recording (transcode) to {dst}");
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Recording could not start: {exception.Message}");
+            _isRecording = false;
+            UpdateRecordButton();
         }
     }
 
@@ -1297,10 +1684,21 @@ public sealed partial class HomePage : Page
         PlaybackEngineKind.Windows => (long)Math.Max(0, (_windowsMediaPlayer?.Position ?? TimeSpan.Zero).TotalMilliseconds),        _ => Math.Max(0, _mediaPlayer?.Time ?? 0)
     };
 
-    private long CurrentDurationMs => _activeEngine switch
+    private long CurrentDurationMs => ClampLiveDuration(_activeEngine switch
     {
-        PlaybackEngineKind.Windows => (long)Math.Max(0, (_windowsMediaPlayer?.NaturalDuration ?? TimeSpan.Zero).TotalMilliseconds),        _ => Math.Max(0, _mediaPlayer?.Length ?? 0)
-    };
+        PlaybackEngineKind.Windows => (long)Math.Max(0, (_windowsMediaPlayer?.NaturalDuration ?? TimeSpan.Zero).TotalMilliseconds),
+        _ => Math.Max(0, _mediaPlayer?.Length ?? 0)
+    });
+
+    // Live streams report an effectively unbounded duration (the Windows
+    // engine can return ~292 years for icecast). No real media is anywhere
+    // near 36 hours; treat anything beyond that as unknown/live instead
+    // of rendering an absurd end time and breaking slider ratios.
+    private static long ClampLiveDuration(long durationMs) =>
+        durationMs > TimeSpan.FromHours(36).TotalMilliseconds ? 0 : durationMs;
+
+    private bool IsLiveNetworkStream =>
+        _currentNetworkUri is not null && CurrentDurationMs <= 0;
 
     private double CurrentPlaybackRate => _activeEngine switch
     {
@@ -1490,14 +1888,27 @@ public sealed partial class HomePage : Page
             }
         }
 
+        // Group tiles for audio folders (all-track folders) keep the
+        // square cover shape; every other folder shows wide frames.
+        public bool ForceSquareArtwork { get; init; }
+
+        // Video genre groups use FileType ".group" (shared with music
+        // groups), which would otherwise read as square audio artwork
+        // and letterbox episode frames; they are wide video tiles.
+        private bool IsVideoGenreGroup => MetadataGroupType == "VideoGenre";
+
         // Music covers are compact squares (176px, Spotify-style cards):
         // smaller than the wide video tiles without going tiny.
-        public double PreviewBoxWidth => IsMoviePoster ? 139 : IsAudioArtwork ? 176 : 284;
+        public double PreviewBoxWidth =>
+            IsVideoGenreGroup ? 284 : IsMoviePoster ? 139 : IsAudioArtwork || ForceSquareArtwork ? 176 : 284;
 
-        public double PreviewBoxHeight => IsMoviePoster ? 208 : IsAudioArtwork ? 176 : 160;
+        public double PreviewBoxHeight =>
+            IsVideoGenreGroup ? 160 : IsMoviePoster ? 208 : IsAudioArtwork || ForceSquareArtwork ? 176 : 160;
 
         public Stretch ArtworkStretch =>
-            IsAudioArtwork || IsMoviePoster ? Stretch.Uniform : Stretch.UniformToFill;
+            IsVideoGenreGroup
+                ? Stretch.UniformToFill
+                : IsAudioArtwork || ForceSquareArtwork || IsMoviePoster ? Stretch.Uniform : Stretch.UniformToFill;
 
         private void Notify(string propertyName) =>
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(propertyName));
@@ -1613,10 +2024,11 @@ public sealed partial class HomePage : Page
         public string Title { get; init; } = string.Empty;
         public string MetaText { get; init; } = string.Empty;
         public ImageSource? Thumbnail { get; init; }
+        public bool IsAudioFolder { get; init; }
     }
 
     private sealed record PlaybackBookmark(string FilePath, string MediaTitle, long Position, string DisplayName);
-    private sealed record ChapterEntry(int Index, string Name);
+    private sealed record ChapterEntry(int Index, string Name, long StartMs = 0);
 
     private enum PlaybackEngineKind
     {
@@ -2094,9 +2506,20 @@ public sealed partial class HomePage : Page
         var chapterList = new ListView { ItemsSource = chapters, DisplayMemberPath = nameof(ChapterEntry.Name), IsItemClickEnabled = true };
         chapterList.ItemClick += (_, args) =>
         {
-            if (args.ClickedItem is ChapterEntry chapter && IsLibVlcEngineActive && _mediaPlayer is not null)
+            if (args.ClickedItem is not ChapterEntry chapter)
+            {
+                return;
+            }
+
+            if (IsLibVlcEngineActive && _mediaPlayer is not null)
             {
                 _mediaPlayer.Chapter = chapter.Index;
+            }
+            else if (IsWindowsEngineActive)
+            {
+                // PLAY-parsed MKV chapters seek by time (the Windows
+                // pipeline exposes no chapter API).
+                SetPositionMs(chapter.StartMs);
             }
         };
         tabs.TabItems.Add(new TabViewItem
@@ -2122,14 +2545,33 @@ public sealed partial class HomePage : Page
 
     private List<ChapterEntry> GetChapterEntries()
     {
-        if (!IsLibVlcEngineActive || _mediaPlayer is null || _mediaPlayer.ChapterCount <= 0)
+        if (IsLibVlcEngineActive)
         {
-            return new List<ChapterEntry>();
+            if (_mediaPlayer is null || _mediaPlayer.ChapterCount <= 0)
+            {
+                return new List<ChapterEntry>();
+            }
+
+            var descriptions = _mediaPlayer.ChapterDescription(Math.Max(0, _mediaPlayer.Title));
+            return descriptions?.Select((chapter, index) => new ChapterEntry(
+                index,
+                string.IsNullOrWhiteSpace(chapter.Name) ? $"Chapter {index + 1}" : chapter.Name)).ToList() ?? new List<ChapterEntry>();
         }
-        var descriptions = _mediaPlayer.ChapterDescription(Math.Max(0, _mediaPlayer.Title));
-        return descriptions?.Select((chapter, index) => new ChapterEntry(
-            index,
-            string.IsNullOrWhiteSpace(chapter.Name) ? $"Chapter {index + 1}" : chapter.Name)).ToList() ?? new List<ChapterEntry>();
+
+        // Windows engine: PLAY parses Matroska chapters itself.
+        if (IsWindowsEngineActive
+            && _currentFile is not null
+            && _currentFile.FileType.Equals(".mkv", StringComparison.OrdinalIgnoreCase))
+        {
+            return MkvChapterParser.Parse(_currentFile.Path)
+                .Select((chapter, index) => new ChapterEntry(
+                    index,
+                    string.IsNullOrWhiteSpace(chapter.Name) ? $"Chapter {index + 1}" : chapter.Name,
+                    chapter.StartMs))
+                .ToList();
+        }
+
+        return new List<ChapterEntry>();
     }
 
     private static MenuFlyoutItem CreateMenuItem(string text, object? tag, RoutedEventHandler handler)
@@ -2154,8 +2596,8 @@ public sealed partial class HomePage : Page
             MenuFlyoutPresenterStyle = (Style)Application.Current.Resources["PlayMenuFlyoutPresenterStyle"]
         };
         var renderer = new MenuFlyoutSubItem { Text = "Caption style" };
+        renderer.Items.Add(CreateMenuItem("PLAY", "PLAY", Renderer_Click));
         renderer.Items.Add(CreateMenuItem("Windows", "Windows", Renderer_Click));
-        renderer.Items.Add(CreateMenuItem("libVLC", "LibVLC", Renderer_Click));
         flyout.Items.Add(renderer);
         flyout.Items.Add(new MenuFlyoutSeparator());
 
@@ -2247,6 +2689,13 @@ public sealed partial class HomePage : Page
     {
         if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: int id })
         {
+            // An explicit track choice wins over PLAY-parsed file cues:
+            // drop the overlay source so engine rendering applies.
+            if (_playOverlayCuesActive)
+            {
+                ClearPlayOverlayCues();
+            }
+
             _mediaPlayer?.SetSpu(id);
         }
     }
@@ -2271,11 +2720,22 @@ public sealed partial class HomePage : Page
             return;
         }
 
-        if (IsLibVlcEngineActive && _mediaPlayer is not null)
+        if (IsWindowsEngineActive)
+        {
+            var seconds = SettingsService.GetSubtitleDelayMicroseconds() / 1_000_000.0
+                + delta / 1_000_000.0;
+            _windowsSubtitleDelaySeconds = seconds;
+            SettingsService.Set(
+                SettingsService.SubtitlesDelay,
+                $"{seconds.ToString("+0.##;-0.##", System.Globalization.CultureInfo.InvariantCulture)} s");
+            RefreshOverlayCurrentCue();
+        }
+        else if (IsLibVlcEngineActive && _mediaPlayer is not null)
         {
             _mediaPlayer.SetSpuDelay(_mediaPlayer.SpuDelay + delta);
-        }
-        {
+            SettingsService.Set(
+                SettingsService.SubtitlesDelay,
+                $"{((_mediaPlayer.SpuDelay) / 1_000_000.0).ToString("+0.##;-0.##", System.Globalization.CultureInfo.InvariantCulture)} s");
         }
     }
 
@@ -2450,6 +2910,33 @@ public sealed partial class HomePage : Page
     {
         var attached = false;
         var effectiveFile = await PrepareSubtitleFileAsync(file);
+
+        // Engine-independent path: with PLAY's styled rendering in
+        // effect, parse the file into PLAY cues and suppress the
+        // engine's own rendering, so opening/downloading a subtitle
+        // behaves identically on both engines. Binary/image formats
+        // yield no cues and fall through to engine attachment.
+        if (SettingsService.UsePlayCaptionStyle
+            && await TryLoadPlayOverlayCuesAsync(effectiveFile))
+        {
+            if (IsLibVlcEngineActive && _mediaPlayer is not null)
+            {
+                _mediaPlayer.SetSpu(-1);
+                SuppressLibVlcSpusWhileOverlayActive();
+            }
+            else if (IsWindowsEngineActive && _windowsPlaybackItem is not null)
+            {
+                ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
+            }
+
+            if (!_subtitleFiles.Any(existing => string.Equals(existing.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
+            {
+                _subtitleFiles.Add(file);
+            }
+
+            return true;
+        }
+
         if (IsLibVlcEngineActive && _mediaPlayer is not null)
         {
             var subtitleUri = new Uri(effectiveFile.Path).AbsoluteUri;
@@ -2732,13 +3219,47 @@ public sealed partial class HomePage : Page
     public async Task ApplySubtitleRendererAsync(string renderer)
     {
         SettingsService.Set(SettingsService.SubtitlesRenderer, renderer);
+
+        // Keep the PLAY-cue source in sync with the renderer: switching
+        // to engine rendering drops parsed cues and re-attaches the
+        // files natively; switching to PLAY rendering parses the first
+        // attached file into cues (AttachStoredSubtitlesToLibVlc and
+        // ConfigureWindowsCaptionTracks both suppress engine rendering
+        // while overlay cues are active).
+        if (!SettingsService.UsePlayCaptionStyle && _playOverlayCuesActive)
+        {
+            ClearPlayOverlayCues();
+            foreach (var file in _subtitleFiles.ToArray())
+            {
+                await AttachSubtitleFileAsync(file);
+            }
+        }
+        else if (SettingsService.UsePlayCaptionStyle && !_playOverlayCuesActive)
+        {
+            foreach (var file in _subtitleFiles.ToArray())
+            {
+                var effective = await PrepareSubtitleFileAsync(file);
+                if (await TryLoadPlayOverlayCuesAsync(effective))
+                {
+                    break;
+                }
+            }
+        }
+
         if (IsLibVlcEngineActive)
         {
             await RecreateLibVlcAsync();
         }
         else if (IsWindowsEngineActive)
         {
-            ApplyWindowsCaptionStyle();
+            if (_windowsPlaybackItem is not null)
+            {
+                ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
+            }
+            else
+            {
+                ApplyWindowsCaptionStyle();
+            }
         }
     }
 
@@ -2801,6 +3322,41 @@ public sealed partial class HomePage : Page
         {
             AppendTrackChoices(audioTracks, _mediaPlayer?.AudioTrackDescription, AudioTrack_Click);
         }
+        else if (IsWindowsEngineActive && _windowsPlaybackItem is not null)
+        {
+            var item = _windowsPlaybackItem;
+            var tracks = item.AudioTracks;
+            if (tracks is null || tracks.Count == 0)
+            {
+                audioTracks.Items.Add(new MenuFlyoutItem { Text = "No audio tracks available", IsEnabled = false });
+            }
+            else
+            {
+                for (var index = 0; index < tracks.Count; index++)
+                {
+                    var track = tracks[index];
+                    var name = !string.IsNullOrWhiteSpace(track.Label) ? track.Label
+                        : !string.IsNullOrWhiteSpace(track.Name) ? track.Name
+                        : $"Audio {index + 1}";
+                    var choice = new ToggleMenuFlyoutItem
+                    {
+                        Text = name,
+                        Tag = index,
+                        IsChecked = tracks.SelectedIndex == index
+                    };
+                    choice.Click += (_, _) =>
+                    {
+                        tracks.SelectedIndex = index;
+                        ShowPlaybackFeedback(
+                            $"Audio track: {name}",
+                            SettingsService.SubtitlesFeedbackShortcuts,
+                            SettingsService.SubtitlesFeedbackDuration,
+                            0.5);
+                    };
+                    audioTracks.Items.Add(choice);
+                }
+            }
+        }
         else
         {
             AppendTrackChoices(audioTracks, null, AudioTrack_Click);
@@ -2820,6 +3376,43 @@ public sealed partial class HomePage : Page
         if (IsLibVlcEngineActive)
         {
             AppendTrackChoices(videoTracks, _mediaPlayer?.VideoTrackDescription, VideoTrack_Click);
+        }
+        else if (IsWindowsEngineActive && _windowsPlaybackItem is not null)
+        {
+            var item = _windowsPlaybackItem;
+            var tracks = item.VideoTracks;
+            if (tracks is null || tracks.Count == 0)
+            {
+                videoTracks.Items.Add(new MenuFlyoutItem { Text = "No video tracks available", IsEnabled = false });
+            }
+            else
+            {
+                for (var index = 0; index < tracks.Count; index++)
+                {
+                    var track = tracks[index];
+                    var name = !string.IsNullOrWhiteSpace(track.Label) ? track.Label
+                        : !string.IsNullOrWhiteSpace(track.Name) ? track.Name
+                        : $"Video {index + 1}";
+                    var choice = new ToggleMenuFlyoutItem
+                    {
+                        Text = name,
+                        Tag = index,
+                        IsChecked = tracks.SelectedIndex == index
+                    };
+                    var capturedIndex = index;
+                    var capturedName = name;
+                    choice.Click += (_, _) =>
+                    {
+                        tracks.SelectedIndex = capturedIndex;
+                        ShowPlaybackFeedback(
+                            $"Video track: {capturedName}",
+                            SettingsService.SubtitlesFeedbackShortcuts,
+                            SettingsService.SubtitlesFeedbackDuration,
+                            0.5);
+                    };
+                    videoTracks.Items.Add(choice);
+                }
+            }
         }
         else
         {
@@ -2850,6 +3443,23 @@ public sealed partial class HomePage : Page
             deinterlace.Items.Add(CreateMenuItem(mode.Item1, mode.Item2, Deinterlace_Click));
         }
         video.Items.Add(deinterlace);
+        var quality = new MenuFlyoutSubItem { Text = "Preferred quality" };
+        var currentQuality = SettingsService.Get(SettingsService.VideoPreferredQuality, "Best available");
+        foreach (var option in new[] { "Best available", "High", "Normal" })
+        {
+            var item = new ToggleMenuFlyoutItem
+            {
+                Text = option,
+                Tag = option,
+                IsChecked = string.Equals(currentQuality, option, StringComparison.OrdinalIgnoreCase)
+            };
+            item.Click += PreferredQuality_Click;
+            quality.Items.Add(item);
+        }
+        video.Items.Add(quality);
+        var enhancements = new MenuFlyoutItem { Text = "Video enhancements…" };
+        enhancements.Click += VideoEnhancements_Click;
+        video.Items.Add(enhancements);
         video.Items.Add(CreateMenuItem("Take snapshot", TakeSnapshot_Click));
         flyout.Items.Add(video);
 
@@ -2879,6 +3489,147 @@ public sealed partial class HomePage : Page
     }
 
     private void ChooseSubtitleTrack_Click(object sender, RoutedEventArgs e) => SubtitlesButton_Click(SubtitlesButton, e);
+
+    /// <summary>Video enhancements flyout (modelled on Windows Media
+    /// Player's): master toggle, brightness/contrast sliders, advanced
+    /// reveals saturation/hue/gamma. Writes the same Video.* keys both
+    /// engines read, so the adjustment is engine-independent.</summary>
+    private async void VideoEnhancements_Click(object sender, RoutedEventArgs e)
+    {
+        var suppress = false;
+        var panel = new StackPanel { Spacing = 14, Width = 360 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Video enhancements",
+            FontSize = 20,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+        });
+        var masterRow = new Grid { ColumnSpacing = 8 };
+        masterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        masterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var masterLabel = new TextBlock { Text = "Enhancements", VerticalAlignment = VerticalAlignment.Center };
+        var master = new ToggleSwitch { HorizontalAlignment = HorizontalAlignment.Right };
+        Grid.SetColumn(master, 1);
+        masterRow.Children.Add(masterLabel);
+        masterRow.Children.Add(master);
+        panel.Children.Add(masterRow);
+
+        Slider MakeSlider(Panel host, string label, string key, double fallback, double min, double max)
+        {
+            var stack = new StackPanel { Spacing = 2 };
+            stack.Children.Add(new TextBlock { Text = label });
+            var slider = new Slider
+            {
+                Minimum = min,
+                Maximum = max,
+                Value = SettingsService.GetNumber(key, fallback)
+            };
+            AutomationProperties.SetName(slider, label);
+            slider.ValueChanged += (_, _) =>
+            {
+                if (suppress)
+                {
+                    return;
+                }
+
+                SettingsService.SetNumber(key, slider.Value);
+                master.IsOn = true;
+                ApplyVideoPictureSettings();
+            };
+            stack.Children.Add(slider);
+            host.Children.Add(stack);
+            return slider;
+        }
+
+        var brightness = MakeSlider(panel, "Brightness", SettingsService.VideoBrightness, 100, 0, 200);
+        var contrast = MakeSlider(panel, "Contrast", SettingsService.VideoContrast, 100, 0, 200);
+        var advancedPanel = new StackPanel { Spacing = 14, Visibility = Visibility.Collapsed };
+        var saturation = MakeSlider(advancedPanel, "Saturation", SettingsService.VideoSaturation, 100, 0, 300);
+        var hue = MakeSlider(advancedPanel, "Hue", SettingsService.VideoHue, 0, -180, 180);
+        var gamma = MakeSlider(advancedPanel, "Gamma", SettingsService.VideoGamma, 100, 10, 300);
+        panel.Children.Add(advancedPanel);
+
+        var advanced = new CheckBox { Content = "Show advanced options" };
+        advanced.Checked += (_, _) => advancedPanel.Visibility = Visibility.Visible;
+        advanced.Unchecked += (_, _) => advancedPanel.Visibility = Visibility.Collapsed;
+        panel.Children.Add(advanced);
+
+        var footer = new Grid { ColumnSpacing = 8 };
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var reset = new Button { Content = "Reset" };
+        reset.Click += (_, _) =>
+        {
+            suppress = true;
+            foreach (var (slider, value) in new[] { (brightness, 100.0), (contrast, 100.0), (saturation, 100.0), (hue, 0.0), (gamma, 100.0) })
+            {
+                slider.Value = value;
+            }
+
+            suppress = false;
+            SettingsService.SetNumber(SettingsService.VideoBrightness, 100);
+            SettingsService.SetNumber(SettingsService.VideoContrast, 100);
+            SettingsService.SetNumber(SettingsService.VideoSaturation, 100);
+            SettingsService.SetNumber(SettingsService.VideoHue, 0);
+            SettingsService.SetNumber(SettingsService.VideoGamma, 100);
+            ApplyVideoPictureSettings();
+        };
+        Grid.SetColumn(reset, 0);
+        footer.Children.Add(reset);
+        panel.Children.Add(footer);
+
+        suppress = true;
+        master.IsOn = SettingsService.GetNumber(SettingsService.VideoBrightness, 100) != 100
+            || SettingsService.GetNumber(SettingsService.VideoContrast, 100) != 100
+            || SettingsService.GetNumber(SettingsService.VideoSaturation, 100) != 100
+            || SettingsService.GetNumber(SettingsService.VideoHue, 0) != 0
+            || SettingsService.GetNumber(SettingsService.VideoGamma, 100) != 100;
+        suppress = false;
+        master.Toggled += (_, _) =>
+        {
+            if (suppress)
+            {
+                return;
+            }
+
+            if (!master.IsOn)
+            {
+                suppress = true;
+                brightness.Value = 100;
+                contrast.Value = 100;
+                saturation.Value = 100;
+                hue.Value = 0;
+                gamma.Value = 100;
+                suppress = false;
+                SettingsService.SetNumber(SettingsService.VideoBrightness, 100);
+                SettingsService.SetNumber(SettingsService.VideoContrast, 100);
+                SettingsService.SetNumber(SettingsService.VideoSaturation, 100);
+                SettingsService.SetNumber(SettingsService.VideoHue, 0);
+                SettingsService.SetNumber(SettingsService.VideoGamma, 100);
+            }
+
+            ApplyVideoPictureSettings();
+        };
+
+        // Same material path as the working menu flyouts: presenter
+        // metrics from PlayOpaqueFlyoutPresenterStyle, material installed
+        // by PlayGlass on the realized presenter's template-root Border
+        // (found by walking up from this content panel). A bare Flyout
+        // presenter is transparent over video and washes out.
+        panel.Margin = new Thickness(16);
+        var flyout = new Flyout
+        {
+            Content = panel,
+            FlyoutPresenterStyle = (Style)Application.Current.Resources["PlayOpaqueFlyoutPresenterStyle"]
+        };
+        flyout.Opened += (_, _) =>
+        {
+            PlayGlass.ApplyToPresenter(panel);
+            panel.UpdateLayout();
+        };
+        flyout.ShowAt(sender as FrameworkElement ?? this);
+        await Task.CompletedTask;
+    }
 
     private void PlaybackRate_Click(object sender, RoutedEventArgs e)
     {
@@ -2966,43 +3717,105 @@ public sealed partial class HomePage : Page
 
     private void AudioDelay_Click(object sender, RoutedEventArgs e)
     {
-        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: long delta } && _mediaPlayer is not null)
+        if (sender is not MenuFlyoutItem { Tag: long delta })
         {
-            _mediaPlayer.SetAudioDelay(_mediaPlayer.AudioDelay + delta);
+            return;
+        }
+
+        var seconds = SettingsService.GetAudioDelaySeconds() + delta / 1_000_000.0;
+        SettingsService.SetNumber(SettingsService.AudioDelay, seconds);
+        if (IsWindowsEngineActive)
+        {
+            ApplyWindowsAudioEffects(_windowsMediaPlayer, force: true);
+        }
+        else if (_mediaPlayer is not null)
+        {
+            _mediaPlayer.SetAudioDelay((long)Math.Round(seconds * 1_000_000));
         }
     }
 
     private void AspectRatio_Click(object sender, RoutedEventArgs e)
     {
-        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: string ratio } && _mediaPlayer is not null)
+        if (sender is not MenuFlyoutItem { Tag: string ratio })
         {
-            _mediaPlayer.AspectRatio = string.IsNullOrEmpty(ratio) ? null : ratio;
+            return;
         }
+
+        SettingsService.Set(
+            SettingsService.VideoAspectRatio,
+            string.IsNullOrEmpty(ratio) ? "Automatic" : ratio);
+        ApplyVideoPictureSettings();
     }
 
     private void Crop_Click(object sender, RoutedEventArgs e)
     {
-        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: string geometry } && _mediaPlayer is not null)
+        if (sender is not MenuFlyoutItem { Tag: string geometry })
         {
-            _mediaPlayer.CropGeometry = geometry;
-            SettingsService.Set(SettingsService.VideoCrop, string.IsNullOrEmpty(geometry) ? "None" : geometry);
+            return;
         }
+
+        SettingsService.Set(SettingsService.VideoCrop, string.IsNullOrEmpty(geometry) ? "None" : geometry);
+        ApplyVideoPictureSettings();
     }
 
     private void Zoom_Click(object sender, RoutedEventArgs e)
     {
-        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: float scale } && _mediaPlayer is not null)
+        if (sender is not MenuFlyoutItem { Tag: float scale })
         {
+            return;
+        }
+
+        var zoom = scale switch
+        {
+            0f => "Fit",
+            0.5f => "Fill",
+            1f => "Fit",
+            2f => "Fill",
+            _ => "Fit"
+        };
+        SettingsService.Set(SettingsService.VideoZoom, zoom);
+        if (IsLibVlcEngineActive && _mediaPlayer is not null)
+        {
+            // Preserve the exact menu scale on libVLC; the persisted
+            // Fit/Fill setting drives the Windows framing box.
             _mediaPlayer.Scale = scale;
         }
+
+        ApplyVideoPictureSettings();
+    }
+
+    private async void PreferredQuality_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem { Tag: string quality })
+        {
+            return;
+        }
+
+        SettingsService.Set(SettingsService.VideoPreferredQuality, quality);
+        // Both engines read this key at source creation (libVLC
+        // --adaptive-logic, Windows ABR preferences), so restart the
+        // current source for it to take effect.
+        await RestartCurrentSourceAsync();
     }
 
     private void Deinterlace_Click(object sender, RoutedEventArgs e)
     {
-        if (IsLibVlcEngineActive && sender is MenuFlyoutItem { Tag: string mode })
+        if (sender is not MenuFlyoutItem { Tag: string mode })
         {
-            _mediaPlayer?.SetDeinterlace(mode);
+            return;
         }
+
+        SettingsService.Set(SettingsService.VideoDeinterlace, mode.Equals("off", StringComparison.OrdinalIgnoreCase)
+            ? "Off"
+            : "On");
+        SettingsService.Set(SettingsService.VideoDeinterlaceMethod, mode switch
+        {
+            "blend" => "Linear",
+            "yadif" => "Yadif",
+            "bob" => "Bob",
+            _ => "Automatic"
+        });
+        ApplyVideoPictureSettings();
     }
 
     private void AttachMediaPlayerEvents()
@@ -3022,6 +3835,20 @@ public sealed partial class HomePage : Page
         _mediaPlayer.Playing += MediaPlayer_Playing;
         _mediaPlayer.Paused += MediaPlayer_Paused;
         _mediaPlayer.Stopped += MediaPlayer_Stopped;
+    }
+
+    private void DetachMediaPlayerEvents()
+    {
+        if (_mediaPlayer is null)
+        {
+            return;
+        }
+
+        _mediaPlayer.EncounteredError -= MediaPlayer_EncounteredError;
+        _mediaPlayer.EndReached -= MediaPlayer_EndReached;
+        _mediaPlayer.Playing -= MediaPlayer_Playing;
+        _mediaPlayer.Paused -= MediaPlayer_Paused;
+        _mediaPlayer.Stopped -= MediaPlayer_Stopped;
     }
 
     private void MediaPlayer_Playing(object? sender, EventArgs args)
@@ -3418,10 +4245,37 @@ public sealed partial class HomePage : Page
             case SettingsService.SubtitlesBackgroundColor:
             case SettingsService.SubtitlesBackgroundOpacity:
             case SettingsService.SubtitlesMonospaceFont:
+            case SettingsService.SubtitlesShadow:
+            case SettingsService.SubtitlesShadowColor:
+            case SettingsService.SubtitlesShadowDistance:
+            case SettingsService.SubtitlesShadowAngle:
+            case SettingsService.SubtitlesVerticalPosition:
+            case SettingsService.SubtitlesTextDirection:
+            case SettingsService.SubtitlesSizeValues:
                 if (IsWindowsEngineActive)
                 {
                     ApplyWindowsCaptionStyle();
+                    // PlatformPresented captions can't be restyled live;
+                    // reconfigure so the overlay (when selected) picks
+                    // the new values up immediately.
+                    if (_windowsPlaybackItem is not null)
+                    {
+                        ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
+                    }
                 }
+                break;
+            // Engine-parity live re-apply: picture adjustments, clock
+            // sync, and the audio DSP bundle now reach the Windows
+            // engine as well as libVLC (see ApplySettingsAsync tail).
+            case SettingsService.VideoHue:
+            case SettingsService.VideoBrightness:
+            case SettingsService.VideoContrast:
+            case SettingsService.VideoSaturation:
+            case SettingsService.VideoGamma:
+                ApplyVideoPictureSettings();
+                break;
+            case SettingsService.PerformanceClockSynchro:
+            case SettingsService.PerformanceClockJitter:
                 break;
             case SettingsService.VideoAspectRatio:
             case SettingsService.VideoCrop:
@@ -3463,10 +4317,14 @@ public sealed partial class HomePage : Page
             {
                 ApplyWindowsAudioEffects(_windowsMediaPlayer, force: true);
             }
-            else
+            else if (!IsWindowsEngineActive)
             {
                 await RecreateLibVlcAsync();
             }
+
+            // On the Windows engine the option takes effect at the next
+            // libVLC start (or via the live DSP/caption paths above);
+            // recreating here froze and crashed the app.
         }
     }
 
@@ -3606,14 +4464,15 @@ public sealed partial class HomePage : Page
         or SettingsService.NetworkVerifyCertificates or SettingsService.NetworkBuffering
         or SettingsService.PlaybackTimeShiftFolder or SettingsService.PlaybackTimeShiftGranularity
         or SettingsService.PerformanceHardwareDecoding or SettingsService.PerformanceDecodingThreads
-        or SettingsService.SubtitlesFont or SettingsService.SubtitlesFontSize or SettingsService.SubtitlesBold
-        or SettingsService.SubtitlesTextColor or SettingsService.SubtitlesTextOpacity
-        or SettingsService.SubtitlesOutlineColor or SettingsService.SubtitlesBackground
-        or SettingsService.SubtitlesBackgroundColor or SettingsService.SubtitlesBackgroundOpacity
-        or SettingsService.SubtitlesVerticalPosition
-        or SettingsService.SubtitlesTextEncoding or SettingsService.SubtitlesSizeValues
-        or SettingsService.SubtitlesShadow or SettingsService.SubtitlesShadowColor
-        or SettingsService.SubtitlesShadowDistance or SettingsService.SubtitlesIgnoreAssStyling
+        or SettingsService.PerformancePostProcessing or SettingsService.PerformanceSkipLoopFilter
+        or SettingsService.PerformanceDropFrames or SettingsService.PerformanceDecoder
+        or SettingsService.PerformanceClockSynchro or SettingsService.PerformanceClockJitter
+        // Subtitle appearance keys intentionally absent: they live-apply
+        // (Windows overlay / libVLC next-source) and must NOT trigger a
+        // full engine recreate on every slider tick — that freeze and
+        // crash was the bug.
+        or SettingsService.SubtitlesTextEncoding
+        or SettingsService.SubtitlesIgnoreAssStyling
         or SettingsService.AudioEqualizer or SettingsService.AudioEqualizerTwoPass
         or SettingsService.AudioNormalizeLoudness or SettingsService.AudioNormalizeTarget
         or SettingsService.AudioNightMode or SettingsService.AudioReplayGain
@@ -3711,10 +4570,127 @@ public sealed partial class HomePage : Page
         await Task.CompletedTask;
     }
 
+    // Snapshot of the last Windows video-effect configuration, mirroring
+    // the audio effect's de-duplication so re-applying unchanged
+    // settings doesn't rebuild the pipeline every timer tick.
+    private string? _windowsVideoEffectSettings;
+
+    // RemoveAllEffects clears BOTH PLAY effects, so they are always
+    // (re)installed together in one sequenced pass below: audio first,
+    // video second, no mutual recursion.
+    private bool _applyingWindowsEffects;
+
+    private (string Snapshot, PropertySet Configuration, bool Enabled) WindowsVideoEffectSettings()
+    {
+        var hue = SettingsService.GetNumber(SettingsService.VideoHue, 0);
+        var brightness = SettingsService.GetNumber(SettingsService.VideoBrightness, 100) / 100.0;
+        var contrast = SettingsService.GetNumber(SettingsService.VideoContrast, 100) / 100.0;
+        var saturation = SettingsService.GetNumber(SettingsService.VideoSaturation, 100) / 100.0;
+        var gamma = SettingsService.GetNumber(SettingsService.VideoGamma, 100) / 100.0;
+        var deinterlaceMode = SettingsService.GetDeinterlaceMode() switch
+        {
+            null => 0,
+            "bob" => 1,
+            "linear" => 2,
+            // YADIF-lite: temporal-spatial median in PLAY's CPU effect
+            // (one frame of history). libVLC keeps true YADIF through
+            // SetDeinterlace; this is the Windows-engine equivalent.
+            "yadif" => 3,
+            // Auto: the effect itself detects weave combing per frame
+            // and only then applies YADIF-lite, so progressive content
+            // passes through untouched.
+            "auto" => 4,
+            _ => 0
+        };
+        var enabled = Math.Abs(hue) > 0.01
+            || Math.Abs(brightness - 1) > 0.001
+            || Math.Abs(contrast - 1) > 0.001
+            || Math.Abs(saturation - 1) > 0.001
+            || Math.Abs(gamma - 1) > 0.001
+            || deinterlaceMode != 0;
+        var snapshot = $"{hue:F3}|{brightness:F4}|{contrast:F4}|{saturation:F4}|{gamma:F4}|{deinterlaceMode}|{enabled}";
+        var configuration = new PropertySet
+        {
+            ["hue"] = (float)(hue >= 360 ? 180 : hue),
+            ["brightness"] = (float)brightness,
+            ["contrast"] = (float)contrast,
+            ["saturation"] = (float)saturation,
+            ["gamma"] = (float)gamma,
+            ["deinterlace"] = deinterlaceMode,
+            ["enabled"] = enabled
+        };
+        return (snapshot, configuration, enabled);
+    }
+
+    /// <summary>Reinstalls PLAY's Windows audio + video effects together
+    /// (either side may be disabled, in which case it is simply omitted).</summary>
+    private void ApplyWindowsEffectsTogether(bool forceVideo = false)
+    {
+        var player = _windowsMediaPlayer;
+        if (player is null || _applyingWindowsEffects)
+        {
+            return;
+        }
+
+        _applyingWindowsEffects = true;
+        try
+        {
+            var audioSettings = AudioSettingsBridge.Current();
+            var audioJson = audioSettings.HasProcessing ? audioSettings.ToJson() : string.Empty;
+            var (videoSnapshot, videoConfiguration, videoEnabled) = WindowsVideoEffectSettings();
+            var audioUnchanged = string.Equals(audioJson, _windowsAudioEffectSettings, StringComparison.Ordinal);
+            var videoUnchanged = string.Equals(videoSnapshot, _windowsVideoEffectSettings, StringComparison.Ordinal);
+            if (!forceVideo && audioUnchanged && videoUnchanged)
+            {
+                return;
+            }
+
+            try
+            {
+                player.RemoveAllEffects();
+                if (audioJson.Length > 0)
+                {
+                    player.AddAudioEffect(
+                        "PlayAudioEffects.PlayAudioEffect",
+                        true,
+                        new PropertySet { ["settings"] = audioJson });
+                }
+
+                if (videoEnabled)
+                {
+                    player.AddVideoEffect(
+                        "PlayAudioEffects.PlayVideoEffect", false, videoConfiguration);
+                }
+            }
+            catch (Exception effectException)
+            {
+                // Fail-soft: effect registration must never take
+                // playback (or the UI thread) down with it.
+                AppLogger.Log("Warning", $"Windows effect registration failed: {effectException.Message}");
+            }
+
+            _windowsAudioEffectSettings = audioJson;
+            _windowsVideoEffectSettings = videoSnapshot;
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Windows effects could not be applied: {exception.Message}");
+            _windowsAudioEffectSettings = null;
+            _windowsVideoEffectSettings = null;
+        }
+        finally
+        {
+            _applyingWindowsEffects = false;
+        }
+    }
+
+    private void ApplyWindowsVideoEffect() => ApplyWindowsEffectsTogether(forceVideo: true);
+
     public void ApplyVideoPictureSettings()
     {
         if (IsWindowsEngineActive)
         {
+            ApplyWindowsVideoEffect();
             ApplyWindowsVideoSettings();
             return;
         }
@@ -3828,6 +4804,7 @@ public sealed partial class HomePage : Page
         var availableWidth = PlaybackView.ActualWidth;
         var availableHeight = PlaybackView.ActualHeight;
         var aspect = (double)videoWidth / videoHeight;
+        AdaptLibraryPreviewHost(aspect);
         double width;
         double height;
 
@@ -3889,9 +4866,15 @@ public sealed partial class HomePage : Page
             var session = _windowsMediaPlayer?.PlaybackSession;
             var naturalWidth = session?.NaturalVideoWidth ?? 0;
             var naturalHeight = session?.NaturalVideoHeight ?? 0;
+            var monitorPar = ResolveVideoRatio(
+                SettingsService.Get(SettingsService.VideoMonitorPixelAspect, "1:1"), string.Empty) ?? 1.0;
             var naturalRatio = naturalWidth > 0 && naturalHeight > 0
-                ? (double)naturalWidth / naturalHeight
+                ? (double)naturalWidth / naturalHeight * monitorPar
                 : viewWidth / viewHeight;
+            if (naturalWidth > 0 && naturalHeight > 0)
+            {
+                AdaptLibraryPreviewHost(naturalRatio);
+            }
 
             var aspect = ResolveVideoRatio(
                 SettingsService.Get(SettingsService.VideoAspectRatio, "Automatic"),
@@ -3981,7 +4964,11 @@ public sealed partial class HomePage : Page
         var audioFile = item is not null
             ? IsAudioItem(item)
             : IsSupportedAudioType(_currentFile.FileType);
-        var audioOnly = audioFile;
+        // Video.EnableVideo=Off makes the Windows engine audio-only too
+        // (libVLC gets --no-video); the surface hides and transport
+        // switches to the audio layout.
+        var videoEnabled = SettingsService.IsOn(SettingsService.VideoEnable, true);
+        var audioOnly = audioFile || !videoEnabled;
 
         _isAudioPlayback = audioOnly;
         AudioPlaybackSurface.Visibility = audioOnly ? Visibility.Visible : Visibility.Collapsed;
@@ -4043,15 +5030,11 @@ public sealed partial class HomePage : Page
 
     public void ApplyEqualizer()
     {
-        // EQ is an audio-player feature; never apply it to video playback.
-        if (!_isAudioPlayback)
+        // Engine parity: the audio DSP chain applies during video
+        // playback too (both engines), not just for audio files.
+        if (IsWindowsEngineActive)
         {
-            _mediaPlayer?.UnsetEqualizer();
-            if (IsWindowsEngineActive)
-            {
-                ApplyWindowsAudioEffects(_windowsMediaPlayer, force: true);
-            }
-
+            ApplyWindowsAudioEffects(_windowsMediaPlayer, force: true);
             return;
         }
 
@@ -4107,6 +5090,15 @@ public sealed partial class HomePage : Page
     /// <summary>Applies the audio delay from the Tracks settings to the running player.</summary>
     public void ApplyAudioDelayToEngine()
     {
+        if (IsWindowsEngineActive)
+        {
+            // App-owned delay lives in the shared DSP chain
+            // (AudioSettingsBridge wires Audio.Delay into it), so the
+            // Windows engine gets exactly the same delay as libVLC.
+            ApplyWindowsAudioEffects(_windowsMediaPlayer, force: true);
+            return;
+        }
+
         if (_mediaPlayer is null)
         {
             return;
@@ -4114,6 +5106,9 @@ public sealed partial class HomePage : Page
 
         try
         {
+            // libVLC has its own delay too, but routing through the
+            // shared DSP snapshot would double-apply. Keep libVLC's
+            // native delay here; the Windows path uses the DSP buffer.
             _mediaPlayer.SetAudioDelay(
                 (long)(SettingsService.GetAudioDelaySeconds() * 1_000_000));
         }
@@ -4129,9 +5124,52 @@ public sealed partial class HomePage : Page
     /// </summary>
     public async Task ShowAudioTrackDialogAsync()
     {
+        if (IsWindowsEngineActive && _windowsPlaybackItem is not null)
+        {
+            var item = _windowsPlaybackItem;
+            var winTracks = item.AudioTracks;
+            if (winTracks is null || winTracks.Count == 0)
+            {
+                await ShowActionDialogAsync("Audio track", "This media has no selectable audio tracks.");
+                return;
+            }
+
+            var names = new List<string>();
+            for (var index = 0; index < winTracks.Count; index++)
+            {
+                var track = winTracks[index];
+                names.Add(!string.IsNullOrWhiteSpace(track.Label) ? track.Label
+                    : !string.IsNullOrWhiteSpace(track.Name) ? track.Name
+                    : $"Audio {index + 1}");
+            }
+
+            var winCombo = new ComboBox
+            {
+                ItemsSource = names,
+                SelectedIndex = Math.Clamp(winTracks.SelectedIndex, 0, names.Count - 1),
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            var winDialog = new ContentDialog
+            {
+                Title = "Audio track",
+                Content = winCombo,
+                PrimaryButtonText = "Apply",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = DialogXamlRoot
+            };
+            if (await winDialog.ShowAsync() == ContentDialogResult.Primary
+                && winCombo.SelectedIndex >= 0)
+            {
+                winTracks.SelectedIndex = winCombo.SelectedIndex;
+            }
+
+            return;
+        }
+
         if (!IsLibVlcEngineActive || _mediaPlayer is null)
         {
-            await ShowActionDialogAsync("Audio track", "Audio track selection is available while libVLC is playing.");
+            await ShowActionDialogAsync("Audio track", "Audio track selection is available while a player is active.");
             return;
         }
 
@@ -4321,61 +5359,23 @@ public sealed partial class HomePage : Page
     /// </summary>
     private void ApplyWindowsAudioEffects(WinMediaPlayer? player, bool force = false)
     {
-        if (player is null)
+        if (player is null || !WindowsAudioEffectsEnabled)
         {
             return;
         }
 
-        // Audio DSP is an audio-player feature; strip it for video playback.
-        if (!_isAudioPlayback)
-        {
-            try
-            {
-                player.RemoveAllEffects();
-                _windowsAudioEffectSettings = null;
-            }
-            catch (Exception)
-            {
-                // Best effort cleanup.
-            }
-
-            return;
-        }
-
-        if (!WindowsAudioEffectsEnabled)
-        {
-            return;
-        }
-
-        try
+        if (!force)
         {
             var settings = AudioSettingsBridge.Current();
             var json = settings.HasProcessing ? settings.ToJson() : string.Empty;
-            if (!force && string.Equals(json, _windowsAudioEffectSettings, StringComparison.Ordinal))
+            if (string.Equals(json, _windowsAudioEffectSettings, StringComparison.Ordinal))
             {
                 return;
             }
-
-            player.RemoveAllEffects();
-            _windowsAudioEffectSettings = null;
-            if (json.Length == 0)
-            {
-                AppLogger.Log("Info", "Windows audio effect skipped: no processing enabled.");
-                return;
-            }
-
-            var configuration = new PropertySet
-            {
-                ["settings"] = json
-            };
-            player.AddAudioEffect("PlayAudioEffects.PlayAudioEffect", true, configuration);
-            _windowsAudioEffectSettings = json;
-            AppLogger.Log("Info", $"Windows audio effect added ({json.Length} bytes).");
         }
-        catch (Exception exception)
-        {
-            AppLogger.Log("Error", $"Windows audio effects could not be applied: {exception.Message} (0x{exception.HResult:X8})");
-        }
+
+        // Single sequenced reinstall keeps the video effect alive too.
+        ApplyWindowsEffectsTogether(forceVideo: force);
     }
 
     /// <summary>
@@ -4975,10 +5975,16 @@ public sealed partial class HomePage : Page
 
         // libVLC's hardware-accelerated 3D output cannot always hand back a
         // frame, and the Windows engine has no capture API of its own. Grabbing
-        // the frame from the file itself works for both.
+        // the frame from the file itself works for both local files; for
+        // streams (no local file) capture the rendered surface instead.
         if (!saved)
         {
             saved = await SaveSnapshotFromFileAsync(path, isJpeg, width, height);
+        }
+
+        if (!saved)
+        {
+            saved = await SaveSnapshotFromSurfaceAsync(path, isJpeg, width, height);
         }
 
         if (!saved)
@@ -5028,6 +6034,82 @@ public sealed partial class HomePage : Page
         }
     }
 
+
+    /// <summary>Captures the currently displayed frame from the playback
+    /// surface. Engine-independent fallback for streams/network sources
+    /// that have no local file to decode from.</summary>
+    private async Task<bool> SaveSnapshotFromSurfaceAsync(string path, bool isJpeg, uint width, uint height)
+    {
+        try
+        {
+            if (PlaybackView.ActualWidth <= 0 || PlaybackView.ActualHeight <= 0)
+            {
+                return false;
+            }
+
+            var capture = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+            await capture.RenderAsync(PlaybackView);
+            var pixelBuffer = await capture.GetPixelsAsync();
+            var pixelBytes = new byte[pixelBuffer.Length];
+            using (var reader = Windows.Storage.Streams.DataReader.FromBuffer(pixelBuffer))
+            {
+                reader.ReadBytes(pixelBytes);
+            }
+
+            var software = new Windows.Graphics.Imaging.SoftwareBitmap(
+                Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+                (int)capture.PixelWidth,
+                (int)capture.PixelHeight,
+                Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
+            using (var buffer = software.LockBuffer(Windows.Graphics.Imaging.BitmapBufferAccessMode.Write))
+            {
+                var reference = buffer.CreateReference();
+                unsafe
+                {
+                    ((IMemoryBufferByteAccess_Snapshot)reference).GetBuffer(out var data, out var capacity);
+                    if (data is null || capacity == 0)
+                    {
+                        return false;
+                    }
+
+                    var writable = new Span<byte>(data, (int)capacity);
+                    pixelBytes.AsSpan(0, Math.Min(writable.Length, pixelBytes.Length)).CopyTo(writable);
+                }
+            }
+
+            var directory = System.IO.Path.GetDirectoryName(path);
+            if (string.IsNullOrWhiteSpace(directory))
+            {
+                return false;
+            }
+
+            var folder = await StorageFolder.GetFolderFromPathAsync(directory);
+            var file = await folder.CreateFileAsync(
+                System.IO.Path.GetFileName(path), CreationCollisionOption.ReplaceExisting);
+            using (var output = await file.OpenAsync(FileAccessMode.ReadWrite))
+            {
+                var fileEncoder = await BitmapEncoder.CreateAsync(
+                    isJpeg ? BitmapEncoder.JpegEncoderId : BitmapEncoder.PngEncoderId, output);
+                fileEncoder.SetSoftwareBitmap(software);
+                await fileEncoder.FlushAsync();
+            }
+
+            return true;
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"The displayed frame could not be captured: {exception.Message}");
+            return false;
+        }
+    }
+
+    [System.Runtime.InteropServices.ComImport]
+    [System.Runtime.InteropServices.Guid("5B0D3235-4DBA-4D44-865E-8F1D0E4FD04D")]
+    [System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    private unsafe interface IMemoryBufferByteAccess_Snapshot
+    {
+        void GetBuffer(out byte* buffer, out uint capacity);
+    }
 
     /// <summary>
     /// Renders the frame at the current position from the source file. This is
@@ -5653,8 +6735,7 @@ public sealed partial class HomePage : Page
         _selfAppUserModelId ??= GetSelfAppUserModelId();
         if (string.IsNullOrWhiteSpace(_selfAppUserModelId))
         {
-            return appUserModelId.Contains("VLCFluent", StringComparison.OrdinalIgnoreCase)
-                || appUserModelId.Contains("PLAY", StringComparison.Ordinal);
+            return appUserModelId.Contains("PLAY", StringComparison.Ordinal);
         }
 
         return appUserModelId.StartsWith(_selfAppUserModelId, StringComparison.OrdinalIgnoreCase);
@@ -5862,7 +6943,9 @@ public sealed partial class HomePage : Page
                 // Surface teardown is best effort; creation below replaces it.
             }
 
+            try { DetachMediaPlayerEvents(); } catch (Exception) { }
             try { _mediaPlayer.Stop(); } catch (Exception) { }
+            try { _currentMedia?.Dispose(); } catch (Exception) { }
             try { _mediaPlayer.Dispose(); } catch (Exception) { }
             try { _libVLC.Dispose(); } catch (Exception) { }
             _mediaPlayer = null;
@@ -5878,10 +6961,15 @@ public sealed partial class HomePage : Page
             _windowsPlayerElement.SetMediaPlayer(null);
             _windowsPlayerElement.SetMediaPlayer(_windowsMediaPlayer);
             _windowsPlayerElement.UpdateLayout();
+            // The surface was unloaded (Settings round-trip / PiP move):
+            // resume if we were playing, and re-apply placement so the
+            // picture fills the new host instead of staying black.
             if (shouldResume && !IsPlaybackPlaying)
             {
                 _windowsMediaPlayer.Play();
             }
+
+            ApplyVideoSurfacePlacement();
         }
     }
 
@@ -6050,6 +7138,15 @@ public sealed partial class HomePage : Page
         {
             var presenter = OverlappedPresenter.Create();
             presenter.IsResizable = true;
+            try
+            {
+                presenter.SetBorderAndTitleBar(false, false);
+            }
+            catch (Exception)
+            {
+                // Older SDKs keep the standard frame.
+            }
+
             presenter.IsAlwaysOnTop = true;
             presenter.IsMaximizable = false;
             presenter.IsMinimizable = false;
@@ -9678,30 +10775,63 @@ public sealed partial class HomePage : Page
                 RestartLibVlcPlaybackAt(restart.PositionMs);
                 if (!restart.Resume && _mediaPlayer is not null)
                 {
-                    try
+                    // Pausing immediately races first-frame render and
+                    // leaves a black preview. Let it play briefly so a
+                    // frame lands on the fresh surface, then pause —
+                    // unless the user pressed play/pause in the meantime.
+                    var player = _mediaPlayer;
+                    var serial = _transportToggleSerial;
+                    DispatcherQueue.TryEnqueue(async () =>
                     {
-                        _mediaPlayer.SetPause(true);
-                    }
-                    catch (Exception)
-                    {
-                        if (_mediaPlayer.IsPlaying)
+                        await Task.Delay(500);
+                        if (serial != _transportToggleSerial
+                            || !ReferenceEquals(_mediaPlayer, player))
                         {
-                            _mediaPlayer.Pause();
+                            return;
                         }
-                    }
+
+                        try
+                        {
+                            player.SetPause(true);
+                        }
+                        catch (Exception)
+                        {
+                            if (player.IsPlaying)
+                            {
+                                player.Pause();
+                            }
+                        }
+                    });
                 }
             }
             else if (_pendingFile is StorageFile pendingFile)
             {
                 _pendingFile = null;
-                PlayMediaFile(pendingFile);
+                // A pending file stashed by a recording restart must stay
+                // on libVLC: PlayMediaFile would re-resolve to the
+                // preferred (Windows) engine and silently drop recording.
+                if (_isRecording && _libVLC is not null)
+                {
+                    StartPlayback(new Media(_libVLC, pendingFile.Path, FromType.FromPath));
+                }
+                else
+                {
+                    PlayMediaFile(pendingFile);
+                }
             }
             else if (_pendingNetworkUri is Uri pendingUri)
             {
                 var title = _pendingNetworkTitle ?? pendingUri.Host;
                 _pendingNetworkUri = null;
                 _pendingNetworkTitle = null;
-                PlayNetworkUri(pendingUri, title);
+                if (_isRecording && _libVLC is not null)
+                {
+                    StartPlayback(new Media(_libVLC, pendingUri.AbsoluteUri, FromType.FromLocation));
+                }
+                else
+                {
+                    PlayNetworkUri(pendingUri, title);
+                }
             }
             UpdateTransportAvailability();
         }
@@ -9738,6 +10868,32 @@ public sealed partial class HomePage : Page
         ApplyPlaybackStateFromSettings();
         await PrepareSmartResumeAsync();
         UpdateLibraryNowPlayingBar();
+        // Returning from Settings (navigation unload/load): the live
+        // preview surface lost its swapchain/element attachment while
+        // unloaded. Re-place and rebind it so the Now Playing preview
+        // doesn't stay black.
+        if (HasPlaybackSource && !_isAudioPlayback && !_isPictureInPicture)
+        {
+            var wasPlaying = IsPlaybackPlaying;
+            var positionMs = CurrentPositionMs;
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                PositionPlaybackViewInLibraryPreview();
+                if (PlaybackView.Parent == LibraryPreviewHost)
+                {
+                    RebindVideoSurfaces(wasPlaying, positionMs);
+                    // Unload destroyed the swapchain/element surface and
+                    // paused playback; rebind alone only reattaches the
+                    // (paused) player, leaving the preview black. Resume
+                    // explicitly when we were playing before unload.
+                    ShowActiveVideoSurface();
+                    if (wasPlaying && !IsPlaybackPlaying)
+                    {
+                        ResumeCurrentPlayback();
+                    }
+                }
+            });
+        }
     }
 
     private void HomePage_Unloaded(object sender, RoutedEventArgs e)
@@ -9746,6 +10902,11 @@ public sealed partial class HomePage : Page
         _overlayTimer?.Stop();
         _seekThumbnailTimer?.Stop();
         _otherAudioTimer?.Stop();
+        // Navigation unload (e.g. Settings round-trip) is NOT window
+        // close: pause the Windows player but keep player/element
+        // alive — disposing here left the library preview black on
+        // return (nothing recreated it). True disposal happens from
+        // DisposePlaybackEngines on window close.
         _windowsMediaPlayer?.Pause();
         // libVLC must pause too: letting it decode into the unloaded
         // VideoView destroys its swapchain, after which the player stops
@@ -9827,6 +10988,25 @@ public sealed partial class HomePage : Page
         _mediaSession = null;
         _trackPopup?.Dispose();
         _trackPopup = null;
+        // True window close: fully tear down both engines so no audio
+        // can outlive the window (navigation unload must NOT do this).
+        try
+        {
+            DetachMediaPlayerEvents();
+            _mediaPlayer?.Stop();
+            _currentMedia?.Dispose();
+            _currentMedia = null;
+            (_mediaPlayer as IDisposable)?.Dispose();
+            _mediaPlayer = null;
+            (_libVLC as IDisposable)?.Dispose();
+            _libVLC = null;
+        }
+        catch (Exception)
+        {
+            // Best-effort teardown on close.
+        }
+
+        ClearWindowsPlayback(disposePlayer: true);
     }
 
     private void PublishMediaSessionMetadata(StorageFile file, MediaItem? item)
@@ -10156,6 +11336,7 @@ public sealed partial class HomePage : Page
     private void PlaybackTimer_Tick(DispatcherQueueTimer sender, object args)
     {
         UpdatePlaybackTimeline();
+        UpdatePlayOverlayCues();
         if (HasPlaybackSource)
         {
             UpdateLibraryCardProgress();
@@ -10197,7 +11378,99 @@ public sealed partial class HomePage : Page
 
     private void LibraryPreviewHost_SizeChanged(object sender, SizeChangedEventArgs e)
     {
+        ApplyRoundedClip(LibraryPreviewHost, 12);
         PositionPlaybackViewInLibraryPreview();
+    }
+
+    private void AudioCoverBorder_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (sender is Border border)
+        {
+            ApplyRoundedClip(border, 0);
+        }
+    }
+
+    /// <summary>Keeps the library audio cover square and flush with the
+    /// card's top/bottom/left edges: its width tracks the card height
+    /// (driven by the right-hand detail column), so square artwork
+    /// fills it exactly with no cropping or letterboxing.</summary>
+    private void AudioNowPlayingCard_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Height > 10)
+        {
+            AudioNowPlayingCoverBorder.Width = Math.Max(0, e.NewSize.Height - 2);
+        }
+    }
+
+    /// <summary>Clips a border's content to its corner radius. A Border's
+    /// CornerRadius only rounds its own background; child surfaces (video,
+    /// cover art) paint square corners over it without an explicit clip.</summary>
+    private static void ApplyRoundedClip(Border border, double radius)
+    {
+        var width = border.ActualWidth;
+        var height = border.ActualHeight;
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        // WinUI's UIElement.Clip only accepts a RectangleGeometry (no
+        // rounded variant), so clip tightly to the border bounds: this
+        // stops oversized child surfaces (video/cover art) from painting
+        // past the border's rounded corners, which the Border itself
+        // clips when the child fits within it.
+        border.Clip = new RectangleGeometry
+        {
+            Rect = new Windows.Foundation.Rect(0, 0, width, height)
+        };
+    }
+
+    /// <summary>Records the current video's aspect and resizes the library
+    /// preview host to fit it (no letterbox bands for cinematic/portrait
+    /// frames). Safe to call on every placement pass: unchanged aspects
+    /// are ignored, so host resizes cannot loop.</summary>
+    private void AdaptLibraryPreviewHost(double aspect)
+    {
+        if (aspect <= 0 || double.IsNaN(aspect) || double.IsInfinity(aspect))
+        {
+            return;
+        }
+
+        if (Math.Abs(aspect - _libraryPreviewAspect) < 0.01)
+        {
+            return;
+        }
+
+        _libraryPreviewAspect = aspect;
+        ApplyLibraryPreviewSize();
+    }
+
+    private void ApplyLibraryPreviewSize()
+    {
+        var viewWidth = LibraryView.ActualWidth - 64;
+        if (viewWidth <= 200)
+        {
+            return;
+        }
+
+        var previewWidth = viewWidth >= 980 ? 288.0 : viewWidth >= 640 ? 216.0 : 0.0;
+        LibraryPreviewColumn.Width = new GridLength(previewWidth);
+        var width = previewWidth;
+        var height = previewWidth * 9.0 / 16.0;
+        if (previewWidth > 0 && _libraryPreviewAspect > 0)
+        {
+            height = previewWidth / _libraryPreviewAspect;
+            const double maxHeight = 288;
+            if (height > maxHeight)
+            {
+                height = maxHeight;
+                width = height * _libraryPreviewAspect;
+            }
+        }
+
+        LibraryPreviewHost.Width = width;
+        LibraryPreviewHost.Height = height;
+        LibraryPreviewHost.Visibility = previewWidth > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void PositionPlaybackViewInLibraryPreview()
@@ -10250,6 +11523,10 @@ public sealed partial class HomePage : Page
             PlaybackView.UpdateLayout();
             _previewPlayer?.UpdateLayout();
             _windowsPlayerElement?.UpdateLayout();
+            // Re-fit the video surface to the preview host it was just
+            // docked into (it still carries its full-window placement,
+            // which overflows the host and ignores its rounded corners).
+            ApplyVideoSurfacePlacement();
             // NOTE: no self-requeue here — a previous version enqueued a
             // second pass unconditionally, which re-queued forever on the
             // dispatcher and froze the UI. Callers that need a settled
@@ -10296,14 +11573,15 @@ public sealed partial class HomePage : Page
         var position = TimeSpan.FromMilliseconds(CurrentPositionMs);
         _mediaSession?.UpdateTimeline(position, duration);
         var remaining = duration > position ? duration - position : TimeSpan.Zero;
+        var isLive = IsLiveNetworkStream;
         SetPlaybackTimeLabels(
             FormatTime(position),
-            duration > TimeSpan.Zero ? FormatTime(duration) : "00:00",
+            isLive ? "Live" : duration > TimeSpan.Zero ? FormatTime(duration) : "00:00",
             duration > TimeSpan.Zero ? "-" + FormatTime(remaining) : "-00:00");
         // Music transport timer follows the sketch: m:ss / m:ss, centred,
         // no remaining segment.
         PlaybackPosition.Text = FormatMusicTime(position);
-        PlaybackDuration.Text = FormatMusicTime(duration);
+        PlaybackDuration.Text = isLive ? "Live" : FormatMusicTime(duration);
         _isUpdatingTimeline = true;
         TimelineSlider.Maximum = Math.Max(1, duration.TotalSeconds);
         if (!_isSeeking)
@@ -10655,7 +11933,13 @@ public sealed partial class HomePage : Page
             return;
         }
 
-        await AddFilesAsync(mediaFiles, playFirst: false);
+        // Library > "Apply to files opened from the file manager": when
+        // on (default) external opens honour "Add to the playlist
+        // instead of replacing it"; when off they always replace.
+        var replacePlaylist = SettingsService.IsOn(SettingsService.LibraryApplyExternal, true)
+            ? (bool?)null
+            : true;
+        await AddFilesAsync(mediaFiles, playFirst: false, replacePlaylist: replacePlaylist);
         PlayMediaFile(mediaFiles[0], subtitleFiles: subtitleFiles.Count > 0 ? subtitleFiles : null);
     }
 
@@ -11165,16 +12449,9 @@ public sealed partial class HomePage : Page
         }
 
         // Smart Resume/Now Playing card preview shrinks (then hides) as the
-        // window narrows so the title and actions always fit.
-        var viewWidth = LibraryView.ActualWidth - 64;
-        if (viewWidth > 200)
-        {
-            var previewWidth = viewWidth >= 980 ? 288.0 : viewWidth >= 640 ? 216.0 : 0.0;
-            LibraryPreviewColumn.Width = new GridLength(previewWidth);
-            LibraryPreviewHost.Width = previewWidth;
-            LibraryPreviewHost.Height = previewWidth * 9.0 / 16.0;
-            LibraryPreviewHost.Visibility = previewWidth > 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
+        // window narrows so the title and actions always fit; the host
+        // height follows the current video's aspect when known.
+        ApplyLibraryPreviewSize();
     }
 
     // The immersive/fullscreen header carries its own copy of the title-bar
@@ -11402,6 +12679,21 @@ public sealed partial class HomePage : Page
 
         MediaGrid.ItemsSource = displayItems;
         MediaGrid.SelectedItem = null;
+        // Default-template cells are a fixed 296px in the panel template,
+        // but tile content is only preview box + two text lines (~80px):
+        // size the row pitch to the tallest box in this view so folder
+        // and genre grids don't carry a dead band under every row.
+        if (!filmsView && !showsView && !seasonListView && !musicView && displayItems.Length > 0)
+        {
+            var cellHeight = displayItems.Max(item => item.PreviewBoxHeight) + 80;
+            MediaGrid.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (MediaGrid.ItemsPanelRoot is ItemsWrapGrid wrap)
+                {
+                    wrap.ItemHeight = cellHeight;
+                }
+            });
+        }
         // Library view mode (grid/list) applies wherever the media grid
         // shows, and on categorized Home it replaces the category shelves
         // with one flat list. The folder browser keeps its own surface.
@@ -11635,9 +12927,37 @@ public sealed partial class HomePage : Page
                     "Music folders" => $"{entry.Media.Count} {(entry.Media.Count == 1 ? "track" : "tracks")}",
                     _ => $"{entry.Media.Count} {(entry.Media.Count == 1 ? "item" : "items")}"
                 },
-                Thumbnail = entry.Media.Select(item => item.Thumbnail).FirstOrDefault(thumbnail => thumbnail is not null)
+                // Preview = the folder's first item in viewing order
+                // (release year, then title), so a franchise folder shows
+                // its first film instead of whichever file scanned first.
+                Thumbnail = entry.Media
+                    .OrderBy(item => ExtractMediaYear(item))
+                    .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(item => item.File?.Path, StringComparer.OrdinalIgnoreCase)
+                    .Select(item => item.Thumbnail)
+                    .FirstOrDefault(thumbnail => thumbnail is not null),
+                IsAudioFolder = entry.Media.Count > 0 && entry.Media.All(item => IsAudioItem(item))
             })
             .ToList();
+    }
+
+    private static int ExtractMediaYear(MediaItem item)
+    {
+        foreach (var candidate in new[] { item.File?.Name, item.Title })
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                continue;
+            }
+
+            var years = Regex.Matches(candidate, @"\b(?:19|20)\d{2}\b");
+            if (years.Count > 0 && int.TryParse(years[^1].Value, out var year))
+            {
+                return year;
+            }
+        }
+
+        return int.MaxValue;
     }
 
     private static string GetFolderName(LibraryFolderRecord folder)
@@ -12405,6 +13725,7 @@ public sealed partial class HomePage : Page
             IsFolder = true,
             FolderPath = folder.Path,
             FolderMetaText = folder.MetaText,
+            ForceSquareArtwork = folder.IsAudioFolder,
             Foreground = brushes.Foreground,
             TitleBrush = brushes.Title,
             Accent = brushes.Accent
@@ -13172,6 +14493,8 @@ public sealed partial class HomePage : Page
         _pendingNetworkUri = null;
         _currentNetworkUri = null;
         _pendingNetworkTitle = null;
+        _isRecording = false;
+        UpdateRecordButton();
         MarkCurrentSmartResume(false);
         _subtitleFiles.Clear();
         if (subtitleFiles is not null)
@@ -13179,6 +14502,24 @@ public sealed partial class HomePage : Page
             _subtitleFiles.AddRange(subtitleFiles);
         }
         await AttachAdjacentSubtitlesAsync(file);
+        // Engine-independent subtitles: when PLAY's styled rendering is
+        // in effect, parse the preferred adjacent subtitle file here and
+        // let the shared overlay render it on either engine (the engine
+        // attach paths below skip files while overlay cues are active).
+        ClearPlayOverlayCues();
+        if (SettingsService.UsePlayCaptionStyle
+            && !IsSupportedAudioType(file.FileType))
+        {
+            foreach (var subtitle in _subtitleFiles.ToArray())
+            {
+                var effective = await PrepareSubtitleFileAsync(subtitle);
+                if (await TryLoadPlayOverlayCuesAsync(effective))
+                {
+                    break;
+                }
+            }
+        }
+
         if (!IsSupportedAudioType(file.FileType))
         {
             ShowPlaybackFeedback(
@@ -13309,11 +14650,16 @@ public sealed partial class HomePage : Page
 
     private void PlayNetworkUri(Uri uri, string title)
     {
+        // Network sources have no subtitle file; embedded tracks keep
+        // their per-engine rendering (Windows overlay cues / libVLC).
+        ClearPlayOverlayCues();
         if (_isFullScreen)
         {
             SetFullScreenPlayback(false);
         }
 
+        _isRecording = false;
+        UpdateRecordButton();
         _pendingFile = null;
         _pendingNetworkUri = null;
         _pendingNetworkTitle = null;
@@ -13327,9 +14673,13 @@ public sealed partial class HomePage : Page
         _preferredWindowsCaptionName = null;
         ClearWindowsPlayback();
         EnsureFullPlaybackHost();
-        // Audio streams (by URL extension) get the audio player, not the
-        // video surface/SMTC type.
-        _isAudioPlayback = IsSupportedAudioType(System.IO.Path.GetExtension(uri.AbsolutePath));
+        // Streams are audio unless the URL declares a known video
+        // container: radio/podcast icecast URLs are typically
+        // extensionless, and classifying them as video left a black
+        // video surface with no transport. The Windows MediaOpened
+        // probe reclassifies by actual tracks when this guess is wrong.
+        _isAudioPlayback = !IsKnownVideoStreamExtension(
+            System.IO.Path.GetExtension(uri.AbsolutePath));
         UpdateTransportVisualMode();
         AudioPlaybackSurface.Visibility = _isAudioPlayback ? Visibility.Visible : Visibility.Collapsed;
         SetPreviewPlayerVisibility(_isAudioPlayback ? Visibility.Collapsed : Visibility.Visible);
@@ -13396,9 +14746,14 @@ public sealed partial class HomePage : Page
             throw new InvalidOperationException("The PLAY media player has not been initialized.");
         }
 
+        // Ownership transfers to _currentMedia on entry; on play failure
+        // below it is disposed there. Every other caller hands over a
+        // throwaway Media instance — never dispose it after handing over.
+
         _currentMedia?.Dispose();
         _currentMedia = media;
         _activeEngine = PlaybackEngineKind.LibVLC;
+        TryLoadEmbeddedOverlayCues();
         SetWindowsPlayerVisibility(Visibility.Collapsed);
         SetPreviewPlayerVisibility(_isAudioPlayback ? Visibility.Collapsed : Visibility.Visible);
         _mediaPlayer.Volume = (int)VolumeSlider.Value;
@@ -13416,6 +14771,7 @@ public sealed partial class HomePage : Page
             ApplyEqualizer();
         }
         ApplyAudioDelayToEngine();
+        ApplyRecordingOption(media);
         var playResult = _mediaPlayer.Play(media);
         if (!playResult)
         {
@@ -13430,7 +14786,17 @@ public sealed partial class HomePage : Page
             _resumePosition = null;
         }
 
-        if (!_isAudioPlayback)
+        if (!_isAudioPlayback && _playOverlayCuesActive)
+        {
+            // PLAY's overlay owns file subtitles on this engine too.
+            // libVLC also auto-discovers adjacent sidecars, so explicitly
+            // disable its SPU rendering (embedded tracks included) while
+            // overlay cues are active.
+            _mediaPlayer.SetSpu(-1);
+            SuppressLibVlcSpusWhileOverlayActive();
+            UpdatePlayOverlayCues();
+        }
+        else if (!_isAudioPlayback)
         {
             AttachStoredSubtitlesToLibVlc();
         }
@@ -13442,7 +14808,7 @@ public sealed partial class HomePage : Page
 
     private void AttachStoredSubtitlesToLibVlc()
     {
-        if (_mediaPlayer is null)
+        if (_mediaPlayer is null || _playOverlayCuesActive)
         {
             return;
         }
@@ -13503,6 +14869,13 @@ public sealed partial class HomePage : Page
         return player;
     }
 
+    private void DetachWindowsMediaPlayerEvents(WinMediaPlayer player)
+    {
+        player.MediaOpened -= WindowsMediaPlayer_MediaOpened;
+        player.MediaFailed -= WindowsMediaPlayer_MediaFailed;
+        player.MediaEnded -= WindowsMediaPlayer_MediaEnded;
+    }
+
     private bool EnsureWindowsMediaPlayer()
     {
         if (_windowsMediaPlayer is not null)
@@ -13538,6 +14911,8 @@ public sealed partial class HomePage : Page
             catch
             {
                 PlaybackView.Children.Remove(host);
+                DetachWindowsMediaPlayerEvents(player);
+                player.Dispose();
                 throw;
             }
 
@@ -13565,6 +14940,36 @@ public sealed partial class HomePage : Page
     }
 
 
+    /// <summary>Network streams are classified by URL before they open
+    /// (extensionless icecast defaults to audio). Once the Windows
+    /// engine reports the real track list, correct the surface/transport
+    /// mode if the guess was wrong — an audio stream on the video
+    /// surface is a black screen, a video stream on the audio surface
+    /// hides the picture.</summary>
+    private void ReclassifyNetworkSourceByTracks(MediaPlaybackItem item)
+    {
+        if (_currentNetworkUri is null)
+        {
+            return;
+        }
+
+        var shouldBeAudio = item.VideoTracks.Count == 0;
+        if (shouldBeAudio == _isAudioPlayback)
+        {
+            return;
+        }
+
+        _isAudioPlayback = shouldBeAudio;
+        AudioPlaybackSurface.Visibility = shouldBeAudio ? Visibility.Visible : Visibility.Collapsed;
+        SetWindowsPlayerVisibility(shouldBeAudio ? Visibility.Collapsed : Visibility.Visible);
+        SetPreviewPlayerVisibility(shouldBeAudio ? Visibility.Collapsed : Visibility.Visible);
+        PlaybackTitle.Visibility = shouldBeAudio ? Visibility.Collapsed : Visibility.Visible;
+        AudioHeaderTitle.Visibility = shouldBeAudio ? Visibility.Visible : Visibility.Collapsed;
+        NowPlayingInfo.Visibility = shouldBeAudio ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTransportVisualMode();
+        UpdateLibraryNowPlayingBar();
+    }
+
     private void WindowsMediaPlayer_MediaOpened(WinMediaPlayer sender, object args)
     {
         DispatcherQueue.TryEnqueue(() =>
@@ -13584,6 +14989,7 @@ public sealed partial class HomePage : Page
                     sender.PlaybackSession.Position = resume;
                     _resumePosition = null;
                 }
+                ReclassifyNetworkSourceByTracks(_windowsPlaybackItem);
                 ConfigureWindowsCaptionTracks(_windowsPlaybackItem);
                 ApplyWindowsTrackSelection(_windowsPlaybackItem);
                 ApplyWindowsVideoSettings();
@@ -13632,6 +15038,18 @@ public sealed partial class HomePage : Page
                 && PlaybackEnginePreference.Equals("Automatic", StringComparison.OrdinalIgnoreCase))
             {
                 _windowsEngineFailedForCurrentSource = true;
+                // Stop the failed Windows source before the libVLC
+                // fallback starts the same file (duplicate audio).
+                try
+                {
+                    _windowsMediaPlayer?.Pause();
+                    _windowsMediaPlayer.Source = null;
+                }
+                catch (Exception)
+                {
+                    // Player may already be released.
+                }
+
                 await RestartCurrentSourceAsync(forceLibVLC: true);
                 return;
             }
@@ -13678,6 +15096,20 @@ public sealed partial class HomePage : Page
 
         if (captions.Count == 0)
         {
+            _selectedWindowsCaptionIndex = null;
+            return;
+        }
+
+        // PLAY-parsed file cues own the overlay right now: suppress all
+        // engine presentation (embedded tracks included) so nothing
+        // double-renders underneath them.
+        if (_playOverlayCuesActive)
+        {
+            foreach (var index in captions)
+            {
+                tracks.SetPresentationMode(index, TimedMetadataTrackPresentationMode.Disabled);
+            }
+
             _selectedWindowsCaptionIndex = null;
             return;
         }
@@ -13738,7 +15170,7 @@ public sealed partial class HomePage : Page
         // renders its cues through the styled overlay instead.
         var useOverlay = subtitlesEnabled
             && selected.HasValue
-            && SubtitleRendererPreference.Equals("libVLC", StringComparison.OrdinalIgnoreCase);
+            && SettingsService.UsePlayCaptionStyle;
         foreach (var index in captions)
         {
             var enabled = subtitlesEnabled && selected.HasValue && index == selected.Value;
@@ -13753,6 +15185,9 @@ public sealed partial class HomePage : Page
             _overlaySubtitleTrack.CueEntered += WindowsSubtitleCueEntered;
             _overlaySubtitleTrack.CueExited += WindowsSubtitleCueExited;
             ApplyWindowsCaptionStyle();
+            // If we switched to the overlay mid-cue, CueEntered won't
+            // fire again for the current cue — show it now.
+            RefreshOverlayCurrentCue();
         }
     }
 
@@ -13848,7 +15283,7 @@ public sealed partial class HomePage : Page
         _windowsEngineFailedForCurrentSource = false;
     }
 
-    private void ClearWindowsPlayback()
+    private void ClearWindowsPlayback(bool disposePlayer = false)
     {
         if (_windowsMediaPlayer is not null)
         {
@@ -13856,6 +15291,33 @@ public sealed partial class HomePage : Page
             {
                 _windowsMediaPlayer.Pause();
                 _windowsMediaPlayer.Source = null;
+                _windowsPlayerElement?.SetMediaPlayer(null);
+                if (disposePlayer)
+                {
+                    // Full teardown (window closing): detach the host
+                    // from the visual tree FIRST — rendering a disposed
+                    // MediaPlayerElement crashes the process — then
+                    // detach handlers and dispose the player.
+                    if (_windowsPlayerHost is not null
+                        && VisualTreeHelper.GetParent(_windowsPlayerHost) is Panel hostParent)
+                    {
+                        hostParent.Children.Remove(_windowsPlayerHost);
+                    }
+
+                    DetachWindowsMediaPlayerEvents(_windowsMediaPlayer);
+                    _windowsMediaPlayer.Dispose();
+                    _windowsMediaPlayer = null;
+                    _windowsPlayerElement = null;
+                    _windowsPlayerHost = null;
+                }
+                else
+                {
+                    // Default: keep the player/element/host alive. The
+                    // library preview rebind path (Settings round-trip,
+                    // PiP dock) reattaches the same player; disposing
+                    // here left the preview black and leaked audio.
+                    _windowsPlayerElement?.SetMediaPlayer(_windowsMediaPlayer);
+                }
             }
             catch (Exception)
             {
@@ -13865,7 +15327,15 @@ public sealed partial class HomePage : Page
 
         if (_windowsPlaybackItem is not null)
         {
-            _windowsPlaybackItem.TimedMetadataTracksChanged -= WindowsPlaybackItem_TimedMetadataTracksChanged;
+            try
+            {
+                _windowsPlaybackItem.TimedMetadataTracksChanged -= WindowsPlaybackItem_TimedMetadataTracksChanged;
+            }
+            catch (Exception)
+            {
+                // Item already released.
+            }
+
             UnsubscribeSubtitleOverlayCues();
             _windowsPlaybackItem = null;
         }
@@ -13956,7 +15426,7 @@ public sealed partial class HomePage : Page
             var exactOnly = IsExactSubtitleMatching();
             var folders = new List<string> { folderPath };
             foreach (var extra in SettingsService.Get(SettingsService.SubtitlesExtraFolders, string.Empty)
-                .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                .Split(new[] { ';', ',', '\n', '\r' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             {
                 if (System.IO.Directory.Exists(extra))
                 {
@@ -14041,6 +15511,61 @@ public sealed partial class HomePage : Page
             subtitleStem.StartsWith(mediaStem + separator, StringComparison.OrdinalIgnoreCase));
     }
 
+    private static bool IsAdaptiveStreamUri(Uri uri)
+    {
+        var path = uri.AbsolutePath;
+        return path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase)
+            || path.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Windows-engine adaptive streaming (HLS/DASH): the same
+    /// Preferred-quality setting that drives libVLC's
+    /// <c>--adaptive-logic</c> maps to the Windows ABR preference, so
+    /// quality preference behaves identically on both engines. Any
+    /// failure (non-adaptive manifest, network) falls back to a plain
+    /// MediaSource for the same URI.</summary>
+    private async Task<MediaSource> CreateAdaptiveMediaSourceAsync(Uri uri)
+    {
+        try
+        {
+            var creation = await AdaptiveMediaSource.CreateFromUriAsync(uri);
+            var adaptive = creation.MediaSource;
+
+            // Same Preferred-quality key that drives libVLC's
+            // --adaptive-logic, mapped onto the Windows ABR instance
+            // preferences: constrain the desired bitrate range to the
+            // manifest's actual variants.
+            var rates = adaptive.AvailableBitrates;
+            if (rates is { Count: > 0 })
+            {
+                var highest = rates.Max();
+                var lowest = rates.Min();
+                switch (SettingsService.Get(SettingsService.VideoPreferredQuality, "Best available"))
+                {
+                    case "Normal":
+                        adaptive.DesiredMaxBitrate = lowest;
+                        adaptive.DesiredMinBitrate = lowest;
+                        adaptive.InitialBitrate = lowest;
+                        break;
+                    case "High":
+                        adaptive.DesiredMaxBitrate = highest;
+                        adaptive.InitialBitrate = highest;
+                        break;
+                    default: // Best available: let ABR choose freely.
+                        adaptive.DesiredMaxBitrate = highest;
+                        break;
+                }
+            }
+
+            return MediaSource.CreateFromAdaptiveMediaSource(adaptive);
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Adaptive source unavailable, using plain URI source: {exception.Message}");
+            return MediaSource.CreateFromUri(uri);
+        }
+    }
+
     private async Task StartWindowsPlaybackAsync(StorageFile? file, Uri? uri, TimeSpan? startAt)
     {
         if (_windowsMediaPlayer is null)
@@ -14058,9 +15583,16 @@ public sealed partial class HomePage : Page
         {
             _windowsMediaSource = file is not null
                 ? MediaSource.CreateFromStorageFile(file)
-                : MediaSource.CreateFromUri(uri ?? throw new InvalidOperationException("A media source is required."));
+                : uri is not null && IsAdaptiveStreamUri(uri)
+                    ? await CreateAdaptiveMediaSourceAsync(uri)
+                    : MediaSource.CreateFromUri(uri ?? throw new InvalidOperationException("A media source is required."));
 
-            foreach (var subtitle in _subtitleFiles)
+            // PLAY-parsed cues render through the shared overlay; attaching
+            // the same file as a TimedTextSource too would double-render.
+            IEnumerable<StorageFile> subtitlesToAttach = _playOverlayCuesActive
+                ? Array.Empty<StorageFile>()
+                : _subtitleFiles;
+            foreach (var subtitle in subtitlesToAttach)
             {
                 try
                 {
@@ -14112,6 +15644,18 @@ public sealed partial class HomePage : Page
             AppLogger.Log("Warning", $"Windows playback failed, falling back to libVLC: {exception.Message}");
             if (file is not null || uri is not null)
             {
+                // Ensure the failed Windows source is fully unloaded
+                // before libVLC starts the same file.
+                try
+                {
+                    _windowsMediaPlayer?.Pause();
+                    _windowsMediaPlayer.Source = null;
+                }
+                catch (Exception)
+                {
+                    // Player may already be released.
+                }
+
                 await RestartCurrentSourceAsync(forceLibVLC: true);
                 return;
             }
@@ -14126,6 +15670,7 @@ public sealed partial class HomePage : Page
 
     private void PauseCurrentPlayback()
     {
+        _transportToggleSerial++;
         MarkCurrentSmartResume(false);
         if (IsWindowsEngineActive)
         {
@@ -14139,6 +15684,7 @@ public sealed partial class HomePage : Page
 
     private void ResumeCurrentPlayback()
     {
+        _transportToggleSerial++;
         if (IsWindowsEngineActive)
         {
             _windowsMediaPlayer?.Play();
@@ -14152,7 +15698,31 @@ public sealed partial class HomePage : Page
     private void StopCurrentPlayback()
     {
         MarkCurrentSmartResume(false);
+        ClearPlayOverlayCues();
         App.MainWindow?.ResetWindowIcon();
+        // Always silence the inactive engine too: a zombie source left
+        // playing underneath (fallback/engine-switch remnant) must not
+        // keep audible after Stop/close.
+        try
+        {
+            if (!IsWindowsEngineActive)
+            {
+                _windowsMediaPlayer?.Pause();
+                if (_windowsMediaPlayer is not null)
+                {
+                    _windowsMediaPlayer.Source = null;
+                }
+            }
+            else
+            {
+                _mediaPlayer?.Stop();
+            }
+        }
+        catch (Exception)
+        {
+            // Inactive player may already be released.
+        }
+
         if (IsWindowsEngineActive)
         {
             if (_windowsMediaPlayer is not null)
@@ -14216,17 +15786,43 @@ public sealed partial class HomePage : Page
         var engine = ResolvePlaybackEngine(file, uri, forceLibVLC);
         if (engine == PlaybackEngineKind.Windows && EnsureWindowsMediaPlayer())
         {
-            _mediaPlayer?.Pause();
+            // Stop libVLC first: playing the same source on both engines
+            // at once was the duplicate-audio bug.
+            DetachMediaPlayerEvents();
+            try
+            {
+                _mediaPlayer?.Stop();
+            }
+            catch (Exception)
+            {
+                // Player may already be stopped.
+            }
+
+            _currentMedia?.Dispose();
+            _currentMedia = null;
             await StartWindowsPlaybackAsync(file, uri, position);
             return;
         }
 
         _activeEngine = PlaybackEngineKind.LibVLC;
+        // Unload the Windows source (pause + Source=null) so its audio
+        // cannot continue underneath libVLC. Deliberately NOT disposing
+        // the player here: the dispose path left its MediaPlayerElement
+        // host in the visual tree, and the next render touched the
+        // disposed player — a hard crash when starting a recording
+        // from Windows playback. The hidden player is reused cleanly
+        // when playback returns to the Windows engine.
         ClearWindowsPlayback();
         _mediaPlayer?.Stop();
         SetPreviewPlayerVisibility(_isAudioPlayback ? Visibility.Collapsed : Visibility.Visible);
         SetWindowsPlayerVisibility(Visibility.Collapsed);
         EnsureLibVlcCoreInitialized();
+        // Force the VideoView's layout pass so Initialized (which creates
+        // the libVLC player) actually fires; otherwise a first-ever
+        // recording from Windows playback stashed the pending file and
+        // silently never switched engines.
+        var previewPlayer = EnsurePreviewPlayer();
+        previewPlayer.UpdateLayout();
 
         if (_libVLC is not null && _mediaPlayer is not null)
         {
@@ -14376,6 +15972,7 @@ public sealed partial class HomePage : Page
 
     private void UpdateTransportAvailability()
     {
+        UpdateRecordButton();
         UpdateTransportVisualMode();
         var hasSource = HasPlaybackSource;
         PlayButton.IsEnabled = hasSource;
@@ -14467,6 +16064,15 @@ public sealed partial class HomePage : Page
         UpdateNavigationButtons();
         _mediaSession?.SetNavigation(PreviousButton.IsEnabled, NextButton.IsEnabled);
     }
+
+    /// <summary>Container extensions that mark a stream URL as video.
+    /// Everything else (audio extensions, extensionless icecast/HLS-audio
+    /// URLs, playlists) is treated as audio; the Windows MediaOpened
+    /// probe corrects the guess from the actual track list.</summary>
+    private static bool IsKnownVideoStreamExtension(string extension) =>
+        extension.ToLowerInvariant() is ".mp4" or ".mkv" or ".avi" or ".mov"
+            or ".wmv" or ".webm" or ".ts" or ".m2ts" or ".flv" or ".3gp"
+            or ".m4v" or ".m3u8" or ".mpd" or ".ogv";
 
     private static bool IsSupportedMediaFile(StorageFile file)
     {

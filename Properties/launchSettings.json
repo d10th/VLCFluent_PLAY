@@ -1,9 +1,9 @@
 {
   "profiles": {
-    "VLCFluent (Package)": {
+    "PLAY (Package)": {
       "commandName": "MsixPackage"
     },
-    "VLCFluent (Unpackaged)": {
+    "PLAY (Unpackaged)": {
       "commandName": "Project"
     }
   }

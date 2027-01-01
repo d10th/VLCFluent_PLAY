@@ -446,14 +446,30 @@
                 <Setter Property="local:PlayGlass.Backdrop" Value="Acrylic" />
             </Style>
 
-            <Style TargetType="ToolTip" BasedOn="{StaticResource DefaultToolTipStyle}">
-                <!-- Opaque card surface everywhere (incl. the compact
-                     window's XamlRoot, where PlayGlass acrylic doesn't
-                     reliably composite) — consistent, never bare text. -->
-                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+            <!-- Explicit presenter for programmatic flyouts (e.g. Video
+                 enhancements) shown over video. Mirrors the menu presenter
+                 metrics exactly; the material itself is installed by
+                 PlayGlass.ApplyToPresenter on the realized presenter
+                 (a Flyout object is not a FrameworkElement, so its style
+                 alone cannot trigger the attached backdrop). -->
+            <Style x:Key="PlayOpaqueFlyoutPresenterStyle" TargetType="FlyoutPresenter" BasedOn="{StaticResource DefaultFlyoutPresenterStyle}">
+                <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="Padding" Value="6" />
+                <Setter Property="MinWidth" Value="265" />
+            </Style>
+
+            <Style TargetType="ToolTip" BasedOn="{StaticResource DefaultToolTipStyle}">
+                <!-- Same material treatment as menu flyouts (PlayGlass
+                     acrylic drives the surface); metrics match the menu
+                     presenters. -->
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="local:PlayGlass.Backdrop" Value="Acrylic" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="10" />
                 <Setter Property="Padding" Value="10,6" />
             </Style>
 

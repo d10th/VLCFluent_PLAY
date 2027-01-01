@@ -24,6 +24,10 @@ public static class SettingsService
     public const string GeneralExtraOptions = "General.ExtraOptions";
     public const string GeneralShowMinorWarnings = "General.ShowMinorWarnings";
     public const string GeneralCollectStatistics = "General.CollectPlaybackStatistics";
+    public const string GeneralSystemLog = "General.SystemLog";
+    public const string GeneralSystemLogDebug = "General.SystemLogDebug";
+    public const string GeneralSystemLogIdentity = "General.SystemLogIdentity";
+    public const string GeneralSystemLogFacility = "General.SystemLogFacility";
 
     public const string InterfaceSkinEnabled = "Interface.UseCustomSkin";
     public const string InterfaceSkinPath = "Interface.SkinFile";
@@ -70,6 +74,8 @@ public static class SettingsService
     public const string ControlsHorizontalWheel = "Controls.HorizontalScroll";
     public const string ControlsReverseScroll = "Controls.ReverseScroll";
     public const string ControlsShortcuts = "Controls.Shortcuts.Json";
+    public const string ControlsWebRemote = "Controls.WebRemote";
+    public const string ControlsWebRemotePort = "Controls.WebRemotePort";
 
     public const string PlaybackEngine = "Playback.Engine";
     public const string PlaybackContinue = "Playback.ContinueWhereLeftOff";
@@ -196,14 +202,29 @@ public static class SettingsService
     public const string NetworkHttpProxy = "Network.HttpProxy";
     public const string NetworkHttpProxyAddress = "Network.HttpProxyAddress";
     public const string NetworkVerifyCertificates = "Network.VerifyCertificates";
+    public const string NetworkCipherPreference = "Network.CipherPreference";
     public const string NetworkBuffering = "Network.Buffering";
 
     public const string InterfacePlayInMainWindow = "Interface.PlayVideoInsideMainWindow";
     public const string InterfaceOpenFullscreenOn = "Interface.OpenFullscreenOn";
 
     public const string LibraryAddToPlaylist = "Library.AddToPlaylistInsteadOfReplacing";
+    public const string LibraryOnlyOneWindow = "Library.OnlyOneWindow";
+    public const string LibraryApplyExternal = "Library.ApplyToExternalFiles";
+    public const string LibraryUseMediaLibrary = "Library.UseMediaLibrary";
 
     public const string PerformanceHardwareDecoding = "Performance.HardwareDecoding";
+    public const string PerformancePostProcessing = "Performance.PostProcessing";
+    public const string PerformanceSkipLoopFilter = "Performance.SkipLoopFilter";
+    public const string PerformanceDropFrames = "Performance.DropLateFrames";
+    public const string PerformanceRealTimePriority = "Performance.RealTimePriority";
+    public const string PerformanceProcessPriority = "Performance.ProcessPriority";
+    public const string PerformanceEncoder = "Performance.Encoder";
+    public const string PerformanceDecoder = "Performance.Decoder";
+    public const string PerformanceClockSynchro = "Performance.ClockSynchro";
+    public const string PerformanceClockJitter = "Performance.ClockJitter";
+    public const string RecordingSaveFolder = "Recording.SaveFolder";
+    public const string RecordingNoReencode = "Recording.NoReencode";
     public const string PerformanceDecodingThreads = "Performance.DecodingThreads";
 
     public const string Visualizer = "Audio.Visualizer";
@@ -247,6 +268,110 @@ public static class SettingsService
     public static void Remove(string key) => Values.Remove(key);
 
     public static void ClearAll() => Values.Clear();
+
+    /// <summary>Applies the Network "Cipher preference" TLS suite order
+    /// to PLAY's own HTTPS clients (metadata, updates, lyrics,
+    /// subtitles). The CipherSuite enum is not in this project's
+    /// reference assemblies, so the policy is built by reflection over
+    /// suite names and any failure leaves OS defaults in effect.</summary>
+    public static void ConfigureHttpHandler(HttpClientHandler handler)
+    {
+        var preference = Get(NetworkCipherPreference, "Balanced");
+        if (!preference.Equals("Fast", StringComparison.OrdinalIgnoreCase)
+            && !preference.Equals("Secure", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        string[] names = preference.Equals("Fast", StringComparison.OrdinalIgnoreCase)
+            ? new[]
+            {
+                "TLS_AES_256_GCM_SHA384", "TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256",
+                "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+                "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+                "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256", "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256"
+            }
+            : new[]
+            {
+                "TLS_AES_256_GCM_SHA384", "TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256",
+                "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+                "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"
+            };
+
+        try
+        {
+            var policyType = typeof(System.Net.Security.CipherSuitesPolicy);
+            var enumType = policyType.Assembly.GetType("System.Security.Authentication.CipherSuite")
+                ?? policyType.Assembly.GetType("System.Net.Security.CipherSuite");
+            if (enumType is null)
+            {
+                return;
+            }
+
+            var suites = Array.CreateInstance(enumType, names.Length);
+            for (var i = 0; i < names.Length; i++)
+            {
+                suites.SetValue(Enum.Parse(enumType, names[i]), i);
+            }
+
+            var policy = Activator.CreateInstance(policyType, suites);
+            var sslOptions = handler.GetType().GetProperty("SslOptions")?.GetValue(handler);
+            sslOptions?.GetType().GetProperty("CipherSuitesPolicy")?.SetValue(sslOptions, policy);
+        }
+        catch (Exception)
+        {
+            // Unsupported on this OS build; OS defaults remain in effect.
+        }
+    }
+
+    /// <summary>True when the user has customized any subtitle
+    /// appearance setting away from defaults. With the "Windows"
+    /// renderer both engines would otherwise use OS captions and
+    /// ignore every appearance key (font, background, outline, ...);
+    /// customized appearance routes to PLAY's styled rendering on
+    /// both engines instead.</summary>
+    public static bool SubtitleAppearanceCustomized
+    {
+        get
+        {
+            if (IsOn(SubtitlesBold) || IsOn(SubtitlesShadow))
+            {
+                return true;
+            }
+
+            var font = Get(SubtitlesFont, "System, sans-serif");
+            if (!string.IsNullOrWhiteSpace(font)
+                && !font.StartsWith("System", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (!Get(SubtitlesTextColor, "#FFFFFF").Equals("#FFFFFF", StringComparison.OrdinalIgnoreCase)
+                || GetPercent(SubtitlesTextOpacity, 100) != 100
+                || !Get(SubtitlesOutlineColor, "#000000").Equals("#000000", StringComparison.OrdinalIgnoreCase)
+                || Get(SubtitlesBackground, "None").Equals("Box", StringComparison.OrdinalIgnoreCase)
+                || !Get(SubtitlesFontSize, "Automatic").Equals("Automatic", StringComparison.OrdinalIgnoreCase)
+                || !Get(SubtitlesVerticalPosition, "Bottom").Equals("Bottom", StringComparison.OrdinalIgnoreCase)
+                || !Get(SubtitlesTextDirection, "Automatic").Equals("Automatic", StringComparison.OrdinalIgnoreCase)
+                || !Get(SubtitlesSizeValues, "Relative").Equals("Relative", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var outline = Get(SubtitlesOutlineThickness, "Normal");
+            return !outline.Equals("Normal", StringComparison.OrdinalIgnoreCase)
+                && !outline.Equals("None", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>True when PLAY's styled subtitle rendering should be
+    /// used. PLAY is the default renderer (engine-independent overlay /
+    /// freetype-styled presentation); the legacy "Windows" value (and
+    /// appearance-at-defaults under it) means OS captions instead. The
+    /// old "libVLC" stored value also counts as PLAY here.</summary>
+    public static bool UsePlayCaptionStyle =>
+        !Get(SubtitlesRenderer, "PLAY").Equals("Windows", StringComparison.OrdinalIgnoreCase)
+        || SubtitleAppearanceCustomized;
 
     public static string[] GetExtraLibVlcOptions()
         => Get(GeneralExtraOptions)
@@ -300,10 +425,13 @@ public static class SettingsService
 
     public static long GetSubtitleDelayMicroseconds()
     {
-        var text = Get(SubtitlesDelay, "0 s");
+        var text = Get(SubtitlesDelay, "0 s").Trim();
         var sign = text.StartsWith('-') ? -1 : 1;
-        var digits = new string(text.Where(char.IsDigit).ToArray());
-        return double.TryParse(digits, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
+        // Keep the decimal part: "+1.5 s" / "-0.5 s" from the delay menu
+        // must parse as 1.5s, not 15s.
+        var numberText = new string(text.Where(ch => char.IsDigit(ch) || ch == '.' || ch == ',').ToArray())
+            .Replace(',', '.');
+        return double.TryParse(numberText, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
             ? (long)(sign * seconds * 1_000_000)
             : 0;
     }
@@ -499,12 +627,12 @@ public static class SettingsService
     {
         var options = new List<string>(GetExtraLibVlcOptions());
 
-        // The subtitle renderer only chooses the caption style source. The media
-        // engine is selected by Playback.Engine; both caption-style paths below
-        // are expressed as libVLC text-renderer options.
-        options.AddRange(Get(SubtitlesRenderer, "Windows").Equals("Windows", StringComparison.OrdinalIgnoreCase)
-            ? GetSystemCaptionOptions()
-            : GetSubtitleLibVlcOptions());
+        // Subtitle appearance applies on both engines: the "Windows"
+        // renderer means OS captions only while appearance is at
+        // defaults; any customization routes to PLAY's freetype style.
+        options.AddRange(UsePlayCaptionStyle
+            ? GetSubtitleLibVlcOptions()
+            : GetSystemCaptionOptions());
 
         if (!IsOn(VideoEnable, true))
         {
@@ -563,12 +691,56 @@ public static class SettingsService
             options.Add("--no-gnutls-system-trust");
         }
 
-        options.AddRange(Get(PerformanceHardwareDecoding, "Automatic") switch
+        // Decoder choice (Performance > Advanced) overrides the
+        // Hardware-accelerated decoding row when set explicitly.
+        var decoderPreference = Get(PerformanceDecoder, "Automatic");
+        var hwMode = decoderPreference switch
         {
-            "Off" => new[] { "--avcodec-hw=none" },
-            "On" => new[] { "--avcodec-hw=any" },
-            _ => Array.Empty<string>()
-        });
+            "Hardware" => "any",
+            "Software" => "none",
+            _ => Get(PerformanceHardwareDecoding, "Automatic") switch
+            {
+                "Off" => "none",
+                "On" => "any",
+                _ => ""
+            }
+        };
+        if (hwMode.Length > 0)
+        {
+            options.Add($"--avcodec-hw={hwMode}");
+        }
+
+        if (IsOn(PerformancePostProcessing))
+        {
+            options.Add("--postproc-q=4");
+        }
+
+        options.Add(Get(PerformanceSkipLoopFilter, "Never").Equals("Always", StringComparison.OrdinalIgnoreCase)
+            ? "--avcodec-skiploopfilter=4"
+            : "--avcodec-skiploopfilter=0");
+
+        options.Add(IsOn(PerformanceDropFrames, true) ? "--drop-late-frames" : "--no-drop-late-frames");
+
+        switch (Get(PerformanceClockSynchro, "Default"))
+        {
+            case "Audio":
+                options.Add("--clock-synchro=1");
+                break;
+            case "System":
+                options.Add("--clock-synchro=0");
+                break;
+        }
+
+        var jitterDigits = new string(Get(PerformanceClockJitter, "5000 ms").Where(char.IsDigit).ToArray());
+        if (long.TryParse(jitterDigits, out var jitterMs) && jitterMs > 0)
+        {
+            options.Add($"--clock-jitter={jitterMs}");
+        }
+
+        if (!IsOn(RecordingNoReencode, true))
+        {
+            options.Add("--no-input-record-native");
+        }
 
         var threads = (int)GetNumber(PerformanceDecodingThreads, 0);
         if (threads > 0)
@@ -683,13 +855,9 @@ public static class SettingsService
             _ => "--adaptive-logic=highest"
         });
 
-        // Audio DSP filters (EQ/replay gain/spatializer/...) are an
-        // audio-player feature set; they are not baked into a player
-        // created for video playback.
-        if (audioMode)
-        {
-            options.AddRange(GetAudioFilterOptions());
-        }
+        // Engine parity: the audio DSP filter chain applies to video
+        // playback too, not only to audio files.
+        options.AddRange(GetAudioFilterOptions());
 
         return options.ToArray();
     }
@@ -716,9 +884,15 @@ public static class SettingsService
         options.Add($"--freetype-color={ToVlcRgb(Get(SubtitlesTextColor, "#FFFFFF"))}");
         options.Add($"--freetype-opacity={PercentToByte(GetPercent(SubtitlesTextOpacity, 100))}");
         options.Add($"--freetype-outline-color={ToVlcRgb(Get(SubtitlesOutlineColor, "#000000"))}");
-        // No bare --freetype-outline switch exists in VLC 3; thickness
-        // (0 None, 2 Thin, 4 Normal, 6 Thick) is the real control.
-        options.Add("--freetype-outline-thickness=4");
+        // Thickness setting (None/Thin/Normal/Thick) maps onto the
+        // freetype outline thickness scale (0/2/4/6).
+        options.Add($"--freetype-outline-thickness={Get(SubtitlesOutlineThickness, "Normal") switch
+        {
+            "None" => 0,
+            "Thin" => 2,
+            "Thick" => 6,
+            _ => 4
+        }}");
 
         if (IsOn(SubtitlesShadow))
         {
@@ -751,6 +925,7 @@ public static class SettingsService
         else
         {
             options.Add("--freetype-background-opacity=0");
+            options.Add("--freetype-background-color=0");
         }
 
         if (Get(SubtitlesSizeValues, "Relative").Equals("Pixels", StringComparison.OrdinalIgnoreCase))
@@ -803,7 +978,7 @@ public static class SettingsService
 
     public static CaptionStyle GetCaptionStyle()
     {
-        if (!Get(SubtitlesRenderer, "Windows").Equals("Windows", StringComparison.OrdinalIgnoreCase))
+        if (!Get(SubtitlesRenderer, "PLAY").Equals("Windows", StringComparison.OrdinalIgnoreCase))
         {
             return new CaptionStyle(
                 Get(SubtitlesFont, "System, sans-serif"),

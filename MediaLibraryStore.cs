@@ -103,7 +103,16 @@ public static class MediaLibraryStore
                 return new MediaLibraryData();
             }
 
-            return JsonSerializer.Deserialize<MediaLibraryData>(json, JsonOptions) ?? new MediaLibraryData();
+            var data = JsonSerializer.Deserialize<MediaLibraryData>(json, JsonOptions) ?? new MediaLibraryData();
+            if (!SettingsService.IsOn(SettingsService.LibraryUseMediaLibrary, true))
+            {
+                // Library disabled: keep the folder/stream configuration
+                // (so the next launch rescans the same folders) but do
+                // not resurrect persisted media records/history.
+                data.Media = new List<LibraryMediaRecord>();
+            }
+
+            return data;
         }
         catch (JsonException)
         {
@@ -122,7 +131,10 @@ public static class MediaLibraryStore
         {
             var file = await ApplicationData.Current.LocalFolder.CreateFileAsync(
                 FileName, CreationCollisionOption.ReplaceExisting);
-            await FileIO.WriteTextAsync(file, JsonSerializer.Serialize(data, JsonOptions));
+            var toSave = SettingsService.IsOn(SettingsService.LibraryUseMediaLibrary, true)
+                ? data
+                : new MediaLibraryData { Folders = data.Folders, Streams = data.Streams };
+            await FileIO.WriteTextAsync(file, JsonSerializer.Serialize(toSave, JsonOptions));
         }
         finally
         {

@@ -72,7 +72,7 @@ Install-PLAY.cmd        Entry point. Asks for admin, then runs the script.
 Install-PLAY.ps1        Certificate trust + verify + install.
 Uninstall-PLAY.ps1      Removes the app (and optionally the certificate).
 PLAY-Test-Signing.cer   Public test certificate (CN=AppPublisher).
-VLCFluent_..._x64_arm64.msixbundle
+PLAY_..._x64_arm64.msixbundle
                         Present only in the offline ZIP. Holds both
                         architectures; Windows installs the matching one.
 

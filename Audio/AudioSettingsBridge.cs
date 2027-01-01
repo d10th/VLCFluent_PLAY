@@ -13,6 +13,7 @@ public static class AudioSettingsBridge
             EqualizerEnabled = SettingsService.IsOn(SettingsService.AudioEqualizer),
             EqualizerBands = SettingsService.GetEqualizerBands(),
             EqualizerPreampDb = (float)SettingsService.GetNumber(SettingsService.AudioEqualizerPreamp, 0),
+            EqualizerTwoPass = SettingsService.IsOn(SettingsService.AudioEqualizerTwoPass),
             NormalizeLoudness = SettingsService.IsOn(SettingsService.AudioNormalizeLoudness),
             NormalizeTarget = (float)SettingsService.GetNumber(SettingsService.AudioNormalizeTarget, 1),
             NightMode = SettingsService.IsOn(SettingsService.AudioNightMode),
@@ -25,6 +26,16 @@ public static class AudioSettingsBridge
                 .Equals("Surround", StringComparison.OrdinalIgnoreCase) ? 1.0f : 0.8f,
             PitchShiftSemitones = (float)SettingsService.GetNumber(SettingsService.AudioPitchShift, 0),
             ReplayGainDb = GetReplayGainDb(),
+            AudioDelaySeconds = (float)SettingsService.GetAudioDelaySeconds(),
+            SpeakerTargetChannels = SettingsService.Get(SettingsService.AudioSpeakerSetup, "Automatic") switch
+            {
+                "Stereo" => 2,
+                "5.1" => 6,
+                "7.1" => 8,
+                "Quad" => 4,
+                "Mono" => 1,
+                _ => 0
+            },
             SampleRate = sampleRate,
             Channels = channels
         };

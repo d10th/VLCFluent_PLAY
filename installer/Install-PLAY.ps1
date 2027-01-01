@@ -127,7 +127,7 @@ switch ($architecture) {
 # so the whole thing works without a network connection.
 $localCertPath = Join-Path $PSScriptRoot 'PLAY-Test-Signing.cer'
 $localPackage = $null
-foreach ($pattern in @("VLCFluent_*_$arch.msix", '*.msixbundle')) {
+foreach ($pattern in @("PLAY_*_$arch.msix", '*.msixbundle')) {
     $found = Get-ChildItem -Path (Join-Path $PSScriptRoot $pattern) -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($found) {
         $localPackage = $found
@@ -138,7 +138,7 @@ foreach ($pattern in @("VLCFluent_*_$arch.msix", '*.msixbundle')) {
 Write-Step 1 'Reading release information'
 $assets = @{}
 if ($localPackage -and (Test-Path $localCertPath) -and -not $UseFeed) {
-    if ($localPackage.BaseName -match '^VLCFluent_(?<v>\d+\.\d+\.\d+\.\d+)_') {
+    if ($localPackage.BaseName -match '^PLAY_(?<v>\d+\.\d+\.\d+\.\d+)_') {
         $Version = $Matches['v']
     }
     Write-Host ("  using the package next to this script ({0})" -f $localPackage.Name)
@@ -182,7 +182,7 @@ if ($DryRun) {
         $planPackage = $localPackage.Name + ' (next to this script)'
     }
     else {
-        $candidate = "VLCFluent_${Version}_${arch}.msix"
+        $candidate = "PLAY_${Version}_${arch}.msix"
         if ($assets.ContainsKey($candidate)) { $planPackage = $candidate }
         else {
             $planPackage = $assets.Keys | Where-Object { $_ -like '*.msixbundle' } | Select-Object -First 1
@@ -251,7 +251,7 @@ elseif ($localPackage) {
 else {
     # Releases normally ship a bundle that holds every architecture. Fall back to
     # the single-architecture package when a release has one instead.
-    $packageFile = "VLCFluent_${Version}_${arch}.msix"
+    $packageFile = "PLAY_${Version}_${arch}.msix"
     $packageAsset = $assets[$packageFile]
     if (-not $packageAsset) {
         $packageFile = $assets.Keys | Where-Object { $_ -like '*.msixbundle' } | Select-Object -First 1

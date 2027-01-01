@@ -31,7 +31,7 @@
     release" download URL for this repository.
 
 .EXAMPLE
-    .\New-AppInstaller.ps1 -Version 1.0.0.0 -BundleFile VLCFluent_1.0.0.0_x64_arm64.msixbundle
+    .\New-AppInstaller.ps1 -Version 1.0.0.0 -BundleFile PLAY_1.0.0.0_x64_arm64.msixbundle
 #>
 [CmdletBinding()]
 param(
@@ -95,7 +95,7 @@ else {
     if (-not $FileNames) {
         $FileNames = @{}
         foreach ($arch in $Architectures) {
-            $FileNames[$arch] = "VLCFluent_${Version}_${arch}.msix"
+            $FileNames[$arch] = "PLAY_${Version}_${arch}.msix"
         }
     }
 

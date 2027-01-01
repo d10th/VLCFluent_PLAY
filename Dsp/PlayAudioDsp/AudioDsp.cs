@@ -12,6 +12,7 @@ public sealed record AudioDspSettings
     public bool EqualizerEnabled { get; init; }
     public float[] EqualizerBands { get; init; } = new float[10];
     public float EqualizerPreampDb { get; init; }
+    public bool EqualizerTwoPass { get; init; }
     public bool NormalizeLoudness { get; init; }
     public float NormalizeTarget { get; init; } = 1f;
     public bool NightMode { get; init; }
@@ -23,8 +24,16 @@ public sealed record AudioDspSettings
     public float SpatializerWet { get; init; } = 0.8f;
     public float PitchShiftSemitones { get; init; }
     public float ReplayGainDb { get; init; }
+    public float AudioDelaySeconds { get; init; }
     public int SampleRate { get; init; } = 48000;
     public int Channels { get; init; } = 2;
+
+    /// <summary>Target speaker layout channel count (0 = automatic /
+    /// pass through). The Windows effect frame layout is fixed by the
+    /// pipeline, so this folds surplus channels into the fronts and
+    /// mutes the rest — the audible equivalent of libVLC's DirectSound
+    /// speaker setup within PLAY's own chain.</summary>
+    public int SpeakerTargetChannels { get; init; }
 
     /// <summary>True when the chain would do anything at all.</summary>
     public bool HasProcessing =>
@@ -38,7 +47,9 @@ public sealed record AudioDspSettings
         || Chorus
         || Spatializer
         || Math.Abs(PitchShiftSemitones) > 0.01f
-        || Math.Abs(ReplayGainDb) > 0.01f;
+        || Math.Abs(ReplayGainDb) > 0.01f
+        || Math.Abs(AudioDelaySeconds) > 0.0005f
+        || SpeakerTargetChannels > 0;
 
     public string ToJson() => JsonSerializer.Serialize(this);
 
@@ -87,6 +98,15 @@ public sealed class AudioDspChain
     // Pitch shift state.
     private PitchShifter? _pitch;
 
+    // App-owned audio delay (both engines). Positive delay holds frames
+    // in a bounded ring buffer; negative delay drops the head of the
+    // incoming stream. The buffer is per-channel interleaved floats.
+    private float[] _delayBuffer = Array.Empty<float>();
+    private int _delayWrite;
+    private int _delayBufferedFrames;
+    private int _delayTargetFrames;
+    private int _delayDropFrames;
+
     private AudioDspSettings _settings;
 
     public AudioDspChain(AudioDspSettings settings)
@@ -104,6 +124,7 @@ public sealed class AudioDspChain
     {
         var formatsChanged = settings.SampleRate != _settings.SampleRate
             || settings.Channels != _settings.Channels;
+        var previousDelay = _settings.AudioDelaySeconds;
         _settings = settings;
         if (formatsChanged)
         {
@@ -112,7 +133,12 @@ public sealed class AudioDspChain
             return;
         }
 
+        var delayChanged = Math.Abs(settings.AudioDelaySeconds - previousDelay) > 0.0005f;
         RebuildFilters();
+        if (delayChanged)
+        {
+            ResetDelayBuffer();
+        }
     }
 
     private void Rebuild()
@@ -139,6 +165,22 @@ public sealed class AudioDspChain
         _pitch = Math.Abs(_settings.PitchShiftSemitones) > 0.01f
             ? new PitchShifter(_sampleRate, _channels, _settings.PitchShiftSemitones)
             : null;
+        ResetDelayBuffer();
+    }
+
+    private void ResetDelayBuffer()
+    {
+        var delaySeconds = Math.Clamp(_settings.AudioDelaySeconds, -5f, 5f);
+        _delayTargetFrames = delaySeconds > 0
+            ? (int)Math.Round(delaySeconds * _sampleRate)
+            : 0;
+        _delayDropFrames = delaySeconds < 0
+            ? (int)Math.Round(-delaySeconds * _sampleRate)
+            : 0;
+        var capacityFrames = Math.Max(1, _delayTargetFrames);
+        _delayBuffer = new float[capacityFrames * _channels];
+        _delayWrite = 0;
+        _delayBufferedFrames = 0;
     }
 
     private void RebuildFilters()
@@ -161,6 +203,77 @@ public sealed class AudioDspChain
         _preampGain = DecibelsToGain(preamp + _settings.ReplayGainDb);
     }
 
+    /// <summary>Folds surplus channels into the front pair (ATSC-style
+    /// coefficients) and mutes the rest, in place, when the configured
+    /// speaker layout is narrower than the stream. Channel indices
+    /// follow the WAVE mask order the Windows pipeline produces:
+    /// 6ch = FL FR FC LFE BL BR; 8ch adds FLC FRC. Upsampling is never
+    /// attempted (nothing sensible to fold into nonexistent channels).</summary>
+    private void FoldDownToTargetLayout(Span<float> buffer, int channels, int frames)
+    {
+        var target = _settings.SpeakerTargetChannels;
+        if (target <= 0 || target >= channels)
+        {
+            return;
+        }
+
+        const float fold = 0.7071f;
+
+        for (var frame = 0; frame < frames; frame++)
+        {
+            var b = frame * channels;
+            var fl = buffer[b];
+            var fr = channels > 1 ? buffer[b + 1] : fl;
+            var fc = channels > 2 ? buffer[b + 2] : 0f;
+            var bl = channels > 4 ? buffer[b + 4] : 0f;
+            var br = channels > 5 ? buffer[b + 5] : 0f;
+            var flc = channels > 6 ? buffer[b + 6] : 0f;
+            var frc = channels > 7 ? buffer[b + 7] : 0f;
+
+            switch (target)
+            {
+                case 1:
+                {
+                    var left = fl + fold * fc + fold * bl + fold * flc;
+                    var right = fr + fold * fc + fold * br + fold * frc;
+                    buffer[b] = (left + right) * 0.5f;
+                    break;
+                }
+                case 2:
+                    buffer[b] = fl + fold * fc + fold * bl + fold * flc;
+                    buffer[b + 1] = fr + fold * fc + fold * br + fold * frc;
+                    break;
+                case 4:
+                    buffer[b] = fl + fold * fc + fold * flc;
+                    buffer[b + 1] = fr + fold * fc + fold * frc;
+                    break;
+                case 6:
+                    buffer[b] = fl + fold * flc;
+                    buffer[b + 1] = fr + fold * frc;
+                    break;
+                default:
+                    return;
+            }
+
+            // Mute every channel outside the target fronts/backs.
+            for (var channel = 0; channel < channels; channel++)
+            {
+                var keep = target switch
+                {
+                    1 => channel == 0,
+                    2 => channel is 0 or 1,
+                    4 => channel is 0 or 1 or 4 or 5,
+                    6 => channel is 0 or 1 or 2 or 3 or 4 or 5,
+                    _ => true
+                };
+                if (!keep)
+                {
+                    buffer[b + channel] = 0f;
+                }
+            }
+        }
+    }
+
     /// <summary>Processes interleaved float samples in place.</summary>
     public void Process(Span<float> buffer)
     {
@@ -175,6 +288,19 @@ public sealed class AudioDspChain
         if (frames <= 0)
         {
             return;
+        }
+
+        // Speaker fold-down first: surplus channels fold into the
+        // fronts (and are muted) before any other stage sees them.
+        FoldDownToTargetLayout(buffer, channels, frames);
+
+        // App-owned delay runs first so negative delays drop source
+        // audio before EQ/DSP and positive delays hold processed-independent
+        // frames in the ring buffer. This makes Audio.Delay identical on
+        // both engines instead of depending on a native delay API.
+        if (_delayTargetFrames > 0 || _delayDropFrames > 0)
+        {
+            ApplyAudioDelay(buffer, channels, frames);
         }
 
         // 1. Preamp and pitch shift (both keep the frame count intact).
@@ -194,18 +320,22 @@ public sealed class AudioDspChain
         // 2. Equalizer.
         if (_settings.EqualizerEnabled)
         {
-            for (var frame = 0; frame < frames; frame++)
+            var passes = _settings.EqualizerTwoPass ? 2 : 1;
+            for (var pass = 0; pass < passes; pass++)
             {
-                var baseIndex = frame * channels;
-                for (var channel = 0; channel < channels; channel++)
+                for (var frame = 0; frame < frames; frame++)
                 {
-                    var value = buffer[baseIndex + channel];
-                    var filters = _bands[Math.Min(channel, _bands.Length - 1)];
-                    for (var band = 0; band < filters.Length; band++)
+                    var baseIndex = frame * channels;
+                    for (var channel = 0; channel < channels; channel++)
                     {
-                        value = filters[band].Process(value);
+                        var value = buffer[baseIndex + channel];
+                        var filters = _bands[Math.Min(channel, _bands.Length - 1)];
+                        for (var band = 0; band < filters.Length; band++)
+                        {
+                            value = filters[band].Process(value);
+                        }
+                        buffer[baseIndex + channel] = value;
                     }
-                    buffer[baseIndex + channel] = value;
                 }
             }
         }
@@ -247,6 +377,60 @@ public sealed class AudioDspChain
 
         // 5. Guard against clipping introduced by the stages above.
         SoftLimit(buffer);
+    }
+
+    private void ApplyAudioDelay(Span<float> buffer, int channels, int frames)
+    {
+        if (_delayDropFrames > 0)
+        {
+            var dropFrames = Math.Min(_delayDropFrames, frames);
+            if (dropFrames > 0)
+            {
+                var samplesToDrop = dropFrames * channels;
+                buffer[..^samplesToDrop].CopyTo(buffer[samplesToDrop..]);
+                for (var index = buffer.Length - samplesToDrop; index < buffer.Length; index++)
+                {
+                    buffer[index] = 0f;
+                }
+
+                _delayDropFrames -= dropFrames;
+            }
+
+            return;
+        }
+
+        if (_delayTargetFrames <= 0 || _delayBuffer.Length == 0)
+        {
+            return;
+        }
+
+        var capacityFrames = _delayBuffer.Length / channels;
+        for (var frame = 0; frame < frames; frame++)
+        {
+            var sourceBase = frame * channels;
+            for (var channel = 0; channel < channels; channel++)
+            {
+                _delayBuffer[(_delayWrite + channel) % _delayBuffer.Length] = buffer[sourceBase + channel];
+            }
+
+            _delayWrite = (_delayWrite + channels) % _delayBuffer.Length;
+            if (_delayBufferedFrames < capacityFrames)
+            {
+                _delayBufferedFrames++;
+                for (var channel = 0; channel < channels; channel++)
+                {
+                    buffer[sourceBase + channel] = 0f;
+                }
+            }
+            else
+            {
+                var readBase = _delayWrite;
+                for (var channel = 0; channel < channels; channel++)
+                {
+                    buffer[sourceBase + channel] = _delayBuffer[(readBase + channel) % _delayBuffer.Length];
+                }
+            }
+        }
     }
 
     private void ApplyCompressor(Span<float> buffer, int channels, int frames)

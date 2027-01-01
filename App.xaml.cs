@@ -92,21 +92,97 @@ public partial class App : Application
     /// <param name="args">Details about the launch request and process.</param>
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
+        if (TryEnterSingleInstance())
+        {
+            return;
+        }
+
         _window = MainWindow = new MainWindow();
         MainWindowHandle = WinRT.Interop.WindowNative.GetWindowHandle(_window);
         _window.Activate();
         _ = HandleLaunchActivationAsync();
     }
 
+    /// <summary>Library &gt; "Only allow one PLAY window": registers this
+    /// process as the main instance; later launches redirect their
+    /// activation here and exit. Returns true when this process should
+    /// exit (another instance owns the key).</summary>
+    // Held for the process lifetime while single-instance is on; the OS
+    // releases it when the process exits, so a crashed/zombie holder
+    // can never strand later launches.
+    private static System.Threading.Mutex? _singleInstanceMutex;
+
+    /// <summary>Releases the single-instance mutex so a relaunched PLAY
+    /// can take ownership immediately instead of seeing us still shutting
+    /// down and exiting. Called by the engine-change restart fallback
+    /// before it starts the replacement process.</summary>
+    internal static void ReleaseSingleInstanceForRelaunch()
+    {
+        try
+        {
+            _singleInstanceMutex?.ReleaseMutex();
+            _singleInstanceMutex?.Dispose();
+            _singleInstanceMutex = null;
+        }
+        catch (Exception)
+        {
+            // Not owned / already released: the replacement's own polling
+            // wait covers the remaining shutdown window.
+        }
+    }
+
+    private bool TryEnterSingleInstance()
+    {
+        try
+        {
+            if (!SettingsService.IsOn(SettingsService.LibraryOnlyOneWindow))
+            {
+                return false;
+            }
+
+            // Named mutex: owned exactly while a live PLAY holds it.
+            // A crashed holder releases it automatically, so launches
+            // can never redirect into a window-less zombie.
+            _singleInstanceMutex = new System.Threading.Mutex(
+                initiallyOwned: false, "Local\\PLAY-SingleInstance");
+            // Poll briefly instead of failing instantly: an engine-change
+            // restart relaunches us while the old process is still shutting
+            // down (media teardown takes a moment), and an instant check
+            // made the new process exit — "restart just closes the app".
+            var acquired = false;
+            for (var attempt = 0; attempt < 24 && !acquired; attempt++)
+            {
+                acquired = _singleInstanceMutex.WaitOne(250);
+            }
+
+            if (!acquired)
+            {
+                AppLogger.Log("Warning", "Another PLAY instance is running; exiting (single-instance on).");
+                Exit();
+                return true;
+            }
+
+            return false;
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Single-instance check failed: {exception.Message}");
+            return false;
+        }
+    }
+
     /// <summary>
     /// Plays a file when Windows launches PLAY through "Open with" or a file
     /// association. The window is already activated, so navigation can start.
     /// </summary>
-    private static async Task HandleLaunchActivationAsync()
+    private static async Task HandleLaunchActivationAsync() =>
+        await HandleActivationAsync(
+            Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs());
+
+    private static async Task HandleActivationAsync(Microsoft.Windows.AppLifecycle.AppActivationArguments activation)
     {
         try
         {
-            var activation = Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs();
             if (activation.Kind != Microsoft.Windows.AppLifecycle.ExtendedActivationKind.File
                 || activation.Data is not Windows.ApplicationModel.Activation.IFileActivatedEventArgs fileArgs)
             {

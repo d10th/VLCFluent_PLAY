@@ -23,7 +23,14 @@ public sealed class LyricsResult
 /// </summary>
 public static class LyricsService
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly HttpClient Http = CreateClient();
+
+    private static HttpClient CreateClient()
+    {
+        var handler = new HttpClientHandler();
+        SettingsService.ConfigureHttpHandler(handler);
+        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+    }
     private static readonly ConcurrentDictionary<string, LyricsResult?> Cache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Regex TimestampPattern = new(@"^\[(\d+):(\d{2})(?:\.(\d{1,3}))?\]", RegexOptions.Compiled);
     private static readonly string[] FeaturingSeparators = { " feat. ", " feat ", " ft. ", " ft ", " featuring " };

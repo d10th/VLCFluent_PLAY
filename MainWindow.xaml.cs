@@ -50,6 +50,71 @@ public sealed partial class MainWindow : Window
             && presenter.State == OverlappedPresenterState.Minimized);
 
     public WellbeingService Wellbeing { get; } = new();
+
+    public RemoteControlService RemoteControl { get; } = new();
+
+    private System.Diagnostics.ProcessPriorityClass? _appliedPriority;
+
+    /// <summary>Performance settings: applies the real-time toggle or the
+    /// nice-style process priority. Called from the 1s status timer;
+    /// only acts when the desired class changed. Real-time requires
+    /// elevation and falls back to High (logged once per change).</summary>
+    private void ApplyProcessPriority()
+    {
+        System.Diagnostics.ProcessPriorityClass desired;
+        if (SettingsService.IsOn(SettingsService.PerformanceRealTimePriority))
+        {
+            desired = System.Diagnostics.ProcessPriorityClass.RealTime;
+        }
+        else
+        {
+            var text = SettingsService.Get(SettingsService.PerformanceProcessPriority, "0").Trim();
+            var nice = int.TryParse(text, out var parsed) ? parsed : 0;
+            desired = nice switch
+            {
+                <= -15 => System.Diagnostics.ProcessPriorityClass.Idle,
+                < 0 => System.Diagnostics.ProcessPriorityClass.BelowNormal,
+                0 => System.Diagnostics.ProcessPriorityClass.Normal,
+                < 15 => System.Diagnostics.ProcessPriorityClass.AboveNormal,
+                _ => System.Diagnostics.ProcessPriorityClass.High
+            };
+        }
+
+        if (_appliedPriority == desired)
+        {
+            return;
+        }
+
+        try
+        {
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            process.PriorityClass = desired;
+            _appliedPriority = desired;
+        }
+        catch (Exception exception)
+        {
+            if (desired == System.Diagnostics.ProcessPriorityClass.RealTime)
+            {
+                try
+                {
+                    using var process = System.Diagnostics.Process.GetCurrentProcess();
+                    process.PriorityClass = System.Diagnostics.ProcessPriorityClass.High;
+                    _appliedPriority = System.Diagnostics.ProcessPriorityClass.High;
+                    AppLogger.Log("Warning", "Real-time priority requires administrator rights; PLAY is running at High priority instead.");
+                    return;
+                }
+                catch (Exception)
+                {
+                    // Fall through to the warning below.
+                }
+            }
+
+            AppLogger.Log("Warning", $"Process priority could not be set to {desired}: {exception.Message}");
+            _appliedPriority = desired;
+        }
+    }
+
+    public HomePage? RemoteHomePage => _homePage;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _accentTransitionTimer;
     private Windows.UI.Color _accentTransitionStart;
     private Windows.UI.Color _accentTransitionTarget;
@@ -1511,6 +1576,8 @@ public sealed partial class MainWindow : Window
             UpdateTitleBarClock();
             _homePage?.SyncNowPlayingStrip();
             TickWellbeing(DateTimeOffset.Now);
+            RemoteControl.PollSettings();
+            ApplyProcessPriority();
             // Connectivity and battery change slowly, so poll them less often.
             if (++_statusTick % 15 == 0)
             {
@@ -2373,7 +2440,20 @@ public sealed partial class MainWindow : Window
             (NavFrame.Content as HomePage ?? _homePage)?.RefreshThemeBrushes();
             if (NavFrame.Content is SettingsPage settingsPage)
             {
-                settingsPage.RefreshThemeBrushes();
+                // Defer the full settings re-render to Low priority: it
+                // clears and rebuilds the content host, which crashed
+                // natively (UIElementCollection.Clear AV) when it ran
+                // mid-layout from an accent change. Re-check currency
+                // at execution time.
+                DispatcherQueue.TryEnqueue(
+                    Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                    () =>
+                    {
+                        if (NavFrame.Content == settingsPage)
+                        {
+                            settingsPage.RefreshThemeBrushes();
+                        }
+                    });
             }
         });
     }

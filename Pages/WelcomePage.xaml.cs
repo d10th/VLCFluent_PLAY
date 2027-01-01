@@ -71,6 +71,12 @@ public sealed partial class WelcomePage : Page
         {
             "About now spans the full Settings width, and episode files with a year in the name (Show.2023.S01E01 style) now resolve to the real show and episode titles.",
             "Digital Wellbeing no longer turns off and loses its history after updates — its settings and activity now live in their own file, migrated automatically."
+        }),
+        ("0.4.0.0", new[]
+        {
+            "Subtitles are now rendered by PLAY itself on both engines — subtitle files and embedded MKV/MP4 text tracks look and behave identically, with PLAY as the default renderer. The app executable and packages are also now named PLAY (PLAY.exe) instead of VLCFluent.",
+            "Automatic is now the default playback engine (Windows with libVLC fallback). Recording works in both modes and actually writes files, chapters work on the Windows engine for MKV files, adaptive (HLS/DASH) quality preference works on Windows, and deinterlacing gains YADIF-lite + Auto modes.",
+            "Fixes: the Now Playing preview no longer goes black after leaving and returning to the library, engine-switch restarts reliably, the Video enhancements menu renders like every other flyout, and a crash when changing the Windows accent while Settings was open is fixed."
         })
     };
 

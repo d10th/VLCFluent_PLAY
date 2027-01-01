@@ -390,6 +390,44 @@ public static class PlayGlass
         }
     }
 
+    /// <summary>Applies the material to a popup presenter's template-root
+    /// Border. For code-created Flyouts: pass any element inside the
+    /// realized presenter popup (e.g. its content panel) — the presenter
+    /// ancestor is found by walking up the visual tree. MenuFlyoutPresenters
+    /// get this automatically via their style; plain FlyoutPresenters need
+    /// the explicit call because a Flyout object is not a FrameworkElement.</summary>
+    public static void ApplyToPresenter(FrameworkElement elementInPresenter)
+    {
+        try
+        {
+            var presenter = elementInPresenter;
+            while (presenter is not null && presenter is not (FlyoutPresenter or MenuFlyoutPresenter))
+            {
+                presenter = VisualTreeHelper.GetParent(presenter) as FrameworkElement;
+            }
+
+            if (presenter is null)
+            {
+                return;
+            }
+
+            SyncTheme(presenter);
+            if (FindDescendant<Border>(presenter) is Border surfaceBorder
+                && !ContainsBackdrop(surfaceBorder.Child))
+            {
+                // Mark the presenter applied first so the border does not
+                // suppress itself as nested under it.
+                presenter.SetValue(AppliedProperty, true);
+                SetBackdrop(surfaceBorder, PlayBackdropKind.Acrylic);
+                Apply(surfaceBorder);
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogger.Log("Warning", $"Glass presenter backdrop could not be applied: {exception.Message}");
+        }
+    }
+
     private static void OnElementLoaded(object sender, RoutedEventArgs e)
     {
         var element = (FrameworkElement)sender;
@@ -512,8 +550,14 @@ public static class PlayGlass
                 // follow the window setting.
                 if (control is MenuFlyoutPresenter or FlyoutPresenter)
                 {
-                    if (FirstVisualChild(control) is Border surfaceBorder)
+                    // The template root is not always the direct visual
+                    // child (it can sit under a presenter wrapper), so
+                    // search descendants for the first Border.
+                    if (FindDescendant<Border>(control) is Border surfaceBorder)
                     {
+                        // Mark this presenter applied first so the border
+                        // doesn't see itself as nested under it.
+                        element.SetValue(AppliedProperty, true);
                         SetBackdrop(surfaceBorder, kind);
                         Apply(surfaceBorder);
                     }
@@ -525,25 +569,31 @@ public static class PlayGlass
                 // whose single content slot cannot hold a backdrop beside the
                 // text, so wrap the content in a grid with the material behind
                 // it (only when no content template is involved).
-                if (control is ToolTip &&
-                    FindNamedElement(control, "LayoutRoot") is ContentPresenter layoutRoot &&
-                    layoutRoot.ContentTemplate is null &&
-                    layoutRoot.Content is not null)
+                if (control is ToolTip)
                 {
-                    // Tooltip text arrives as a plain string which the presenter
-                    // wraps in a generated TextBlock; materialize that text
-                    // ourselves so the backdrop can sit behind it.
-                    var tipContent = layoutRoot.Content as UIElement ??
-                                     new TextBlock
-                                     {
-                                         Text = layoutRoot.Content.ToString(),
-                                         TextWrapping = layoutRoot.TextWrapping
-                                     };
-                    var tipHost = new Grid();
-                    tipHost.Children.Add(CreateBackdrop(layoutRoot.CornerRadius));
-                    tipHost.Children.Add(tipContent);
-                    layoutRoot.Content = tipHost;
-                    layoutRoot.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                    // Tooltip text arrives as a plain string which the
+                    // presenter wraps; materialize it so the backdrop can
+                    // sit behind it. Search descendants for LayoutRoot —
+                    // it is not always the direct visual child.
+                    var layoutRoot = FindNamedElement(control, "LayoutRoot") as ContentPresenter;
+                    if (layoutRoot is not null
+                        && layoutRoot.ContentTemplate is null
+                        && layoutRoot.Content is not null
+                        && !ContainsBackdrop(layoutRoot.Content as UIElement))
+                    {
+                        var tipContent = layoutRoot.Content as UIElement ??
+                                         new TextBlock
+                                         {
+                                             Text = layoutRoot.Content.ToString(),
+                                             TextWrapping = layoutRoot.TextWrapping
+                                         };
+                        var tipHost = new Grid();
+                        tipHost.Children.Add(CreateBackdrop(layoutRoot.CornerRadius));
+                        tipHost.Children.Add(tipContent);
+                        layoutRoot.Content = tipHost;
+                        layoutRoot.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                    }
+
                     break;
                 }
 
